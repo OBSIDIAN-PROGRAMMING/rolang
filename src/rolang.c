@@ -316,7 +316,7 @@ static int win32_munmap(void *addr, size_t len) {
 #define munmap win32_munmap
 #endif
 
-#define ROLANG_VERSION "1.5.2"
+#define ROLANG_VERSION "1.6.0"
 
 /* REPL interrupt flag: SIGINT sets it; exec_stmt converts it into a
  * trapped "interrupted" error so the REPL can recover. */
@@ -1135,7 +1135,7 @@ static TokenVec lex(const char *src) {
 typedef enum {
     EX_INT, EX_FLOAT, EX_STRING, EX_BOOL, EX_CHAR, EX_VAR,
     EX_BINARY, EX_UNARY, EX_CALL, EX_PRINT, EX_FIELD, EX_METHOD,
-    EX_ARRAY, EX_INDEX, EX_TRY, EX_SLICE, EX_ENUMVAL, EX_CLOSURE, EX_INVOKE, EX_JSONLIT
+    EX_ARRAY, EX_INDEX, EX_TRY, EX_SLICE, EX_ENUMVAL, EX_CLOSURE, EX_INVOKE, EX_JSONLIT, EX_COLORMOD
 } ExprKind;
 
 typedef struct Expr {
@@ -1326,6 +1326,7 @@ typedef struct Stmt {
     /* ST_LET / ST_ASSIGN / ST_INCDEC / ST_FOR_RANGE variable */
     char *name;
     char *decl_type;            /* normalized type name or NULL (inferred) */
+    char *mod_name;             /* ST_LET from <name>::mod::<neon> = ... (colorgirl) */
     int is_mutable;
     TokType op;                 /* ST_ASSIGN compound op */
     int delta;                  /* ST_INCDEC: +1 / -1 */
@@ -1521,6 +1522,7 @@ struct Program {
     int imported_blues;
     int imported_regex, imported_compress, imported_http, imported_uuid, imported_map;
     int imported_catch_error;   /* separate from imported_errors (SPEC 10.29) */
+    int imported_colorgirl;     /* colorgirl mod (SPEC 10.30) */
     int imported_flipper;
     /* Module support: `rolang::import::<./path>` requests, kept in
      * encounter order for the loader (which resolves them recursively).
@@ -2301,6 +2303,71 @@ static const char *error_kind_list(void) {
     return buf;
 }
 
+/* The colorgirl mod (SPEC 10.30): predefined ANSI SGR variables.
+ * `code` is the escape parameter; `neon` is the bright/neon variant
+ * code reached via `<name>::mod::<neon>`, or NULL when the color is
+ * already bright (or is an effect with no neon form). */
+typedef struct { const char *name, *code, *neon; } ColorgirlVar;
+static const ColorgirlVar COLORGIRL_VARS[] = {
+    { "color_reset", "0", NULL },
+    { "style_bold", "1", NULL },
+    { "style_dim", "2", NULL },
+    { "style_italic", "3", NULL },
+    { "style_underline", "4", NULL },
+    { "style_blink", "5", NULL },
+    { "style_blink_rapid", "6", NULL },
+    { "style_reverse", "7", NULL },
+    { "style_hidden", "8", NULL },
+    { "style_strikethrough", "9", NULL },
+    { "style_double_underline", "21", NULL },
+    { "style_normal_intensity", "22", NULL },
+    { "style_no_italic", "23", NULL },
+    { "style_no_underline", "24", NULL },
+    { "style_no_blink", "25", NULL },
+    { "style_no_reverse", "27", NULL },
+    { "style_no_hidden", "28", NULL },
+    { "style_no_strikethrough", "29", NULL },
+    { "color_black", "30", "90" },
+    { "color_red", "31", "91" },
+    { "color_green", "32", "92" },
+    { "color_yellow", "33", "93" },
+    { "color_blue", "34", "94" },
+    { "color_magenta", "35", "95" },
+    { "color_cyan", "36", "96" },
+    { "color_white", "37", "97" },
+    { "color_bright_black", "90", NULL },
+    { "color_bright_red", "91", NULL },
+    { "color_bright_green", "92", NULL },
+    { "color_bright_yellow", "93", NULL },
+    { "color_bright_blue", "94", NULL },
+    { "color_bright_magenta", "95", NULL },
+    { "color_bright_cyan", "96", NULL },
+    { "color_bright_white", "97", NULL },
+    { "color_bg_black", "40", "100" },
+    { "color_bg_red", "41", "101" },
+    { "color_bg_green", "42", "102" },
+    { "color_bg_yellow", "43", "103" },
+    { "color_bg_blue", "44", "104" },
+    { "color_bg_magenta", "45", "105" },
+    { "color_bg_cyan", "46", "106" },
+    { "color_bg_white", "47", "107" },
+    { "color_bg_bright_black", "100", NULL },
+    { "color_bg_bright_red", "101", NULL },
+    { "color_bg_bright_green", "102", NULL },
+    { "color_bg_bright_yellow", "103", NULL },
+    { "color_bg_bright_blue", "104", NULL },
+    { "color_bg_bright_magenta", "105", NULL },
+    { "color_bg_bright_cyan", "106", NULL },
+    { "color_bg_bright_white", "107", NULL },
+};
+
+static const ColorgirlVar *colorgirl_find(const char *name) {
+    if (!name) return NULL;
+    for (size_t i = 0; i < sizeof(COLORGIRL_VARS) / sizeof(COLORGIRL_VARS[0]); i++)
+        if (strcmp(COLORGIRL_VARS[i].name, name) == 0) return &COLORGIRL_VARS[i];
+    return NULL;
+}
+
 /* ------------------------------------------------------------------ */
 /* The catch_error import (SPEC 10.29) -- separate from `errors`.      */
 /*                                                                     */
@@ -2388,6 +2455,7 @@ static int is_reserved_print_name(const char *name) {
            is_io_builtin(name) || is_regex_builtin(name) || is_compress_builtin(name) ||
            is_http_builtin(name) || is_uuid_builtin(name) || is_map_builtin(name) || strncmp(name, "err_", 4) == 0 ||
            strcmp(name, "catch_error") == 0 || strcmp(name, "end_catch") == 0 ||
+           colorgirl_find(name) != NULL ||
            strcmp(name, "chr") == 0 || strcmp(name, "ord") == 0;
 }
 
@@ -2669,6 +2737,22 @@ static Expr *parse_primary(Parser *p) {
                 expect(p, T_GT, "'>' after the enum type arguments (Option<i64>::Some)");
                 sb_putc(&sb, '>');
                 canon_enum = sb.buf;
+            }
+            if (check(p, T_DCOLON) && peek_at(p, 1)->type == T_IDENT &&
+                strcmp(peek_at(p, 1)->text, "mod") == 0 &&
+                peek_at(p, 2)->type == T_DCOLON && peek_at(p, 3)->type == T_LT &&
+                peek_at(p, 4)->type == T_IDENT && peek_at(p, 5)->type == T_GT) {
+                /* colorgirl: color_red::mod::<neon> (SPEC 10.30) */
+                advance(p); /* :: */
+                advance(p); /* mod */
+                advance(p); /* :: */
+                advance(p); /* < */
+                Token *mn = advance(p);
+                advance(p); /* > */
+                e = new_expr(EX_COLORMOD, t);
+                e->name = t->text;
+                e->err_kind = mn->text;
+                return e;
             }
             if (check(p, T_DCOLON)) {
                 if (strcmp(t->text, "rolang") == 0)
@@ -6303,6 +6387,26 @@ static Stmt *parse_catch_marker_stmt(Parser *p, Token *t) {
     return s;
 }
 
+/* colorgirl definition: <name>::mod::<neon> = <expr>; defines the
+ * immutable variable <name> (SPEC 10.30). */
+static Stmt *parse_colorgirl_def_stmt(Parser *p, Token *t) {
+    advance(p); /* name */
+    advance(p); /* :: */
+    advance(p); /* mod */
+    advance(p); /* :: */
+    advance(p); /* < */
+    Token *mn = advance(p);
+    advance(p); /* > */
+    expect(p, T_ASSIGN, "'=' after the colorgirl mod (write sunny::mod::<neon> = color_yellow::mod::<neon>;)");
+    Stmt *s = new_stmt(ST_LET, t);
+    s->name = t->text;
+    s->mod_name = mn->text;
+    s->is_mutable = 0;
+    s->expr = parse_expr(p);
+    expect(p, T_SEMI, "';' after the colorgirl definition");
+    return s;
+}
+
 static Stmt *parse_stmt(Parser *p) {
     Token *t = peek(p);
     if (t->type == T_CODE_BLOCK) {
@@ -6423,6 +6527,12 @@ static Stmt *parse_stmt(Parser *p) {
             if ((strcmp(t->text, "catch_error") == 0 || strcmp(t->text, "end_catch") == 0) &&
                 n1->type == T_LPAREN)
                 return parse_catch_marker_stmt(p, t);
+            if (n1->type == T_DCOLON && peek_at(p, 2)->type == T_IDENT &&
+                strcmp(peek_at(p, 2)->text, "mod") == 0 &&
+                peek_at(p, 3)->type == T_DCOLON && peek_at(p, 4)->type == T_LT &&
+                peek_at(p, 5)->type == T_IDENT && peek_at(p, 6)->type == T_GT &&
+                peek_at(p, 7)->type == T_ASSIGN)
+                return parse_colorgirl_def_stmt(p, t);
             if (strcmp(t->text, "cli") == 0 &&
                 n1->type == T_STRING_LIT)
                 return parse_cli_stmt(p, t);
@@ -6929,15 +7039,18 @@ static void parse_import(Parser *p, Program *prog) {
         int is_code = strcmp(mwhat->text, "code") == 0 || strcmp(mwhat->text, "CODE") == 0;
         int is_flip = strcmp(mwhat->text, "flipper") == 0 || strcmp(mwhat->text, "Flipper") == 0 ||
                       strcmp(mwhat->text, "FLIPPER") == 0;
-        if (!is_esp && !is_ard && !is_rpi && !is_code && !is_flip)
-            fail_at(mwhat->line, "unknown mod '%s': RoLang has five mods, esp32, arduino, raspberrypi, code and flipper "
+        int is_cgirl = strcmp(mwhat->text, "colorgirl") == 0;
+        if (!is_esp && !is_ard && !is_rpi && !is_code && !is_flip && !is_cgirl)
+            fail_at(mwhat->line, "unknown mod '%s': RoLang has six mods, esp32, arduino, raspberrypi, code, flipper and colorgirl "
                                 "(write: rolang::mod::<esp32>, rolang::mod::<arduino>, "
-                                "rolang::mod::<raspberrypi>, rolang::mod::<code> and/or rolang::mod::<flipper>)", mwhat->text);
+                                "rolang::mod::<raspberrypi>, rolang::mod::<code>, "
+                                "rolang::mod::<flipper> and/or rolang::mod::<colorgirl>)", mwhat->text);
         expect(p, T_GT, "'>' after the mod name");
         if (is_ard) prog->imported_arduino = 1;
         else if (is_rpi) prog->imported_raspberrypi = 1;
         else if (is_code) prog->imported_code = 1;
         else if (is_flip) prog->imported_flipper = 1;
+        else if (is_cgirl) prog->imported_colorgirl = 1;
         else prog->imported_esp32 = 1;
         match(p, T_SEMI);
         return;
@@ -13043,6 +13156,36 @@ static int code_decode_status(int rc) {
     return 127;
 }
 
+/* Run a foreign program directly (fork/exec) instead of through a
+ * shell: repeat code-mod runs skip the /bin/sh layer entirely.
+ * Falls back to system(shell_cmd) where fork is unavailable.
+ * Returns the same decoded status code_decode_status produces. */
+static int code_spawn(const char *prog, char *const argv[], const char *shell_cmd) {
+#if defined(_WIN32)
+    (void)prog; (void)argv;
+    return code_decode_status(system(shell_cmd));
+#else
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    if (pid < 0) return code_decode_status(system(shell_cmd));
+    if (pid == 0) {
+        execvp(prog, argv);
+        _exit(127);
+    }
+    void (*old_int)(int) = signal(SIGINT, SIG_IGN);
+    void (*old_quit)(int) = signal(SIGQUIT, SIG_IGN);
+    int status = 0, rc;
+    do { rc = waitpid(pid, &status, 0); } while (rc < 0 && errno == EINTR);
+    signal(SIGINT, old_int);
+    signal(SIGQUIT, old_quit);
+    if (rc < 0) return 127;
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return 127;
+#endif
+}
+
 static void code_write_file(const char *path, const char *content) {
     FILE *f = fopen(path, "w");
     if (!f) code_die_msg("could not write a temporary code file");
@@ -13085,7 +13228,8 @@ static void code_run_foreign(const char *lang, const char *code) {
         snprintf(path, sizeof path, "%s.py", base);
         code_write_file(path, code);
         snprintf(cmd, sizeof cmd, "python3 '%s'", path);
-        int rc = code_decode_status(system(cmd));
+        char *py_argv[] = { "python3", path, NULL };
+        int rc = code_spawn("python3", py_argv, cmd);
         unlink(path);
         if (rc != 0) {
             char buf[256];
@@ -13138,7 +13282,8 @@ static void code_run_foreign(const char *lang, const char *code) {
             }
         }
         snprintf(cmd, sizeof cmd, "'%s'", runpath);
-        int rc = code_decode_status(system(cmd));
+        char *run_argv[] = { (char *)runpath, NULL };
+        int rc = code_spawn(runpath, run_argv, cmd);
         if (tmpused) unlink(runpath);
         if (rc != 0) {
             char buf[256];
@@ -13178,7 +13323,8 @@ static void code_run_foreign(const char *lang, const char *code) {
                 code_die_msg("could not compile c# code");
         }
         snprintf(cmd, sizeof cmd, "dotnet '%s'", dll);
-        int rc = code_decode_status(system(cmd));
+        char *cs_argv[] = { "dotnet", dll, NULL };
+        int rc = code_spawn("dotnet", cs_argv, cmd);
         if (rc != 0) {
             char buf[256];
             snprintf(buf, sizeof buf, "c# code exited with %d", rc);
@@ -16087,9 +16233,28 @@ static Value eval_expr(Expr *e, Frame *fr) {
                     r.cl = cb;
                     return r;
                 }
+                {
+                    const ColorgirlVar *cg = colorgirl_find(e->name);
+                    if (cg) {
+                        if (!g_prog->imported_colorgirl)
+                            fail_at(e->line, "'%s' is a colorgirl color (add the mod: rolang::mod::<colorgirl>)", e->name);
+                        char buf[16];
+                        snprintf(buf, sizeof buf, "\033[%sm", cg->code);
+                        return val_string_take(xstrdup(buf));
+                    }
+                }
                 fail_at(e->line, "undefined variable '%s'", e->name);
             }
             return val_clone(&b->val);
+        }
+        case EX_COLORMOD: {
+            const ColorgirlVar *cg = colorgirl_find(e->name);
+            if (!cg || !cg->neon || !e->err_kind || strcmp(e->err_kind, "neon") != 0 ||
+                !g_prog->imported_colorgirl)
+                fail_at(e->line, "'%s::mod::<%s>' is not a colorgirl neon color (write color_red::mod::<neon> with rolang::mod::<colorgirl>)", e->name, e->err_kind ? e->err_kind : "");
+            char buf[16];
+            snprintf(buf, sizeof buf, "\033[%sm", cg->neon);
+            return val_string_take(xstrdup(buf));
         }
         case EX_UNARY: {
             Value v = eval_expr(e->left, fr);
@@ -22059,6 +22224,14 @@ static char *ct_check_expr(Expr *e) {
                     sb_puts(&sb, fn->ret_type ? fn->ret_type : "void");
                     return sb.buf;
                 }
+                {
+                    const ColorgirlVar *cg = colorgirl_find(e->name);
+                    if (cg) {
+                        if (!g_prog->imported_colorgirl)
+                            fail_atc(e->line, e->col, "'%s' is a colorgirl color (add the mod at the top of the file: rolang::mod::<colorgirl>)", e->name);
+                        return xstrdup("string");
+                    }
+                }
                 /* Suggestion from visible names in scope. */
                 const char *cands[256];
                 int nc = 0;
@@ -22078,6 +22251,20 @@ static char *ct_check_expr(Expr *e) {
                 if (r) return r;
             }
             return xstrdup(b->type);
+        }
+        case EX_COLORMOD: {
+            if (!g_prog->imported_colorgirl)
+                fail_atc(e->line, e->col, "'%s::mod::<%s>' needs the colorgirl mod (add: rolang::mod::<colorgirl>)", e->name, e->err_kind ? e->err_kind : "");
+            if (!e->err_kind || strcmp(e->err_kind, "neon") != 0)
+                fail_atc(e->line, e->col, "unknown colorgirl mod '%s' (the only mod is neon: color_red::mod::<neon>)", e->err_kind ? e->err_kind : "");
+            if (clookup(e->name))
+                fail_atc(e->line, e->col, "'%s' is not a colorgirl builtin color (only color_<name> variables take ::mod::<neon>)", e->name);
+            const ColorgirlVar *cg = colorgirl_find(e->name);
+            if (!cg)
+                fail_atc(e->line, e->col, "'%s::mod::<neon>' needs a colorgirl color like color_red (got '%s')", e->name, e->name);
+            if (!cg->neon)
+                fail_atc(e->line, e->col, "'%s' has no neon form (it is already bright; use a plain color like color_red::mod::<neon>)", e->name);
+            return xstrdup("string");
         }
         case EX_UNARY: {
             char *t = ct_check_expr(e->left);
@@ -24302,6 +24489,12 @@ static void ct_check_stmt(Stmt *s) {
             return;
         }
         case ST_LET: {
+            if (s->mod_name) {
+                if (!g_prog->imported_colorgirl)
+                    fail_at(s->line, "'%s::mod::<%s>' needs the colorgirl mod (add: rolang::mod::<colorgirl>)", s->name, s->mod_name);
+                if (strcmp(s->mod_name, "neon") != 0)
+                    fail_at(s->line, "unknown colorgirl mod '%s' (the only mod is neon: sunny::mod::<neon> = color_yellow::mod::<neon>;)", s->mod_name);
+            }
             /* Recursive lambda: pre-declare the name (immutable) so the
              * body can capture and call itself (B9 finish). */
             if (s->expr && s->expr->kind == EX_CLOSURE) {
@@ -25516,6 +25709,7 @@ static Program load_recursive(const char *path, const char *provenance, LoadSet 
         prog.imported_uuid |= sub.imported_uuid;
         prog.imported_map |= sub.imported_map;
         prog.imported_catch_error |= sub.imported_catch_error;
+        prog.imported_colorgirl |= sub.imported_colorgirl;
         prog.imported_flipper |= sub.imported_flipper;
         free(candidate);
     }
@@ -26574,7 +26768,7 @@ static int do_fmt(const char *path, int check_only, int to_stdout) {
 
 typedef struct {
     int funcs, classes, enums, ifaces, tops;
-    int qk, er, io, lx, ci, gu, so, esp, ard, rpi, fs, ai, sq, sy, co, ha, js, cc, tm, wf, bl, fl, rx, cz, ht, uu, mp, ce;
+    int qk, er, io, lx, ci, gu, so, esp, ard, rpi, fs, ai, sq, sy, co, ha, js, cc, tm, wf, bl, fl, rx, cz, ht, uu, mp, ce, cg;
 } ReplSnap;
 
 static ReplSnap g_repl_snap;
@@ -26613,6 +26807,7 @@ static void repl_snapshot(Program *p) {
     g_repl_snap.mp = p->imported_map;
     g_repl_snap.fl = p->imported_flipper;
     g_repl_snap.ce = p->imported_catch_error;
+    g_repl_snap.cg = p->imported_colorgirl;
 }
 
 static void repl_rollback(Program *p) {
@@ -26648,6 +26843,7 @@ static void repl_rollback(Program *p) {
     p->imported_uuid = g_repl_snap.uu;
     p->imported_map = g_repl_snap.mp;
     p->imported_catch_error = g_repl_snap.ce;
+    p->imported_colorgirl = g_repl_snap.cg;
     p->imported_flipper = g_repl_snap.fl;
 }
 
@@ -28051,6 +28247,9 @@ static void lsp_emit_completions(StrBuf *sb, const char *txt, int *first_io) {
         {"uuid", 3, {"make_uuid", NULL}},
         {"map", 3, {"make_map", "map_put", "map_get", "map_get_or", "map_has", "map_delete", "map_len", "map_keys", NULL}},
         {"catch_error", 3, {"catch_error", "end_catch", NULL}},
+        {"colorgirl", 3, {"color_black", "color_red", "color_green", "color_yellow", "color_blue", "color_magenta", "color_cyan", "color_white", "color_bright_black", "color_bright_red", "color_bright_green", "color_bright_yellow", "color_bright_blue", "color_bright_magenta", "color_bright_cyan", "color_bright_white", NULL}},
+        {"colorgirl", 3, {"color_bg_black", "color_bg_red", "color_bg_green", "color_bg_yellow", "color_bg_blue", "color_bg_magenta", "color_bg_cyan", "color_bg_white", "color_bg_bright_black", "color_bg_bright_red", "color_bg_bright_green", "color_bg_bright_yellow", "color_bg_bright_blue", "color_bg_bright_magenta", "color_bg_bright_cyan", "color_bg_bright_white", NULL}},
+        {"colorgirl", 3, {"color_reset", "style_bold", "style_dim", "style_italic", "style_underline", "style_blink", "style_blink_rapid", "style_reverse", "style_hidden", "style_strikethrough", "style_double_underline", "style_normal_intensity", "style_no_italic", "style_no_underline", "style_no_blink", "style_no_reverse", "style_no_hidden", "style_no_strikethrough", NULL}},
         {"esp32", 14, {"pin", "led", "serial", "i2c", "spi", "wifi", "bluetooth", NULL}},
         {"arduino", 14, {"pin", "led", "serial", "i2c", "spi", "pwm", "adc", NULL}},
         {"raspberrypi", 14, {"pin", "led", "serial", "i2c", "spi", "gpio", NULL}},
@@ -30463,7 +30662,7 @@ static void print_usage(FILE *out) {
         "    rolang::import::<CLI>        enables cli/command/flag/option/argument blocks\n"
         "    rolang::import::<GUI>        enables window/label/button/entry/checkbox blocks\n"
         "    rolang::import::<socket>     enables set_client/set_server blocks and hostname()\n"
-        "Mods (rolang::mod::<name>): esp32, arduino, raspberrypi, code, flipper -- device/foreign blocks (SPEC 10.9-10.11, 10.14, 10.21)\n"
+        "Mods (rolang::mod::<name>): esp32, arduino, raspberrypi, code, flipper, colorgirl -- device/foreign blocks (SPEC 10.9-10.11, 10.14, 10.21) and ANSI color variables (SPEC 10.30)\n"
         "    rolang::import::<filesys>    enables create_file/write_file/write_file_newline and friends\n"
         "    rolang::import::<ai>         enables ask/stream/embed/similarity AI statements\n"
         "    rolang::import::<sql>        enables open_database/create table/insert/select... statements\n"

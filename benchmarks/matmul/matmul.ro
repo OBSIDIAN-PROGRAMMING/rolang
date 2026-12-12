@@ -1,11 +1,12 @@
 // matmul.ro -- matrix multiplication in RoLang.
-// Builds two 250x250 wrapping-u64 matrices from an LCG, computes
-// C = A x B (i-k-j order), prints the wrapping total of all
-// entries plus the four corners.
+// Builds two 500x500 wrapping-u64 matrices from an LCG, computes
+// C = A x B via a transposed B with four interleaved partial
+// accumulators per dot product, prints the wrapping total of
+// all entries plus the four corners.
 rolang::import::<quickprt>
 
 stack->main() {
-    let n: i64 = 250;
+    let n: i64 = 500;
     let mut state: u64 = 88172645463325252;
     let mut a: [u64] = [];
     let mut i: i64 = 0;
@@ -30,18 +31,51 @@ stack->main() {
         i += 1;
       }
     }
+    let mut bt: [u64] = [];
+    let mut ti: i64 = 0;
+    while ti < n * n {
+        bt.push(0);
+        ti += 1;
+      }
+    }
     let mut r: i64 = 0;
     while r < n {
         let mut k: i64 = 0;
         while k < n {
-            let aik: u64 = a[r * n + k];
-            let mut j: i64 = 0;
-            while j < n {
-                c[r * n + j] += aik * b[k * n + j];
-                j += 1;
+            bt[k * n + r] = b[r * n + k];
+            k += 1;
+          }
+        }
+        r += 1;
+      }
+    }
+    r = 0;
+    while r < n {
+        let mut j: i64 = 0;
+        while j < n {
+            let mut s0: u64 = 0;
+            let mut s1: u64 = 0;
+            let mut s2: u64 = 0;
+            let mut s3: u64 = 0;
+            let ro: i64 = r * n;
+            let co: i64 = j * n;
+            let mut k: i64 = 0;
+            while k + 3 < n {
+                s0 += a[ro + k] * bt[co + k];
+                s1 += a[ro + k + 1] * bt[co + k + 1];
+                s2 += a[ro + k + 2] * bt[co + k + 2];
+                s3 += a[ro + k + 3] * bt[co + k + 3];
+                k += 4;
               }
             }
-            k += 1;
+            while k < n {
+                s0 += a[ro + k] * bt[co + k];
+                k += 1;
+              }
+            }
+            let s: u64 = (s0 + s1) + (s2 + s3);
+            c[r * n + j] = s;
+            j += 1;
           }
         }
         r += 1;

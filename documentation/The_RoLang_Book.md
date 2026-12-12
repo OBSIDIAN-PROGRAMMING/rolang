@@ -1,8 +1,8 @@
 # The RoLang Book
 
-### Learn RoLang by running it: core syntax, twenty-three imports, five mods, and one very large program
+### Learn RoLang by running it: core syntax, twenty-three imports, six mods, and one very large program
 
-*RoLang 1.5.2 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
+*RoLang 1.6.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
 ![RoLang at a glance: core, imports, mods](images/language-map.svg)
 
@@ -19,7 +19,7 @@ is one `rolang run` away.
 1. Work through Chapters 1–3 for the core language.
 2. Skim Chapter 4's import map, then read the sections for the
    imports you need — each one ends with a tiny program to try.
-3. Chapter 5 covers the five mods (devices and foreign code).
+3. Chapter 5 covers the six mods (devices, foreign code and colors).
 4. Chapter 6 walks the megaproject: one program using everything.
 5. Chapter 7 shows how RoLang stays fast and honest — the same
    checker guards both engines, and 430+ programs verify they agree.
@@ -29,7 +29,7 @@ is one `rolang run` away.
 ```sh
 make -C ~/Projects/rolang        # builds ./rolang (single C11 file, src/rolang.c)
 make -C ~/Projects/rolang install # installs ~/.local/bin/rolang
-rolang --version                 # rolang 1.5.1
+rolang --version                 # rolang 1.6.0
 ```
 
 ---
@@ -887,10 +887,10 @@ exit messages, and `end_catch(main);` turns it off again. Programs
 without the import behave exactly as before. See SPEC §10.29 and
 `examples/catch_error.ro`.
 
-## Chapter 5 — The five mods
+## Chapter 5 — The six mods
 
 Mods are broader than imports: `rolang::mod::<name>`. Exactly
-five exist.
+six exist.
 
 ### 5.1 `esp32` — device blocks in English
 
@@ -1186,13 +1186,33 @@ Zero-only operations in a `flipper one` block (and vice versa)
 are static type errors. Full tours: `examples/flipper_zero.ro`
 and `examples/flipper_one.ro`.
 
+### 5.6 `colorgirl` — ANSI colors and text styles
+
+`rolang::mod::<colorgirl>` predefines string variables holding
+ANSI escape codes: foregrounds `color_red` (31) through
+`color_white` (37) and brights (90–97), backgrounds
+`color_bg_red` (41) through `color_bg_bright_white` (107),
+effects `style_bold` (1), `style_dim`, `style_italic`,
+`style_underline`, `style_blink`, `style_reverse`,
+`style_hidden`, `style_strikethrough` and their off-switches,
+all cleared by `color_reset` (0). The neon form of a plain color
+is its bright code: `color_red::mod::<neon>` is `\033[91m`.
+Name your own with `sunny::mod::<neon> = color_yellow::mod::<neon>;`
+and wrap output spans, resetting afterwards:
+
+```ro
+prt_("{}-> warm text {}", color_yellow::mod::<neon>, color_reset);
+```
+
+See `examples/colorgirl.ro` and SPEC §10.30.
+
 ---
 
 ## Chapter 6 — The megaproject: everything at once
 
 [`examples/megaproject/main.ro`](../examples/megaproject/main.ro)
-is a large systems program that uses **twenty-two of the twenty-three imports, all
-five mods, and a local module** (`./report`) in one program:
+is a large systems program that uses **twenty-two of the twenty-three imports, five of the six
+mods, and a local module** (`./report`) in one program:
 configuration from JSON, hashing, SQLite, a socket loopback
 between a worker thread and the main thread, threads/processes/
 tasks with a cross-process shared counter, device blocks,
@@ -5837,7 +5857,7 @@ rolang debug <file.ro>      run under the RoStudio debugger protocol
                              ROSTUDIO_DEBUG_BREAKPOINTS,
                              ROSTUDIO_DEBUG_STOP_ON_ENTRY=1,
                              ROSTUDIO_DEBUG_BREAK_ON_ERROR=1)
-rolang --version            print the version (1.5.1)
+rolang --version            print the version (1.6.0)
 rolang --help               the built-in help, including the import list
 ```
 

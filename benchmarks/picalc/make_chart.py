@@ -26,7 +26,7 @@ parts = [
     f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="Verdana, sans-serif">',
     '<rect width="100%" height="100%" fill="#ffffff"/>',
     f'<text x="460" y="34" text-anchor="middle" font-size="21" font-weight="bold" fill="#12303f">PiCalc race — median wall time per run</text>',
-    f'<text x="460" y="56" text-anchor="middle" font-size="13" fill="#5b7183">500 hex digits? no: 1000 hex digits of pi via BBP · median of {data["reps_per_race"]} fresh processes × {len(races)} races · lower is better</text>',
+    f'<text x="460" y="56" text-anchor="middle" font-size="13" fill="#5b7183">first 1000 hex digits of pi (BBP) + sha256 · median of {data["reps_per_race"]} fresh processes × {len(races)} races · lower is better</text>',
 ]
 for i, lang in enumerate(langs):
     y = TOP + i * ROW_H

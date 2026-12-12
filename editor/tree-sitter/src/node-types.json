@@ -354,6 +354,68 @@
     }
   },
   {
+    "type": "color_mod_expression",
+    "named": true,
+    "fields": {
+      "color": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "mod": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "colorgirl_def_statement",
+    "named": true,
+    "fields": {
+      "mod": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "comparison_expression",
     "named": true,
     "fields": {},
@@ -1784,6 +1846,10 @@
           "named": true
         },
         {
+          "type": "color_mod_expression",
+          "named": true
+        },
+        {
           "type": "enum_value",
           "named": true
         },
@@ -2175,6 +2241,10 @@
         },
         {
           "type": "code_block",
+          "named": true
+        },
+        {
+          "type": "colorgirl_def_statement",
           "named": true
         },
         {
@@ -2624,6 +2694,10 @@
   },
   {
     "type": "::",
+    "named": false
+  },
+  {
+    "type": "::mod::<",
     "named": false
   },
   {

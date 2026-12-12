@@ -406,8 +406,8 @@ device blocks for programming those boards in English — pins, PWM,
 analog/touch/temperature sensors, serial, I2C/SPI, WiFi, Bluetooth,
 timers, deep sleep — and `rolang::mod::<code>` lets you embed real
 Python, C, C++, C#, Go or Rust code inside a RoLang function with
-`start_coding("python") { … }` / `end_code();` (exactly five mods
-exist for now) — see
+`start_coding("python") { … }` / `end_code();` (exactly six mods
+exist now) — see
 [`examples/esp32.ro`](examples/esp32.ro),
 [`examples/arduino.ro`](examples/arduino.ro) and
 [`examples/raspberrypi.ro`](examples/raspberrypi.ro).
@@ -420,6 +420,11 @@ terminal, networking and expansion hardware (simulated on the
 host, identical in both engines) — see
 [`examples/flipper_zero.ro`](examples/flipper_zero.ro) and
 [`examples/flipper_one.ro`](examples/flipper_one.ro).
+
+And `rolang::mod::<colorgirl>` brings ready-made ANSI colors and
+text styles as string variables — `color_red`, `color_bg_blue`,
+`style_bold`, `color_reset`, and the neon form
+`color_red::mod::<neon>` — see [`examples/colorgirl.ro`](examples/colorgirl.ro).
 
 ## Downloading RoLang
 
@@ -758,7 +763,7 @@ carry the same recursion-depth guard as the interpreter.
 - Smaller tooling polish next: incremental LSP sync, REPL ergonomics
 - ~~A native code generator (compile `.ro` to a standalone binary instead
   of interpreting)~~ (done in 0.5.0 — `rolang compile`, via C transpilation)
-~~More imports~~ (done — twenty-three imports and five mods now, each small
+~~More imports~~ (done — twenty-three imports and six mods now, each small
   and focused; see above)
 - More imports — maybe, later: each new import stays small and focused.
   prt_ may grow more formatting helpers instead.

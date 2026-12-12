@@ -20,7 +20,7 @@ syn match roEnumVariant "\<[A-Z][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*"
 syn match roClassName "\<[A-Z][A-Za-z0-9_]*"
 
 " Keywords: RoLang build->/stack->/class/build->class, Rust let/mut, Go defer, shared if/else/while/for/in
-syn keyword roKeyword let mut build stack class pub enum consultate interface super return if else while for in break continue defer
+syn keyword roKeyword let mut build stack class pub enum consultate interface super return if else while for in break continue defer const match go
 syn match roKeyword "build->class"
 " CLI / GUI blocks (English-like syntax)
 syn keyword roKeyword cli command flag option argument window label button entry checkbox close about as default checked
@@ -46,8 +46,10 @@ syn match roErrorPrint "\<eprt_[a-z][a-z0-9_]*\ze?"
 syn match roErrorMark "?"
 " catch_error import markers: catch_error(main); ... end_catch(main);
 syn match roCatchMarker "\<\(catch_error\|end_catch\)\ze\s*("
+" colorgirl mod: color_*/style_* ANSI variables
+syn match roColorVar "\<\(color\|style\)_[a-z_]*"
 " io builtins and Result constructors
-syn match roIoBuiltin "\<\(readln\|read_file\|write_file\|file_exists\|parse_i64\|parse_f64\|chr\|ord\|name_and_start_wifi\|name_and_start_blues\|start_wifi_hotspot\|stop_wifi_hotspot\|wifi_hotspot_active\|set_bluetooth_discoverable\|bluetooth_name\|regex_match\|regex_find\|regex_groups\|compressed\|decompressed\|http_get\|http_post\|http_status\|make_uuid\|hostname\|ex_cmd\|ex_cmd_\|ex_lang\|set_client\|set_server\|create_file\|open_file\|write_file_newline\|close_file\|read_text\|list_files\|open_database\|close_database\|start_coding\|end_code\)\ze\s*("
+syn match roIoBuiltin "\<\(readln\|read_file\|write_file\|file_exists\|parse_i64\|parse_f64\|chr\|ord\|name_and_start_wifi\|name_and_start_blues\|start_wifi_hotspot\|stop_wifi_hotspot\|wifi_hotspot_active\|set_bluetooth_discoverable\|bluetooth_name\|regex_match\|regex_find\|regex_groups\|compressed\|decompressed\|http_get\|http_post\|http_status\|make_uuid\|sprint\|sqrt\|pow\|floor\|ceil\|abs\|min\|max\|make_map\|map_put\|map_get_or\|map_get\|map_has\|map_delete\|map_len\|map_keys\|hostname\|ex_cmd\|ex_cmd_\|ex_lang\|set_client\|set_server\|create_file\|open_file\|write_file_newline\|close_file\|read_text\|list_files\|open_database\|close_database\|start_coding\|end_code\)\ze\s*("
 syn match roIoBuiltin "\<ok\ze\s*("
 syn match roResultCtor "\<err_[a-z][a-z0-9_]*\ze\s*("
 " method calls: obj.method(...), xs.push(...), xs.len(), r.unwrap()
@@ -70,7 +72,8 @@ syn match roComment "//.*$"
 syn region roCommentBlock start="/\*" end="\*/"
 
 " Operators, including RoLang's :=, .., ..=, -> and ::
-syn match roOperator ":=\|->\|::\|+=\|-=\|\*=\|/=\|%=\|==\|!=\|<=\|>=\|&&"
+syn match roOperator ":=\|->\|::\|+=\|-=\|\*=\|/=\|%=\|==\|!=\|<=\|>=\|&&\|&=\|<<\|>>\|&"
+syn match roOperator "\^=\|\^\|\~"
 syn match roOperator "||"
 syn match roLambdaBar "|"          " closure parameter bars: |x: i64|
 syn match roOperator "++\|--"
@@ -85,6 +88,7 @@ hi def link roQuickprt    Function
 hi def link roErrorPrint  ErrorMsg
 hi def link roErrorMark   ErrorMsg
 hi def link roCatchMarker ErrorMsg
+hi def link roColorVar    Function
 hi def link roMethodCall  Function
 hi def link roIoBuiltin   Function
 hi def link roResultCtor  ErrorMsg

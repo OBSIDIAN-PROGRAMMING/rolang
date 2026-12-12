@@ -760,7 +760,7 @@ else
 fi
 
 # --- native compilation (rolang compile) parity ------------------------------
-for ex in hello fib features showcase classes errors arrays modules everything linux cli gui esp32 arduino raspberrypi core strings control formats closures enums generics errors_io catch_error filesys ai ai_cli ai_gui sql systemproc code hashit json concurrency time flipper_zero flipper_one; do
+for ex in hello fib features showcase classes errors arrays modules everything linux cli gui esp32 arduino raspberrypi core strings control formats closures enums generics errors_io catch_error colorgirl filesys ai ai_cli ai_gui sql systemproc code hashit json concurrency time flipper_zero flipper_one; do
     ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 "$BIN" run "$ROOT/examples/$ex.ro" >"$TMP/$ex.interp.out" 2>"$TMP/$ex.interp.err"
     iexit=$?
     if ! "$BIN" compile "$ROOT/examples/$ex.ro" -o "$TMP/$ex.bin" >"$TMP/cc.log" 2>&1; then
@@ -3083,12 +3083,68 @@ fi
 printf 'rolang::mod::<pic>\nstack->main() {}\n' > "$TMP/badmod.ro"
 "$BIN" run "$TMP/badmod.ro" >"$TMP/bm.out" 2>"$TMP/bm.err"; bmrc=$?
 if [ "$bmrc" != 0 ] && grep -q "unknown mod 'pic'" "$TMP/bm.err" \
-   && grep -q "five mods, esp32, arduino, raspberrypi, code and flipper" "$TMP/bm.err"; then
-    pass "mods: unknown mod is rejected listing esp32/arduino/raspberrypi/code/flipper"
+   && grep -q "six mods, esp32, arduino, raspberrypi, code, flipper and colorgirl" "$TMP/bm.err"; then
+    pass "mods: unknown mod is rejected listing esp32/arduino/raspberrypi/code/flipper/colorgirl"
 else
     bad "mods: unknown mod message"
     cat "$TMP/bm.err" 2>/dev/null
 fi
+
+# --- colorgirl mod: ANSI colors/styles (SPEC 10.30) ------------------------
+"$BIN" run "$ROOT/examples/colorgirl.ro" >"$TMP/cg.out" 2>"$TMP/cg.err"; cgec=$?
+if [ "$cgec" = 0 ] \
+   && grep -qF "$(printf '\033[91m')" "$TMP/cg.out" \
+   && grep -qF "$(printf '\033[31m')" "$TMP/cg.out" \
+   && grep -qF "$(printf '\033[105m')" "$TMP/cg.out" \
+   && grep -qF "$(printf '\033[1m')" "$TMP/cg.out" \
+   && grep -qF "$(printf '\033[0m')" "$TMP/cg.out"; then
+    pass "colorgirl: example emits plain/neon/bg/style/reset codes"
+else
+    bad "colorgirl example (exit=$cgec)"; cat "$TMP/cg.err" | head -3
+fi
+if "$BIN" compile "$ROOT/examples/colorgirl.ro" -o "$TMP/cg.bin" >/dev/null 2>&1 \
+   && "$TMP/cg.bin" >"$TMP/cg_native.out" 2>/dev/null \
+   && diff -q "$TMP/cg.out" "$TMP/cg_native.out" >/dev/null; then
+    pass "colorgirl: compiled parity (native == interpreted)"
+else
+    bad "colorgirl: compiled parity"
+fi
+cat > "$TMP/cg_noimport.ro" <<'EOF'
+rolang::import::<quickprt>
+stack->main() {
+    prt_("{}", color_red);
+}}
+EOF
+expect_error "colorgirl color without the mod is rejected" "$TMP/cg_noimport.ro" \
+    "is a colorgirl color (add the mod"
+cat > "$TMP/cg_badmod.ro" <<'EOF'
+rolang::import::<quickprt>
+rolang::mod::<colorgirl>
+stack->main() {
+    prt_("{}", color_red::mod::<bold>);
+}}
+EOF
+expect_error "unknown colorgirl mod is rejected (only neon)" "$TMP/cg_badmod.ro" \
+    "unknown colorgirl mod 'bold'"
+cat > "$TMP/cg_brightneon.ro" <<'EOF'
+rolang::import::<quickprt>
+rolang::mod::<colorgirl>
+stack->main() {
+    prt_("{}", color_bright_red::mod::<neon>);
+}}
+EOF
+expect_error "neon on an already-bright color is rejected" "$TMP/cg_brightneon.ro" \
+    "has no neon form"
+cat > "$TMP/cg_alias.ro" <<'EOF'
+rolang::import::<quickprt>
+rolang::mod::<colorgirl>
+stack->main() {
+    sunny::mod::<neon> = color_yellow::mod::<neon>;
+    prt_("{}x{}", sunny, color_reset);
+}}
+EOF
+printf '\033[93mx\033[0m\n' > "$TMP/cg_alias.expected"
+expect_run "colorgirl: sunny::mod::<neon> alias definition" "$TMP/cg_alias.ro" "$TMP/cg_alias.expected"
 
 # --- string compound assignment (+= on var / field / element) -------------
 cat > "$TMP/strcat.ro" <<'EOF'

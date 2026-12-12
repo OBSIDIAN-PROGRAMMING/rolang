@@ -1,9 +1,9 @@
 // matmul.rs -- matrix multiplication in Rust.
-// Two 250x250 wrapping-u64 matrices from an LCG, C = A x B in
+// Two 500x500 wrapping-u64 matrices from an LCG, C = A x B in
 // i-j-k order, prints the wrapping total plus the corners.
 // Same output as the other versions.
 fn main() {
-    let n: usize = 250;
+    let n: usize = 500;
     let mut state: u64 = 88172645463325252;
     let mut next = move || {
         state = state

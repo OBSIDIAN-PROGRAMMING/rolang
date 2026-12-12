@@ -1,6 +1,6 @@
 # ![RoLang icon](assets/rolang.svg) RoLang Crash Course
 
-Learn RoLang 1.5.1 by running tiny programs. Every snippet below is a
+Learn RoLang 1.6.0 by running tiny programs. Every snippet below is a
 complete file you can copy, check, and run as-is — one snippet in the
 mutability section (§3) is *intentionally* wrong and shows the real
 compiler error, and one in §9 exits at runtime on purpose, because seeing
@@ -1593,6 +1593,42 @@ expansion detection, embedded Linux images, drivers,
 desktop/monitor/keyboard/mouse, Kodi/Plex playback and
 power measurement. See [`examples/flipper_zero.ro`](examples/flipper_zero.ro)
 and [`examples/flipper_one.ro`](examples/flipper_one.ro).
+
+---
+
+## Colorgirl — colors and styles (`rolang::mod::<colorgirl>`)
+
+`rolang::mod::<colorgirl>` predefines string variables holding
+ANSI escape codes. Foreground: `color_red` (31), `color_green`,
+`color_yellow`, `color_blue`, `color_magenta`, `color_cyan`,
+`color_white`, `color_black`, plus bright forms
+`color_bright_red` (91) and friends. Backgrounds:
+`color_bg_red` (41) … `color_bg_bright_red` (101). Effects:
+`style_bold`, `style_dim`, `style_italic`, `style_underline`,
+`style_blink`, `style_blink_rapid`, `style_reverse`,
+`style_hidden`, `style_strikethrough`, `style_double_underline`
+and their off-switches (`style_no_underline`, …). Everything ends
+with `color_reset` (0).
+
+The neon form of a plain color is its bright code, via
+`::mod::<neon>`: `color_red::mod::<neon>` prints the same escape
+as `color_bright_red`. Name your own variable the same way —
+`sunny::mod::<neon> = color_yellow::mod::<neon>;` defines
+`sunny`. Wrap spans of output and always reset afterwards:
+
+```ro
+rolang::import::<quickprt>
+rolang::mod::<colorgirl>
+
+stack->main() {
+    prt_("{}-> yellow text here {}", color_yellow, color_reset);
+    prt_("{}neon{} bold on blue", color_red::mod::<neon>, style_bold + color_bg_blue);
+  }
+}
+```
+
+See [`examples/colorgirl.ro`](examples/colorgirl.ro) and SPEC
+§10.30 for the full table.
 
 ---
 

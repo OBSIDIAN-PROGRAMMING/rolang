@@ -293,6 +293,13 @@ stack->main() {
     go square(TOUR_MAX);
     prt_("go started");
 
+    prt_("== bitwise, math, arrays, repeat ==");
+    let tour_scores := [3, 1, 2];
+    tour_scores.sort();
+    tour_scores.reverse();
+    prt_("bits={} {} {} {} math={:.1} {:.1} {} {} has2={}", 12 & 10, 1 << 8, 255 >> 4, ~0, sqrt(81.0), pow(2.0, 10.0), min(3, 9), max(3, 9), tour_scores.contains(2));
+    prt_("sorted-reversed={} repeat={}", tour_scores, "ab".repeat(3));
+
     prt_("== gui (headless transcript with ROLANG_GUI_HEADLESS=1) ==");
     window "Grand Tour" about "all imports, one window" {
         label "Welcome to the grand tour" as greeting

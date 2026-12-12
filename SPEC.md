@@ -1,6 +1,6 @@
 # RoLang Language Specification
 
-**Version 1.5.1** — this document is the definition of the language.
+**Version 1.6.0** — this document is the definition of the language.
 The syntax frozen here is the 1.0 series syntax: changing it requires
 updating this file, the tests, and the examples together.
 
@@ -1712,6 +1712,55 @@ the import are completely unaffected — same first-error behavior,
 and `rolang compile --emit-c` output is byte-identical to a build
 without `catch_error` support (the guard prelude is emitted only
 when the import is present).
+
+### 10.30 Colorgirl — ANSI colors and text styles
+
+Requires `rolang::mod::<colorgirl>`. The mod predefines string
+variables holding ANSI SGR escape sequences (`"\033[<code>m"`).
+They are ordinary `string` values: print them, concatenate them,
+store them, pass them around.
+
+- `color_reset` — `\033[0m`, clears all formatting.
+- Effects `style_<name>`: `style_bold` (1), `style_dim` (2),
+  `style_italic` (3), `style_underline` (4), `style_blink` (5),
+  `style_blink_rapid` (6), `style_reverse` (7), `style_hidden`
+  (8), `style_strikethrough` (9), `style_double_underline` (21),
+  and the off-switches `style_normal_intensity` (22),
+  `style_no_italic` (23), `style_no_underline` (24),
+  `style_no_blink` (25), `style_no_reverse` (27),
+  `style_no_hidden` (28), `style_no_strikethrough` (29).
+- Foreground `color_<name>`: `color_black` (30), `color_red`
+  (31), `color_green` (32), `color_yellow` (33), `color_blue`
+  (34), `color_magenta` (35), `color_cyan` (36), `color_white`
+  (37); bright forms `color_bright_<name>` (90–97).
+- Background `color_bg_<name>` (40–47) and
+  `color_bg_bright_<name>` (100–107).
+
+The **neon** form of a plain color is its bright code, reached
+with the `::mod::<neon>` postfix: `color_red::mod::<neon>` is
+`\033[91m` (identical to `color_bright_red`), and likewise
+`color_yellow::mod::<neon>` is `\033[93m`, `color_bg_red::mod::<neon>`
+is `\033[101m`. `::mod::<neon>` on a non-color variable, on an
+already-bright color, or with any other mod name is a compile
+error, as is using a colorgirl variable without the mod.
+
+Naming your own color variable uses the same postfix on the left:
+
+```ro
+sunny::mod::<neon> = color_yellow::mod::<neon>;
+prt_("{}warm{} and {}plain{}", sunny, color_reset, color_red, color_reset);
+```
+
+defines the immutable string variable `sunny`. Colorgirl names
+are reserved (they cannot be declared as variables or functions);
+reassigning one is an error. Typical use wraps a span of output:
+
+```ro
+prt_("{}-> this text is yellow {}", color_yellow, color_reset);
+```
+
+Codes are plain strings in both engines, so interpreted and
+compiled output are byte-identical.
 
 ## 11. Static checking (`rolang check`)
 

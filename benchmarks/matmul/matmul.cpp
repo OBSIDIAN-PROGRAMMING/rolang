@@ -1,5 +1,5 @@
 // matmul.cpp -- matrix multiplication in C++.
-// Two 250x250 wrapping-u64 matrices from an LCG, C = A x B in
+// Two 500x500 wrapping-u64 matrices from an LCG, C = A x B in
 // i-j-k order, prints the wrapping total plus the corners.
 // Same output as the other versions.
 #include <cstdio>
@@ -7,7 +7,7 @@
 #include <vector>
 
 int main() {
-    const long n = 250;
+    const long n = 500;
     std::vector<uint64_t> a((size_t)n * n), b((size_t)n * n), c((size_t)n * n, 0);
     uint64_t state = 88172645463325252ULL;
     for (long i = 0; i < n * n; i++) {

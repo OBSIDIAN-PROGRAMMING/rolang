@@ -88,3 +88,42 @@ directory's `races.json`):
   RoLang won **50 in a row** (0.089s vs C 0.267s).
 - [`ticketmine/`](ticketmine/) — ticket-log miner: RoLang won
   **50 in a row** (0.104s vs C++ 0.133s over the final streak).
+- [`fibrace/`](fibrace/) — Fibonacci checkpoints (8M/16M/24M
+  mod 2^64): RoLang won **100 in a row** (0.007s vs Rust 0.011s).
+- [`sieve/`](sieve/) — Sieve of Eratosthenes to 50,000,000:
+  RoLang won **100 in a row** (0.286s vs Rust 0.524s).
+- [`picalc/`](picalc/) — Pi hex digits via BBP: RoLang won
+  **100 in a row** (0.132s vs C++ 0.228s).
+- [`matmul/`](matmul/) — 500x500 wrapping-u64 matmul: RoLang
+  won **100 in a row** (0.088s vs Rust 0.114s).
+- [`mandelbrot/`](mandelbrot/) — escape-time checksum: RoLang
+  won **100 in a row** (0.010s vs C 0.019s).
+- [`logshipper/`](logshipper/) — event dedupe shipper (last
+  version per id): RoLang won **100 in a row** (0.318s vs C
+  0.404s).
+
+### Systems-programming races (RoLang vs C, C++, Go, Rust)
+
+Ten systems-style programs, each raced to a 100-win streak
+(median of 5 fresh processes per race):
+
+- [`sieve/`](sieve/) — prime sieve to 50,000,000: **100 in a
+  row** (0.286s vs Rust 0.524s).
+- [`sha256stream/`](sha256stream/) — parallel block SHA-256
+  over a 64 MiB file: **100 in a row** (0.118s vs Go 0.212s).
+- [`tsbuckets/`](tsbuckets/) — per-host timestamp buckets:
+  **100 in a row** (0.103s vs Rust 0.115s).
+- [`usersum/`](usersum/) — per-user sums: **100 in a row**
+  (0.064s vs C++ 0.121s).
+- [`userjoin/`](userjoin/) — two-section user join: **100 in
+  a row** (0.046s vs Rust 0.154s).
+- [`calendar/`](calendar/) — weekday aggregation: **100 in a
+  row** (0.040s vs Rust 0.066s).
+- [`ndjson/`](ndjson/) — NDJSON action aggregation: **100 in
+  a row** (0.098s vs C++ 0.140s).
+- [`ipv4agg/`](ipv4agg/) — IPv4 /24 aggregation: **100 in a
+  row** (0.086s vs C++ 0.116s).
+- [`wordfreq/`](wordfreq/) — vocabulary token counter:
+  **100 in a row** (0.271s vs C 0.428s).
+- [`errorrate/`](errorrate/) — combined-log error rates:
+  in progress.

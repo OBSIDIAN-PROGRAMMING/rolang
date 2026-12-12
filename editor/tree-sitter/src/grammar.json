@@ -1332,6 +1332,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "colorgirl_def_statement"
+        },
+        {
+          "type": "SYMBOL",
           "name": "cli_statement"
         },
         {
@@ -6169,6 +6173,55 @@
         }
       ]
     },
+    "colorgirl_def_statement": {
+      "type": "PREC",
+      "value": 1,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "name",
+            "content": {
+              "type": "SYMBOL",
+              "name": "identifier"
+            }
+          },
+          {
+            "type": "STRING",
+            "value": "::mod::<"
+          },
+          {
+            "type": "FIELD",
+            "name": "mod",
+            "content": {
+              "type": "SYMBOL",
+              "name": "identifier"
+            }
+          },
+          {
+            "type": "STRING",
+            "value": ">"
+          },
+          {
+            "type": "STRING",
+            "value": "="
+          },
+          {
+            "type": "FIELD",
+            "name": "value",
+            "content": {
+              "type": "SYMBOL",
+              "name": "expression"
+            }
+          },
+          {
+            "type": "STRING",
+            "value": ";"
+          }
+        ]
+      }
+    },
     "match_statement": {
       "type": "SEQ",
       "members": [
@@ -7368,6 +7421,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "color_mod_expression"
+        },
+        {
+          "type": "SYMBOL",
           "name": "json_literal"
         },
         {
@@ -7437,6 +7494,35 @@
           }
         ]
       }
+    },
+    "color_mod_expression": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "color",
+          "content": {
+            "type": "SYMBOL",
+            "name": "identifier"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "::mod::<"
+        },
+        {
+          "type": "FIELD",
+          "name": "mod",
+          "content": {
+            "type": "SYMBOL",
+            "name": "identifier"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ">"
+        }
+      ]
     },
     "enum_value": {
       "type": "SEQ",
@@ -8396,6 +8482,14 @@
     [
       "go_statement",
       "expression_statement"
+    ],
+    [
+      "colorgirl_def_statement",
+      "color_mod_expression"
+    ],
+    [
+      "colorgirl_def_statement",
+      "assign_statement"
     ]
   ],
   "precedences": [],

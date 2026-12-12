@@ -95,7 +95,18 @@ def main():
     races = []
     streak = 0
     best_streak = 0
-    for race in range(1, max_races + 1):
+    _prev_path = os.path.join(HERE, "races.json")
+    if os.path.exists(_prev_path):
+        try:
+            _prev = json.load(open(_prev_path))
+            if _prev.get("target") == target and _prev.get("races"):
+                races = _prev["races"]
+                streak = _prev.get("final_streak", 0)
+                best_streak = _prev.get("best_streak", 0)
+                print(f"resuming campaign at race {len(races) + 1} (streak {streak})", flush=True)
+        except Exception:
+            pass
+    for race in range(len(races) + 1, max_races + 1):
         med = {}
         order = NAMES[(race - 1) % len(NAMES):] + NAMES[:(race - 1) % len(NAMES)]
         for name in order:

@@ -1658,6 +1658,7 @@ static char *em_infer_type(Expr *e) {
         case EX_BOOL: return xstrdup("bool");
         case EX_CHAR: return xstrdup("char");
         case EX_VAR: {
+            if (!em_var_type(e->name) && colorgirl_find(e->name)) return xstrdup("string");
             const char *t = em_var_type(e->name);
             if (t && e->type_arg_count == 0) return xstrdup(t);
             FuncDef *fn = find_function(e->name);
@@ -1676,6 +1677,7 @@ static char *em_infer_type(Expr *e) {
             if (t) return xstrdup(t);
             return xstrdup("unknown");
         }
+        case EX_COLORMOD: return xstrdup("string");
         case EX_UNARY: {
             if (e->op == T_BANG) return xstrdup("bool");
             char *t = em_infer_type(e->left);
@@ -3062,7 +3064,23 @@ static void em_expr_raw(Expr *e, const char *expected) {
         case EX_STRING: fputs("ro_str_box_intern(", g_em->out); em_c_string(e->str_val ? e->str_val : ""); fputs(")", g_em->out); return;
         case EX_BOOL: fputs(e->bool_val ? "1" : "0", g_em->out); return;
         case EX_CHAR: fprintf(g_em->out, "%lldLL", (long long)e->int_val); return;
+        case EX_COLORMOD: {
+            const ColorgirlVar *cg = colorgirl_find(e->name);
+            char buf[16];
+            snprintf(buf, sizeof buf, "\033[%sm", cg && cg->neon ? cg->neon : (cg ? cg->code : "0"));
+            fputs("ro_str_box_intern(", g_em->out); em_c_string(buf); fputs(")", g_em->out);
+            return;
+        }
         case EX_VAR: {
+            if (!em_var_type(e->name) && g_em->prog && g_em->prog->imported_colorgirl) {
+                const ColorgirlVar *cg = colorgirl_find(e->name);
+                if (cg) {
+                    char buf[16];
+                    snprintf(buf, sizeof buf, "\033[%sm", cg->code);
+                    fputs("ro_str_box_intern(", g_em->out); em_c_string(buf); fputs(")", g_em->out);
+                    return;
+                }
+            }
             if (e->type_arg_count > 0) {
                 FuncDef *gfn = find_function(e->name);
                 if (gfn && !gfn->is_method && gfn->type_param_count > 0 &&
@@ -11501,6 +11519,7 @@ static const char EM_CODE_PRELUDE[] =
 " * Compiled languages are cached by content hash under\n"
 " * $TMPDIR/rolang_code_cache so repeat runs skip recompiling.\n"
 " * Mirrors the interpreter implementation in rolang.c. */\n"
+"#include <signal.h>\n"
 "static char *ro_code_cur_plain;\n"
 "static _Noreturn void ro_code_die_msg(const char *msg) {\n"
 "    fprintf(stderr, \"error[state]: %s\\n\", msg);\n"
@@ -11511,6 +11530,35 @@ static const char EM_CODE_PRELUDE[] =
 "    if (WIFEXITED(rc)) return WEXITSTATUS(rc);\n"
 "    if (WIFSIGNALED(rc)) return 128 + WTERMSIG(rc);\n"
 "    return 127;\n"
+"}\n"
+"/* Run a foreign program directly (fork/exec) instead of through a\n"
+" * shell: repeat code-mod runs skip the /bin/sh layer entirely.\n"
+" * Falls back to system(shell_cmd) where fork is unavailable.\n"
+" * Returns the same decoded status ro_code_decode produces. */\n"
+"static int ro_code_spawn(const char *prog, char *const argv[], const char *shell_cmd) {\n"
+"#if defined(_WIN32)\n"
+"    (void)prog; (void)argv;\n"
+"    return ro_code_decode(system(shell_cmd));\n"
+"#else\n"
+"    fflush(stdout);\n"
+"    fflush(stderr);\n"
+"    pid_t pid = fork();\n"
+"    if (pid < 0) return ro_code_decode(system(shell_cmd));\n"
+"    if (pid == 0) {\n"
+"        execvp(prog, argv);\n"
+"        _exit(127);\n"
+"    }\n"
+"    void (*old_int)(int) = signal(SIGINT, SIG_IGN);\n"
+"    void (*old_quit)(int) = signal(SIGQUIT, SIG_IGN);\n"
+"    int status = 0, rc;\n"
+"    do { rc = waitpid(pid, &status, 0); } while (rc < 0 && errno == EINTR);\n"
+"    signal(SIGINT, old_int);\n"
+"    signal(SIGQUIT, old_quit);\n"
+"    if (rc < 0) return 127;\n"
+"    if (WIFEXITED(status)) return WEXITSTATUS(status);\n"
+"    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);\n"
+"    return 127;\n"
+"#endif\n"
 "}\n"
 "static void ro_code_write_file(const char *path, const char *content) {\n"
 "    FILE *f = fopen(path, \"w\");\n"
@@ -11554,7 +11602,8 @@ static const char EM_CODE_PRELUDE[] =
 "        snprintf(path, sizeof path, \"%s.py\", base);\n"
 "        ro_code_write_file(path, code);\n"
 "        snprintf(cmd, sizeof cmd, \"python3 '%s'\", path);\n"
-"        int rc = ro_code_decode((fflush(stdout), system(cmd)));\n"
+"        char *py_argv[] = { \"python3\", path, NULL };\n"
+"        int rc = ro_code_spawn(\"python3\", py_argv, cmd);\n"
 "        unlink(path);\n"
 "        if (rc != 0) {\n"
 "            char buf[256];\n"
@@ -11607,7 +11656,8 @@ static const char EM_CODE_PRELUDE[] =
 "            }\n"
 "        }\n"
 "        snprintf(cmd, sizeof cmd, \"'%s'\", runpath);\n"
-"        int rc = ro_code_decode((fflush(stdout), system(cmd)));\n"
+"        char *run_argv[] = { (char *)runpath, NULL };\n"
+"        int rc = ro_code_spawn(runpath, run_argv, cmd);\n"
 "        if (tmpused) unlink(runpath);\n"
 "        if (rc != 0) {\n"
 "            char buf[256];\n"
@@ -11647,7 +11697,8 @@ static const char EM_CODE_PRELUDE[] =
 "                ro_code_die_msg(\"could not compile c# code\");\n"
 "        }\n"
 "        snprintf(cmd, sizeof cmd, \"dotnet '%s'\", dll);\n"
-"        int rc = ro_code_decode((fflush(stdout), system(cmd)));\n"
+"        char *cs_argv[] = { \"dotnet\", dll, NULL };\n"
+"        int rc = ro_code_spawn(\"dotnet\", cs_argv, cmd);\n"
 "        if (rc != 0) {\n"
 "            char buf[256];\n"
 "            snprintf(buf, sizeof buf, \"c# code exited with %d\", rc);\n"

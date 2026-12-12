@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # matmul.py -- matrix multiplication in Python.
-# Two 250x250 wrapping-u64 matrices from an LCG, C = A x B,
+# Two 500x500 wrapping-u64 matrices from an LCG, C = A x B,
 # prints the wrapping total plus the corners.
 # Same output as the other versions.
 MASK = (1 << 64) - 1
 
 
 def main() -> None:
-    n = 250
+    n = 500
     state = 88172645463325252
 
     def nxt():

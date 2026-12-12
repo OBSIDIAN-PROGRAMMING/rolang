@@ -1,5 +1,5 @@
 // matmul.go -- matrix multiplication in Go.
-// Two 250x250 wrapping-uint64 matrices from an LCG, C = A x B in
+// Two 500x500 wrapping-uint64 matrices from an LCG, C = A x B in
 // i-j-k order, prints the wrapping total plus the corners.
 // Same output as the other versions.
 package main
@@ -7,7 +7,7 @@ package main
 import "fmt"
 
 func main() {
-	const n = 250
+	const n = 500
 	a := make([]uint64, n*n)
 	b := make([]uint64, n*n)
 	c := make([]uint64, n*n)

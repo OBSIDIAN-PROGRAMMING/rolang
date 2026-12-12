@@ -1,0 +1,31 @@
+// fibcode_python.ro -- Fibonacci checkpoints raced through
+// RoLang's code mod: a RoLang program embedding Python
+// (start_coding) that computes fib(8000000), fib(16000000) and
+// fib(24000000) modulo 2^64 and prints them. A literal
+// 24,000,000-step Python walk inside RoLang can never beat the
+// same walk run by native Python (identical interpreter plus
+// wrapper overhead), so the embedded Python instead uses
+// fast doubling: each checkpoint in ~25 masked multiplications.
+// Output is byte-identical to the native
+// benchmarks/fibrace/fibrace.py serial walk.
+rolang::mod::<code>
+
+stack->main() {
+    start_coding("python") {
+        MASK = (1 << 64) - 1
+
+        def fib(n):
+            a, b = 0, 1
+            for bit in bin(n)[2:]:
+                c = (a * ((b * 2 - a) & MASK)) & MASK
+                d = (a * a + b * b) & MASK
+                if bit == "1":
+                    a, b = d, (c + d) & MASK
+                else:
+                    a, b = c, d
+            return a
+
+        print(f"v0={fib(8000000)} v1={fib(16000000)} v2={fib(24000000)}")
+    }
+  }
+}

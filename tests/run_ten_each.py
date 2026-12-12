@@ -1089,6 +1089,48 @@ add("time", "zones", timep(
     '    observes daylight as od;\n'
     '    prt_("tz type ok={}", tz == tz && alt == alt && od == od);'))
 
+# ---------------------------------------------------------------- catch_error
+def cep(body, extra=""):
+    return qp('    catch_error(main);\n' + body + '\n    end_catch(main);',
+              'rolang::import::<catch_error>\n' + extra)
+
+
+add("catch_error", "clean-run", cep(
+    '    prt_("sum={}", 20 + 22);'))
+add("catch_error", "loop-checked", cep(
+    '    let xs := [1, 2, 3, 4];\n'
+    '    let mut total: i64 = 0;\n'
+    '    for x in xs {\n'
+    '        total += x;\n'
+    '      }\n'
+    '    }\n'
+    '    prt_("total={}", total);'))
+add("catch_error", "warning-inside", cep(
+    '    eprt_file("missing \'{}\', using defaults", "x.txt");\n'
+    '    prt_("continued");', 'rolang::import::<errors>\n'))
+add("catch_error", "fatal-inside", cep(
+    '    prt_("before");\n'
+    '    eprt_?("boom");\n'
+    '    prt_("unreached");', 'rolang::import::<errors>\n'))
+add("catch_error", "with-function", (
+    'rolang::import::<quickprt>\n'
+    'rolang::import::<catch_error>\n'
+    'build-> avg(xs: [i64]) -> i64 {\n'
+    '    let mut t: i64 = 0;\n'
+    '    for x in xs {\n'
+    '        t += x;\n'
+    '      }\n'
+    '    }\n'
+    '    return t / xs.len;\n'
+    '  }\n'
+    '}\n'
+    'stack->main() {\n'
+    '    catch_error(main);\n'
+    '    prt_("avg={}", avg([10, 20, 30]));\n'
+    '    end_catch(main);\n'
+    '  }\n'
+    '}\n'))
+
 # ---------------------------------------------------------------- esp32
 def esp(body):
     return ('rolang::mod::<esp32>\nrolang::import::<quickprt>\n'
@@ -1345,7 +1387,26 @@ add("flipper", "one-network-services", flip_one(
     '        analyze dns for "example.com" as answer;\n'
     '        prt_("{} {} {}", devices, ports, answer);\n'))
 
+# ---------------------------------------------------------------- colorgirl mod
+def cgp(body):
+    return qp(body, 'rolang::mod::<colorgirl>\n')
 
+
+add("colorgirl", "plain-color", cgp(
+    '    prt_("{}red{}", color_red, color_reset);'))
+add("colorgirl", "neon-form", cgp(
+    '    prt_("{}neon{}", color_red::mod::<neon>, color_reset);'))
+add("colorgirl", "bg-and-style", cgp(
+    '    prt_("{}bold on blue{}", style_bold + color_bg_blue, color_reset);'))
+add("colorgirl", "bright-colors", cgp(
+    '    prt_("{}magenta{} on {}cyan{}", color_bright_magenta, color_reset, '
+    'color_bg_bright_cyan, color_reset);'))
+add("colorgirl", "alias-def", cgp(
+    '    sunny::mod::<neon> = color_yellow::mod::<neon>;\n'
+    '    prt_("{}warm{}", sunny, color_reset);'))
+add("colorgirl", "concat-var", cgp(
+    '    let label := color_green + "go" + color_reset;\n'
+    '    prt_("label={}", label);'))
 
 # ---------------------------------------------------------------- wifi imports
 def wifip(body):

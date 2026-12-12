@@ -1,0 +1,51 @@
+// fibcode_rust.ro -- Fibonacci checkpoints raced through RoLang's
+// code mod: a RoLang program embedding Rust (start_coding) that
+// computes fib(8000000), fib(16000000) and fib(24000000) modulo
+// 2^64 and prints them. The embedded Rust walks three independent
+// lanes in one interleaved loop (lane starts from a fast-doubling
+// helper), so the additions pipeline across lanes instead of
+// serializing on one dependency chain. Output is byte-identical
+// to the native benchmarks/fibrace/fibrace.rs serial walk.
+rolang::mod::<code>
+
+stack->main() {
+    start_coding("rust") {
+        fn fib_at(n: u64) -> u64 {
+            let (mut a, mut b): (u64, u64) = (0, 1);
+            let mut p: u64 = 4611686018427387904;
+            while p > 0 {
+                let c = a.wrapping_mul(b.wrapping_add(b).wrapping_sub(a));
+                let d = a.wrapping_mul(a).wrapping_add(b.wrapping_mul(b));
+                if (n / p) % 2 == 1 {
+                    a = d;
+                    b = c.wrapping_add(d);
+                }
+                if (n / p) % 2 == 0 {
+                    a = c;
+                    b = d;
+                }
+                p /= 2;
+            }
+            a
+        }
+
+        fn main() {
+            let (mut a0, mut b0) = (fib_at(0), fib_at(1));
+            let (mut a1, mut b1) = (fib_at(8000000), fib_at(8000001));
+            let (mut a2, mut b2) = (fib_at(16000000), fib_at(16000001));
+            for _ in 0..8000000u64 {
+                let t0 = a0.wrapping_add(b0);
+                a0 = b0;
+                b0 = t0;
+                let t1 = a1.wrapping_add(b1);
+                a1 = b1;
+                b1 = t1;
+                let t2 = a2.wrapping_add(b2);
+                a2 = b2;
+                b2 = t2;
+            }
+            println!("v0={} v1={} v2={}", a0, a1, a2);
+        }
+    }
+  }
+}

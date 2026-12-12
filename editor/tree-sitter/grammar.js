@@ -1,6 +1,6 @@
 // Tree-sitter grammar for RoLang 1.0.
 // Covers the full syntax in SPEC.md: functions (build->/stack->), classes
-// and roply, inheritance/interfaces, enums + consultate, closures,
+// and build->class, inheritance/interfaces, enums + consultate, closures,
 // generics, imports, and the errors/io builtins (as plain calls).
 // Regenerate with: tree-sitter generate (in this directory).
 
@@ -96,6 +96,8 @@ module.exports = grammar({
     [$.socket_statement, $.parenthesized_expression],
     [$.socket_scan, $.flipper_op],
     [$.go_statement, $.expression_statement],
+    [$.colorgirl_def_statement, $.color_mod_expression],
+    [$.colorgirl_def_statement, $.assign_statement],
   ],
 
   rules: {
@@ -290,6 +292,7 @@ module.exports = grammar({
       $.const_statement,
       $.match_statement,
       $.go_statement,
+      $.colorgirl_def_statement,
       $.cli_statement,
       $.gui_statement,
       $.socket_statement,
@@ -758,6 +761,17 @@ module.exports = grammar({
       ';',
     ),
 
+    // colorgirl: sunny::mod::<neon> = color_yellow::mod::<neon>;
+    colorgirl_def_statement: $ => prec(1, seq(
+      field('name', $.identifier),
+      '::mod::<',
+      field('mod', $.identifier),
+      '>',
+      '=',
+      field('value', $.expression),
+      ';',
+    )),
+
     match_statement: $ => seq(
       'match',
       field('value', $.expression),
@@ -939,6 +953,7 @@ module.exports = grammar({
       $.identifier,
       seq($.identifier, seq('<', commaSep($.type), '>')),
       $.enum_value,
+      $.color_mod_expression,
       $.json_literal,
       $.array_literal,
       $.lambda_literal,
@@ -951,6 +966,14 @@ module.exports = grammar({
       repeat(choice($.identifier, '.', '/')),
       '}',
     )),
+
+    // colorgirl neon form: color_red::mod::<neon>
+    color_mod_expression: $ => seq(
+      field('color', $.identifier),
+      '::mod::<',
+      field('mod', $.identifier),
+      '>',
+    ),
 
     enum_value: $ => seq(
       field('enum', $.identifier),

@@ -1,0 +1,204 @@
+// errorrate.ro -- combined-log error-rate analytics in RoLang.
+// Lines (Apache combined style):
+//   <ip> - - [date] "<METHOD> <path>?<q> HTTP/1.1" <status> <bytes> "<ua>"
+// Aggregates per endpoint (path without query): total, errors
+// (status >= 400) and bytes. Prints the top 10 endpoints by
+// errors (tie: endpoint ascending) plus their SHA-256.
+// Endpoints are bucketed by (length, second byte) into short
+// linked lists, so the common case never allocates or hashes
+// a string per line. The query cut scans only path bytes, and
+// the line-end search starts at the bytes token, not line start.
+// Run: rolang run benchmarks/errorrate/errorrate.ro [path]
+rolang::import::<quickprt>
+rolang::import::<io>
+rolang::import::<hashit>
+rolang::import::<systemproc>
+
+stack->main() {
+    let path := "/tmp/opencode/combined.log";
+    arguments as args;
+    if args.len > 0 {
+        path = args[0];
+      }
+    }
+    let rc := read_file(path);
+    let text := rc.value;
+    let n: i64 = text.byte_len();
+    let mut heads: [i64] = [];
+    let mut gi: i64 = 0;
+    while gi < 8192 {
+        heads.push(-1);
+        gi += 1;
+      }
+    }
+    let mut keys: [string] = [];
+    let mut nxt: [i64] = [];
+    let mut agg: [i64] = [];
+    let mut pos: i64 = 0;
+    while pos < n {
+        let mut nl: i64 = -1;
+        let q1: i64 = text.find_byte("\"", pos);
+        let sp1: i64 = text.find_byte(" ", q1 + 1);
+        let sp2: i64 = text.find_byte(" ", sp1 + 1);
+        let shape: bool = q1 > pos && sp1 > q1 && sp2 > sp1 + 1 && sp2 < n;
+        if shape {
+            let mut pend: i64 = sp2;
+            let mut bad_ep: bool = false;
+            let mut j: i64 = sp1 + 1;
+            while j < sp2 {
+                let cb: i64 = text.byte_at(j);
+                if cb == 63 {
+                    pend = j;
+                    break;
+                  }
+                }
+                if cb == 10 {
+                    bad_ep = true;
+                    break;
+                  }
+                }
+                j += 1;
+              }
+            }
+            let mut q2: i64 = sp2 + 9;
+            let mut st_start: i64 = sp2 + 11;
+            if !(sp2 + 10 < n && text.byte_at(sp2 + 9) == 34 && text.byte_at(sp2 + 10) == 32) {
+                q2 = text.find_byte("\"", sp2 + 1);
+                st_start = q2 + 2;
+              }
+            }
+            let mut status: i64 = 0;
+            let mut k: i64 = st_start;
+            while k < n {
+                let d: i64 = text.byte_at(k) - 48;
+                if d < 0 || d > 9 {
+                    break;
+                  }
+                }
+                status = status * 10 + d;
+                k += 1;
+              }
+            }
+            let mut ok: bool = k > st_start && k < n && text.byte_at(k) == 32;
+            k += 1;
+            let bstart: i64 = k;
+            let mut byt: i64 = 0;
+            while k < n {
+                let d: i64 = text.byte_at(k) - 48;
+                if d < 0 || d > 9 {
+                    break;
+                  }
+                }
+                byt = byt * 10 + d;
+                k += 1;
+              }
+            }
+            let ok2: bool = ok && !bad_ep && k > bstart && (k >= n || text.byte_at(k) == 32);
+            if ok2 {
+                if k >= n {
+                    nl = k;
+                  }
+                }
+                if k < n {
+                    nl = text.find_byte("\n", k);
+                    if nl < 0 {
+                        nl = n;
+                      }
+                    }
+                  }
+                }
+                let eplen: i64 = pend - sp1 - 1;
+                let b2: i64 = text.byte_at(sp1 + 2);
+                let bucket: i64 = (eplen * 256 + b2) % 8192;
+                let mut idx: i64 = heads[bucket];
+                let mut found: i64 = -1;
+                while idx >= 0 && found < 0 {
+                    let key: string = keys[idx];
+                    if key.byte_len() == eplen {
+                        let mut eq: bool = true;
+                        let mut j2: i64 = 0;
+                        while eq && j2 < eplen {
+                            if key.byte_at(j2) != text.byte_at(sp1 + 1 + j2) {
+                                eq = false;
+                              }
+                            }
+                            j2 += 1;
+                          }
+                        }
+                        if eq {
+                            found = idx;
+                          }
+                        }
+                      }
+                    }
+                    if found < 0 {
+                        idx = nxt[idx];
+                      }
+                    }
+                  }
+                }
+                if found < 0 {
+                    found = keys.len;
+                    keys.push(text.byte_slice(sp1 + 1, pend));
+                    nxt.push(heads[bucket]);
+                    heads[bucket] = found;
+                    agg.push(0);
+                    agg.push(0);
+                    agg.push(0);
+                  }
+                }
+                let b: i64 = found * 3;
+                agg[b] += 1;
+                agg[b + 2] += byt;
+                if status >= 400 {
+                    agg[b + 1] += 1;
+                  }
+                }
+              }
+            }
+          }
+        }
+        if nl < 0 {
+            nl = text.find_byte("\n", pos);
+            if nl < 0 {
+                nl = n;
+              }
+            }
+          }
+        }
+        pos = nl + 1;
+      }
+    }
+    let mut out: string = "";
+    let mut printed: i64 = 0;
+    let mut used: [bool] = [];
+    let mut u: i64 = 0;
+    while u < keys.len {
+        used.push(false);
+        u += 1;
+      }
+    }
+    while printed < 10 && printed < keys.len {
+        let mut best: i64 = -1;
+        let mut i: i64 = 0;
+        while i < keys.len {
+            if !used[i] && (best < 0 || agg[i * 3 + 1] > agg[best * 3 + 1] || (agg[i * 3 + 1] == agg[best * 3 + 1] && keys[i] < keys[best])) {
+                best = i;
+              }
+            }
+            i += 1;
+          }
+        }
+        used[best] = true;
+        let bb: i64 = best * 3;
+        let line: string = sprint("endpoint={} total={} errors={} bytes={}", keys[best], agg[bb], agg[bb + 1], agg[bb + 2]);
+        prt_("{}", line);
+        out += line;
+        out += "\n";
+        printed += 1;
+      }
+    }
+    hash "sha256" of out as digest;
+    prt_("sha256={}", digest);
+  }
+}

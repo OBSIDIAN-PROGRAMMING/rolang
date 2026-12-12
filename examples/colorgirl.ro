@@ -1,0 +1,23 @@
+// colorgirl.ro -- ANSI colors and text styles, ready-made.
+// Run it with: rolang run examples/colorgirl.ro
+// `rolang::mod::<colorgirl>` brings in string variables holding
+// escape codes: color_red (31), color_bright_red (91), the
+// background color_bg_red (41) / color_bg_bright_red (101),
+// effects like style_bold (1) and style_underline (4), and
+// color_reset (0) to turn it all off. Add ::mod::<neon> to a
+// plain color for its bright neon form: color_red::mod::<neon>
+// is the same code as color_bright_red. Name your own:
+// sunny::mod::<neon> = color_yellow::mod::<neon>; defines sunny.
+rolang::import::<quickprt>
+rolang::mod::<colorgirl>
+
+stack->main() {
+    sunny::mod::<neon> = color_yellow::mod::<neon>;
+    prt_("plain {}red{} and {}neon bright red{}", color_red, color_reset, color_red::mod::<neon>, color_reset);
+    prt_("{}bold{}\t{}dim italic underlined{}", style_bold, color_reset, style_dim + style_italic + style_underline, color_reset);
+    prt_("{}green on blue{} and {}white on bright magenta{}", color_green + color_bg_blue, color_reset, color_white + color_bg_bright_magenta, color_reset);
+    prt_("{}sunny alias{} shows the current value is: {}", sunny, color_reset, 42);
+    prt_("{}hidden{}", style_hidden + "secret" + style_no_hidden, color_reset);
+    prt_("{}blink{} / {}rapid{} / {}reverse{} / {}strike{} / {}double{}", style_blink, color_reset, style_blink_rapid, color_reset, style_reverse, color_reset, style_strikethrough, color_reset, style_double_underline + color_cyan, color_reset);
+  }
+}

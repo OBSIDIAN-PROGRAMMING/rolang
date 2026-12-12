@@ -1,0 +1,115 @@
+// calendar.ro -- weekday aggregation in RoLang.
+// Lines: <YYYY-MM-DD> <value>. Parses the fixed-offset date
+// fields, computes the weekday (Sakamoto), and aggregates
+// count+sum per weekday. Prints Sun..Sat lines plus SHA-256.
+// Run: rolang run benchmarks/calendar/calendar.ro [path]
+rolang::import::<quickprt>
+rolang::import::<io>
+rolang::import::<hashit>
+rolang::import::<systemproc>
+
+stack->main() {
+    let path := "/tmp/opencode/calendar.log";
+    arguments as args;
+    if args.len > 0 {
+        path = args[0];
+      }
+    }
+    let rc := read_file(path);
+    let text := rc.value;
+    let n: i64 = text.byte_len();
+    let ttab: [i64] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let mut ytab: [i64] = [];
+    let mut yi: i64 = 0;
+    while yi <= 10000 {
+        let yv: i64 = yi - 1;
+        ytab.push(yv + yv / 4 - yv / 100 + yv / 400);
+        yi += 1;
+      }
+    }
+    let mut agg: [i64] = [];
+    let mut gi: i64 = 0;
+    while gi < 14 {
+        agg.push(0);
+        gi += 1;
+      }
+    }
+    let mut pos: i64 = 0;
+    while pos < n {
+        let mut nl: i64 = -1;
+        if n >= pos + 12 && text.byte_at(pos) != 10 && text.byte_at(pos + 4) == 45 && text.byte_at(pos + 7) == 45 && text.byte_at(pos + 10) == 32 {
+            let d0: i64 = text.byte_at(pos) - 48;
+            let d1: i64 = text.byte_at(pos + 1) - 48;
+            let d2: i64 = text.byte_at(pos + 2) - 48;
+            let d3: i64 = text.byte_at(pos + 3) - 48;
+            let e0: i64 = text.byte_at(pos + 5) - 48;
+            let e1: i64 = text.byte_at(pos + 6) - 48;
+            let f0: i64 = text.byte_at(pos + 8) - 48;
+            let f1: i64 = text.byte_at(pos + 9) - 48;
+            let yy: i64 = d0 * 1000 + d1 * 100 + d2 * 10 + d3;
+            let mo: i64 = e0 * 10 + e1;
+            let dy: i64 = f0 * 10 + f1;
+            let mut ok: bool = d0 >= 0 && d0 <= 9 && d1 >= 0 && d1 <= 9 && d2 >= 0 && d2 <= 9 && d3 >= 0 && d3 <= 9 && e0 >= 0 && e0 <= 9 && e1 >= 0 && e1 <= 9 && f0 >= 0 && f0 <= 9 && f1 >= 0 && f1 <= 9;
+            let mut k: i64 = pos + 11;
+            let mut val: i64 = 0;
+            k = pos + 11;
+            while k < n {
+                let d: i64 = text.byte_at(k) - 48;
+                if d < 0 || d > 9 {
+                    break;
+                  }
+                }
+                val = val * 10 + d;
+                k += 1;
+              }
+            }
+            let mut term: bool = false;
+            if k >= n {
+                nl = k;
+                term = true;
+              }
+            }
+            if k < n && text.byte_at(k) == 10 {
+                nl = k;
+                term = true;
+              }
+            }
+            if ok && term && mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31 {
+                let mut y2: i64 = yy;
+                if mo < 3 {
+                    y2 -= 1;
+                  }
+                }
+                let w: i64 = (ytab[y2 + 1] + ttab[mo - 1] + dy) % 7;
+                agg[w * 2] += 1;
+                agg[w * 2 + 1] += val;
+              }
+            }
+          }
+        }
+        if nl < 0 {
+            nl = text.find_byte("\n", pos);
+            if nl < 0 {
+                nl = n;
+              }
+            }
+          }
+        }
+        pos = nl + 1;
+      }
+    }
+    let days: [string] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let mut out: string = "";
+    let mut i: i64 = 0;
+    while i < 7 {
+        let line: string = sprint("day={} count={} sum={}", days[i], agg[i * 2], agg[i * 2 + 1]);
+        prt_("{}", line);
+        out += line;
+        out += "\n";
+        i += 1;
+      }
+    }
+    hash "sha256" of out as digest;
+    prt_("sha256={}", digest);
+  }
+}

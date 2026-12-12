@@ -1,0 +1,118 @@
+rolang::import::<quickprt>
+
+build-> fib(n: i64) -> i64 {
+    if n < 2 { return n; }}
+    return fib(n - 1) + fib(n - 2);
+  }
+}
+
+build-> nbody(nb: i64, steps: i64) -> u64 {
+    let mut xs: [i64] = [];
+    let mut ys: [i64] = [];
+    let mut vxs: [i64] = [];
+    let mut vys: [i64] = [];
+    let mut axs: [i64] = [];
+    let mut ays: [i64] = [];
+    let mut seed: u64 = 88172645463325252;
+    for i in 0..nb {
+        seed = seed * 6364136223846793005 + 1442695040888963407;
+        let rx: u64 = (seed >> 33) % 200000;
+        let sx: i64 = rx;
+        xs.push(sx - 100000);
+        seed = seed * 6364136223846793005 + 1442695040888963407;
+        let ry: u64 = (seed >> 33) % 200000;
+        let sy: i64 = ry;
+        ys.push(sy - 100000);
+        vxs.push(0);
+        vys.push(0);
+        axs.push(0);
+        ays.push(0);
+      }
+    }
+    let g: i64 = 1000000000;
+    for step in 0..steps {
+        for i in 0..nb {
+            axs[i] = 0;
+            ays[i] = 0;
+          }
+        }
+        for i in 0..nb {
+            for j in i + 1..nb {
+                let dx: i64 = xs[j] - xs[i];
+                let dy: i64 = ys[j] - ys[i];
+                let d2: i64 = dx * dx + dy * dy + 1000000000;
+                let fx: i64 = dx * g / d2;
+                let fy: i64 = dy * g / d2;
+                axs[i] += fx;
+                ays[i] += fy;
+                axs[j] -= fx;
+                ays[j] -= fy;
+              }
+            }
+          }
+        }
+        for i in 0..nb {
+            vxs[i] += axs[i];
+            vys[i] += ays[i];
+            xs[i] += vxs[i] / 1024;
+            ys[i] += vys[i] / 1024;
+          }
+        }
+      }
+    }
+    let mut total: u64 = 0;
+    for i in 0..nb {
+        let xw: u64 = xs[i];
+        let yw: u64 = ys[i];
+        let iu: u64 = i + 1;
+        let ju: u64 = 131 * i + 7;
+        total += xw * iu + yw * ju;
+      }
+    }
+    return total;
+  }
+}
+
+stack->main() {
+    let w: i64 = 500;
+    let h: i64 = 500;
+    let max_iter: i64 = 280;
+    let mut total_iters: u64 = 0;
+    let mut escaped: i64 = 0;
+    let mut py: i64 = 0;
+    while py < h / 2 {
+        let y: f64 = -1.5 + 3.0 * py / 499.0;
+        let mut px: i64 = 0;
+        while px < w {
+            let x: f64 = -2.0 + 3.0 * px / 499.0;
+            let q: f64 = (x - 0.25) * (x - 0.25) + y * y;
+            let mut iter: i64 = 0;
+            if x * x + y * y <= 0.0625 || q * (q + (x - 0.25)) <= 0.25 * y * y {
+                iter = max_iter;
+              }
+            } else {
+                let mut zx: f64 = 0.0;
+                let mut zy: f64 = 0.0;
+                while iter < max_iter && zx * zx + zy * zy <= 4.0 {
+                    let nx: f64 = zx * zx - zy * zy + x;
+                    zy = 2.0 * zx * zy + y;
+                    zx = nx;
+                    iter += 1;
+                  }
+                }
+              }
+            }
+            total_iters += iter;
+            if iter < max_iter {
+                escaped += 1;
+              }
+            }
+            px += 1;
+          }
+        }
+        py += 1;
+      }
+    }
+    prt_("fib={} mandel_iters={} escaped={} nbody={}", fib(33), total_iters * 2, escaped * 2, nbody(208, 44));
+  }
+}

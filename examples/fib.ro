@@ -1,5 +1,6 @@
 // Recursive Fibonacci: build-> functions, a Rust range loop,
 // and formatted output from the one and only import, quickprt.
+// Run it with: rolang run examples/fib.ro
 rolang::import::<quickprt>
 
 build-> fib(n: i64) -> i64 {

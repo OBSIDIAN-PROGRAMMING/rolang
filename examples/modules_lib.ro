@@ -1,4 +1,4 @@
-// modules_lib.ro -- a module imported by modules.ro.
+// modules_lib.ro -- a module imported by modules.ro (not run directly).
 // Items prefixed with `pub` are visible to importers; the rest are not.
 rolang::import::<quickprt>
 

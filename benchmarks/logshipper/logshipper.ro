@@ -1,0 +1,119 @@
+// logshipper.ro -- event shipper / dedupe in RoLang.
+// Reads events.csv lines <id>,<ts>,<user>,<action>,<value>.
+// Valid lines (5 fields, numeric id/ts/value) are grouped by
+// id in arrival order; the LAST valid version of each id is
+// emitted as one JSON line. Malformed lines are skipped (they
+// do not flush the pending record). SHA-256 (incremental,
+// hashit) covers every emitted line plus its newline.
+// Run: rolang run benchmarks/logshipper/logshipper.ro [path]
+// (Numeric fields are parsed inline: passing the whole text to
+// a helper would clone it per call in the interpreter.)
+rolang::import::<quickprt>
+rolang::import::<io>
+rolang::import::<hashit>
+rolang::import::<systemproc>
+
+stack->main() {
+    let path := "/tmp/opencode/events.csv";
+    arguments as args;
+    if args.len > 0 {
+        path = args[0];
+      }
+    }
+    let rc := read_file(path);
+    let text := rc.value;
+    let n: i64 = text.byte_len();
+    start hash "sha256" as acc;
+    let mut have: bool = false;
+    let mut pid: i64 = 0;
+    let mut pts: i64 = 0;
+    let mut puser_lo: i64 = 0;
+    let mut puser_hi: i64 = 0;
+    let mut paction_lo: i64 = 0;
+    let mut paction_hi: i64 = 0;
+    let mut pval: i64 = 0;
+    let mut pos: i64 = 0;
+    while pos < n {
+        let mut nl: i64 = text.find_byte("\n", pos);
+        if nl < 0 {
+            nl = n;
+          }
+        }
+        if nl > pos {
+            let c1: i64 = text.find_byte(",", pos);
+            let c2: i64 = text.find_byte(",", c1 + 1);
+            let c3: i64 = text.find_byte(",", c2 + 1);
+            let c4: i64 = text.find_byte(",", c3 + 1);
+            let shape: bool = c1 > pos && c2 > c1 + 1 && c3 > c2 + 1 && c4 > c3 + 1 && c4 + 1 < nl;
+            if shape {
+                let mut rid: i64 = 0;
+                let mut ok: bool = true;
+                let mut k: i64 = pos;
+                while ok && k < c1 {
+                    let d: i64 = text.byte_at(k) - 48;
+                    if d < 0 || d > 9 {
+                        ok = false;
+                      }
+                    }
+                    rid = rid * 10 + d;
+                    k += 1;
+                  }
+                }
+                let mut rts: i64 = 0;
+                k = c1 + 1;
+                while ok && k < c2 {
+                    let d: i64 = text.byte_at(k) - 48;
+                    if d < 0 || d > 9 {
+                        ok = false;
+                      }
+                    }
+                    rts = rts * 10 + d;
+                    k += 1;
+                  }
+                }
+                let mut rval: i64 = 0;
+                k = c4 + 1;
+                while ok && k < nl {
+                    let d: i64 = text.byte_at(k) - 48;
+                    if d < 0 || d > 9 {
+                        ok = false;
+                      }
+                    }
+                    rval = rval * 10 + d;
+                    k += 1;
+                  }
+                }
+                if ok {
+                    if have && rid != pid {
+                        let line: string = sprint("{{\"id\":{},\"ts\":{},\"user\":\"{}\",\"action\":\"{}\",\"value\":{}}}\n", pid, pts, text.byte_slice(puser_lo, puser_hi), text.byte_slice(paction_lo, paction_hi), pval);
+                        prt("{}", line);
+                        add to acc line;
+                      }
+                    }
+                    have = true;
+                    pid = rid;
+                    pts = rts;
+                    puser_lo = c2 + 1;
+                    puser_hi = c3;
+                    paction_lo = c3 + 1;
+                    paction_hi = c4;
+                    pval = rval;
+                  }
+                }
+              }
+            }
+          }
+        }
+        pos = nl + 1;
+      }
+    }
+    if have {
+        let line: string = sprint("{{\"id\":{},\"ts\":{},\"user\":\"{}\",\"action\":\"{}\",\"value\":{}}}\n", pid, pts, text.byte_slice(puser_lo, puser_hi), text.byte_slice(paction_lo, paction_hi), pval);
+        prt("{}", line);
+        add to acc line;
+      }
+    }
+    hex of acc as digest;
+    prt_("sha256={}", digest);
+  }
+}

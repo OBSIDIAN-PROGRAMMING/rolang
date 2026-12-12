@@ -18,5 +18,7 @@ stack->main() {
     prt_("count={} eq={} cmp={}", count, "abc" == "abc", "abc" < "abd");
     prt_("concat={}", "con" + "cat" + "enate");
     prt_("ord={} chr={}", ord('A'), chr(937));
+    prt_("repeat={}", "ab".repeat(3));
+    prt_("byte_len={} find_byte={} byte_slice={}", "héllo".byte_len(), "héllo".find_byte("llo", 0), "héllo".byte_slice(0, 3));
   }
 }

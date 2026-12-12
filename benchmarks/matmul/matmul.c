@@ -1,5 +1,5 @@
 /* matmul.c -- matrix multiplication in C.
- * Two 250x250 wrapping-u64 matrices from an LCG, C = A x B in
+ * Two 500x500 wrapping-u64 matrices from an LCG, C = A x B in
  * i-j-k order, prints the wrapping total plus the corners.
  * Same output as the other versions. */
 #include <stdio.h>
@@ -7,7 +7,7 @@
 #include <stdint.h>
 
 int main(void) {
-    const long n = 250;
+    const long n = 500;
     uint64_t *a = malloc((size_t)n * n * sizeof(uint64_t));
     uint64_t *b = malloc((size_t)n * n * sizeof(uint64_t));
     uint64_t *c = calloc((size_t)n * n, sizeof(uint64_t));

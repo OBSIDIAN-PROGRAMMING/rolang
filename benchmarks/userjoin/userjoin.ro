@@ -1,0 +1,143 @@
+// userjoin.ro -- two-section user join in RoLang.
+// Input: "U <id> <name>" lines, then "E", then "<id> <value>".
+// Loads names into an id-indexed grid, accumulates per-user
+// sums, prints the top 10 users by sum (tie: id ascending)
+// plus their SHA-256.
+// Run: rolang run benchmarks/userjoin/userjoin.ro [path]
+rolang::import::<quickprt>
+rolang::import::<io>
+rolang::import::<hashit>
+rolang::import::<systemproc>
+
+stack->main() {
+    let path := "/tmp/opencode/join.csv";
+    arguments as args;
+    if args.len > 0 {
+        path = args[0];
+      }
+    }
+    let rc := read_file(path);
+    let text := rc.value;
+    let n: i64 = text.byte_len();
+    let mut names: [string] = [];
+    let mut sums: [i64] = [];
+    let mut gi: i64 = 0;
+    while gi <= 100000 {
+        names.push("");
+        sums.push(0);
+        gi += 1;
+      }
+    }
+    let mut phase_e: bool = false;
+    let mut pos: i64 = 0;
+    while pos < n {
+        let mut nl: i64 = text.find_byte("\n", pos);
+        if nl < 0 {
+            nl = n;
+          }
+        }
+        if nl > pos {
+            if !phase_e && nl == pos + 1 && text.byte_at(pos) == 69 {
+                phase_e = true;
+              }
+            }
+            if !phase_e {
+                let sp1: i64 = text.find_byte(" ", pos + 2);
+                let sp2: i64 = text.find_byte(" ", sp1 + 1);
+                let shape: bool = text.byte_at(pos) == 85 && text.byte_at(pos + 1) == 32 && sp1 > pos + 2 && (sp2 < 0 || sp2 >= nl);
+                if shape {
+                    let mut uid: i64 = 0;
+                    let mut ok: bool = true;
+                    let mut k: i64 = pos + 2;
+                    while ok && k < sp1 {
+                        let d: i64 = text.byte_at(k) - 48;
+                        if d < 0 || d > 9 {
+                            ok = false;
+                          }
+                        }
+                        uid = uid * 10 + d;
+                        k += 1;
+                      }
+                    }
+                    if ok && uid >= 1 && uid <= 100000 {
+                        names[uid] = text.byte_slice(sp1 + 1, nl);
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            if phase_e {
+                let sp: i64 = text.find_byte(" ", pos);
+                let shape2: bool = sp > pos && sp + 1 < nl;
+                if shape2 {
+                    let mut uid: i64 = 0;
+                    let mut ok: bool = true;
+                    let mut k: i64 = pos;
+                    while ok && k < sp {
+                        let d: i64 = text.byte_at(k) - 48;
+                        if d < 0 || d > 9 {
+                            ok = false;
+                          }
+                        }
+                        uid = uid * 10 + d;
+                        k += 1;
+                      }
+                    }
+                    let mut val: i64 = 0;
+                    k = sp + 1;
+                    while ok && k < nl {
+                        let d: i64 = text.byte_at(k) - 48;
+                        if d < 0 || d > 9 {
+                            ok = false;
+                          }
+                        }
+                        val = val * 10 + d;
+                        k += 1;
+                      }
+                    }
+                    if ok && uid >= 1 && uid <= 100000 {
+                        sums[uid] += val;
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        pos = nl + 1;
+      }
+    }
+    let mut out: string = "";
+    let mut printed: i64 = 0;
+    let mut used: [bool] = [];
+    let mut u: i64 = 0;
+    while u <= 100000 {
+        used.push(false);
+        u += 1;
+      }
+    }
+    while printed < 10 {
+        let mut best: i64 = -1;
+        let mut i: i64 = 1;
+        while i <= 100000 {
+            if sums[i] > 0 && !used[i] && (best < 0 || sums[i] > sums[best] || (sums[i] == sums[best] && i < best)) {
+                best = i;
+              }
+            }
+            i += 1;
+          }
+        }
+        used[best] = true;
+        let line: string = sprint("{} {} {}", best, names[best], sums[best]);
+        prt_("{}", line);
+        out += line;
+        out += "\n";
+        printed += 1;
+      }
+    }
+    hash "sha256" of out as digest;
+    prt_("sha256={}", digest);
+  }
+}

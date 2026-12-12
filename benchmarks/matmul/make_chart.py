@@ -7,6 +7,8 @@ import statistics
 HERE = os.path.dirname(os.path.abspath(__file__))
 data = json.load(open(os.path.join(HERE, "races.json")))
 races = data["races"]
+if data.get("final_streak") and data["final_streak"] < len(races):
+    races = races[-data["final_streak"]:]
 langs = data.get("languages", ["RoLang", "Go", "C", "C++", "Python", "Rust"])
 colors = {"RoLang": "#0f766e", "Rust": "#b45309", "Python": "#a16207",
           "Go": "#2563eb", "C++": "#475569", "C": "#334155"}
@@ -26,7 +28,7 @@ parts = [
     f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="Verdana, sans-serif">',
     '<rect width="100%" height="100%" fill="#ffffff"/>',
     f'<text x="460" y="34" text-anchor="middle" font-size="21" font-weight="bold" fill="#12303f">MatMul race — median wall time per run</text>',
-    f'<text x="460" y="56" text-anchor="middle" font-size="13" fill="#5b7183">250x250 wrapping-u64 matmul · median of {data["reps_per_race"]} fresh processes × {len(races)} races · lower is better</text>',
+    f'<text x="460" y="56" text-anchor="middle" font-size="13" fill="#5b7183">500x500 wrapping-u64 matmul · median of {data["reps_per_race"]} fresh processes × {len(races)} races · lower is better</text>',
 ]
 for i, lang in enumerate(langs):
     y = TOP + i * ROW_H

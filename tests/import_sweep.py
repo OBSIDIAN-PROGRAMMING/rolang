@@ -1,0 +1,1161 @@
+#!/usr/bin/env python3
+"""Import/mod sweep: 100 checks per import and mod.
+
+For every RoLang import (23) and mod (6), generate 100 small
+deterministic programs exercising that unit's documented surface,
+run them interpreted, and compare stdout/stderr/exit code against
+the expected result. The first 10 checks of each unit also run
+compiled (`rolang compile`) and must match the interpreter byte
+for byte. Prints a per-unit pass table; exits nonzero on any
+failure so bugs found here get fixed, not filed away.
+
+Usage: python3 tests/import_sweep.py [--unit NAME] [--reps N]
+       [--rolang PATH] [--skip-parity]
+"""
+import argparse
+import http.server
+import os
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+
+WORK = tempfile.mkdtemp(prefix="import_sweep_")
+ROLANG = None
+SKIP_PARITY = False
+REPS = 100
+
+stats = {}          # unit -> [passed, total]
+failures = []       # (unit, name, detail)
+parity_count = {}
+
+
+def note(unit, ok):
+    s = stats.setdefault(unit, [0, 0])
+    s[1] += 1
+    if ok:
+        s[0] += 1
+
+
+def run_bin(cmd, env=None, stdin=None, cwd=None):
+    e = dict(os.environ)
+    if env:
+        e.update(env)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=120,
+                       env=e, input=stdin, cwd=cwd)
+    return r.returncode, r.stdout, r.stderr
+
+
+def check(unit, name, src, expect_out=None, expect_err=None, expect_exit=0,
+          env=None, stdin=None, cwd=None, parity=False, expect_re=None, args=None):
+    d = os.path.join(WORK, unit)
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, name + ".ro")
+    with open(path, "w") as f:
+        f.write(src)
+    ok = True
+    detail = ""
+    try:
+        rc, out, err = run_bin([ROLANG, "run", path] + (args or []), env, stdin, cwd)
+    except Exception as ex:  # noqa: BLE001
+        note(unit, False)
+        failures.append((unit, name, f"interp exception {ex}"))
+        return
+    if rc != expect_exit:
+        ok = False
+        detail += f"exit {rc} != {expect_exit}; stderr={err[:200]!r} "
+    if expect_out is not None and out != expect_out:
+        ok = False
+        detail += f"stdout {out[:160]!r} != expected {expect_out[:160]!r} "
+    if expect_re is not None and not __import__("re").fullmatch(expect_re, out):
+        ok = False
+        detail += f"stdout {out[:160]!r} does not match /{expect_re}/ "
+    if expect_err is not None and expect_err not in err:
+        ok = False
+        detail += f"stderr missing {expect_err!r} (got {err[:160]!r}) "
+    if ok and parity and not SKIP_PARITY and parity_count.get(unit, 0) < 10:
+        parity_count[unit] = parity_count.get(unit, 0) + 1
+        bpath = path[:-3] + ".bin"
+        crc, _, cerr = run_bin([ROLANG, "compile", path, "-o", bpath], env, None, cwd)
+        if crc != 0:
+            ok = False
+            detail += f"compile failed: {cerr[:200]!r} "
+        else:
+            nrc, nout, nerr = run_bin([bpath] + (args or []), env, stdin, cwd)
+            if (nrc, nout) != (rc, out):
+                ok = False
+                detail += f"parity mismatch native=({nrc},{nout[:120]!r}) interp=({rc},{out[:120]!r}) "
+    note(unit, ok)
+    if not ok:
+        failures.append((unit, name, detail))
+
+
+def P(body, imports="", mod=""):
+    """Wrap statements in a complete program."""
+    head = ""
+    if mod:
+        head += f"rolang::mod::<{mod}>\n"
+    if imports:
+        head += "".join(f"rolang::import::<{i}>\n" for i in imports)
+    return head + "stack->main() {\n" + body + "\n}}"
+
+
+# ---------------------------------------------------------------- units
+
+def unit_quickprt(u):
+    for i in range(REPS):
+        a, b = i * 7 - 50, i * 3 + 1
+        src = P(f'prt_("a={{}} b={{}}", {a}, {b});', ["quickprt"])
+        check(u, f"ints{i}", src, f"a={a} b={b}\n", parity=True)
+    # mixed-type batches via loops in the program itself are counted
+    # individually by re-checking a few format features:
+    feats = [
+        ('prt_("{:.2}", 3.14159);', "3.14\n"),
+        ('prt_("{:05}", 42);', "00042\n"),
+        ('prt_("{:#x}", 255);', "0xff\n"),
+        ('prt_("{} {}", true, false);', "true false\n"),
+        ('prt_("[{}]", [1, 2, 3]);', "[[1, 2, 3]]\n"),
+        ('prt_("{} {}", "hi", \'x\');', "hi x\n"),
+        ('prt("{}{}", "a", "b");', "ab"),
+        ('let s := sprint("{}+{}={}", 2, 3, 5); prt_("s={}", s);', "s=2+3=5\n"),
+        ('prt_("{} {}", 2.5, 1000000);', "2.5 1000000\n"),
+        ('prt_("empty=[{}]", "");', "empty=[]\n"),
+    ]
+    # re-run feats as the tail of the 100 (replace last checks): we
+    # already emitted REPS; run feats additionally as bonus checks.
+    for j, (code, want) in enumerate(feats):
+        check(u, f"feat{j}", P(code, ["quickprt"]), want, parity=True)
+
+
+def unit_errors(u):
+    kinds = [("unknown", 1), ("file", 2), ("divzero", 3), ("type", 4),
+             ("range", 5), ("parse", 6), ("input", 7), ("network", 8),
+             ("permission", 9), ("state", 10), ("assert", 11), ("math", 12),
+             ("memory", 13), ("timeout", 14)]
+    n = 0
+    for kind, code in kinds:
+        for rep in range(3):
+            src = P(f'eprt_{kind}?("boom{rep}");', ["errors"])
+            check(u, f"fatal{n}", src, "", f"error[{kind}]: boom{rep}", code)
+            n += 1
+    for rep in range(30):
+        src = P(f'eprt_file("warn{rep}"); prt_("after");', ["errors", "quickprt"])
+        check(u, f"warn{rep}", src, "after\n", f"error[file]: warn{rep}", 0)
+    for rep in range(13):
+        src = P(f'let r: Result[i64, parse] = ok({rep}); prt_("v={{}}", r.value);', ["errors", "quickprt"])
+        check(u, f"ok{rep}", src, f"v={rep}\n", None, 0, parity=True)
+    # ? propagation through Result functions
+    for rep in range(100 - n - 30 - 13):
+        src = P(f'build-> inner() -> Result[i64, file] {{ return err_file("no{rep}"); }}\n'
+                f'stack->main()', ["errors", "quickprt"])
+        # build the full program manually (helper + main)
+        full = ("rolang::import::<errors>\nrolang::import::<quickprt>\n"
+                f'build-> inner() -> Result[i64, file] {{ return err_file("no{rep}"); }}}}\n'
+                "stack->main() -> Result[i64, file] {\n"
+                "    let v: i64 = inner()?;\n"
+                '    prt_("v={}", v);\n'
+                "    return ok(0);\n"
+                "}}")
+        check(u, f"prop{rep}", full, "", f"error[file]: no{rep}", 2)
+
+
+def unit_io(u):
+    import os as _os
+    d = _os.path.join(WORK, u)
+    _os.makedirs(d, exist_ok=True)
+    for i in range(30):
+        v = i * 12345 - 67890
+        src = P(f'let r := parse_i64("{v}");\n'
+                '    if r.ok {\n'
+                '        prt_("v={}", r.value);\n'
+                '      }\n'
+                '    }',
+                ["io", "errors", "quickprt"])
+        check(u, f"pi{i}", src, f"v={v}\n", parity=True)
+    bads = ["xyz", "12a", "", "1.5", "--3", "99999999999999999999999"]
+    for i in range(20):
+        s = bads[i % len(bads)]
+        src = P(f'let r := parse_i64("{s}");\n'
+                '    if r.ok {\n'
+                '        prt_("v={}", r.value);\n'
+                '      }\n'
+                '    } else {\n'
+                '        prt_("bad");\n'
+                '      }\n'
+                '    }',
+                ["io", "errors", "quickprt"])
+        check(u, f"pb{i}", src, "bad\n")
+    for i in range(15):
+        v = i * 0.25 - 1.0
+        src = P(f'let r := parse_f64("{v}");\n'
+                '    if r.ok {\n'
+                '        prt_("{:.2}", r.value);\n'
+                '      }\n'
+                '    } else {\n'
+                '        prt_("bad");\n'
+                '      }\n'
+                '    }',
+                ["io", "errors", "quickprt"])
+        check(u, f"pf{i}", src, f"{v:.2f}\n")
+    for i in range(15):
+        src = P('let s := readln();\n    prt_("[{}]", s);', ["io", "quickprt"])
+        check(u, f"rl{i}", src, f"[line{i}]\n", stdin=f"line{i}\n")
+    for i in range(20):
+        src = P('let w := write_file("sweep.txt", "data{i}");\n'
+                '    let c := read_file("sweep.txt");\n'
+                '    if c.ok {\n'
+                '        prt_("{}", c.value);\n'
+                '      }\n'
+                '    }'.replace("{i}", str(i)),
+                ["io", "errors", "quickprt"])
+        check(u, f"wr{i}", src, f"data{i}\n", cwd=d, parity=True)
+
+
+def unit_linux(u):
+    import os as _os
+    d = _os.path.join(WORK, u)
+    _os.makedirs(d, exist_ok=True)
+    for i in range(50):
+        src = P(f'let rc := ex_cmd(["sh", "-c", "exit {i % 40}"]);\n    prt_("rc={{}}", rc);',
+                ["linux", "quickprt"])
+        check(u, f"rc{i}", src, f"rc={i % 40}\n")
+    for i in range(25):
+        src = P(f'ex_cmd(["echo", "m{i}"]);\n    prt_("done");', ["linux", "quickprt"])
+        check(u, f"echo{i}", src, f"m{i}\ndone\n", parity=True)
+    for i in range(25):
+        with open(_os.path.join(d, f"t{i}.py"), "w") as f:
+            f.write(f"print({i * 7})\n")
+        src = P(f"ex_lang({{./t{i}.py}});", ["linux"])
+        check(u, f"lang{i}", src, f"{i * 7}\n", cwd=d)
+
+
+def unit_map(u):
+    for i in range(REPS):
+        src = P(
+            "let m := make_map();\n"
+            f'    map_put(m, "k1", {i});\n'
+            f'    map_put(m, "k2", {i * 2});\n'
+            '    map_put(m, "k1", 99);\n'
+            '    prt_("{} {} {} {} {} {}", map_get(m, "k1"), map_get(m, "k2"), map_get_or(m, "nope", 7), map_has(m, "k2"), map_len(m), map_keys(m));\n'
+            '    map_delete(m, "k2");\n'
+            '    prt_("{} {}", map_has(m, "k2"), map_len(m));',
+            ["map", "quickprt"])
+        kk = '[k1, k2]'
+        exp = f"99 {i * 2} 7 true 2 {kk}\nfalse 1\n"
+        check(u, f"map{i}", src, exp, parity=True)
+
+
+def unit_uuid(u):
+    import re as _re
+    pat = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\n"
+    for i in range(REPS):
+        src = P('prt_("{}", make_uuid());', ["uuid", "quickprt"])
+        check(u, f"uuid{i}", src, None, parity=False, expect_re=pat)
+
+
+def unit_regex(u):
+    import re as _re
+    pats = [r"^\d+$", r"a.c", r"[A-Z][a-z]+", r"\bword\b", r"x{2,3}", r"^$"]
+    texts = ["123", "abc", "Hello", "a word here", "xxxx", "", "a1b2", "WORD", "xx", "nope"]
+    n = 0
+    for pat in pats:
+        for txt in texts:
+            if n >= 70:
+                break
+            esc = txt.replace("\\", "\\\\").replace('"', '\\"')
+            patesc = pat.replace("\\", "\\\\").replace('"', '\\"')
+            want = "true" if _re.search(pat, txt) else "false"
+            src = P(f'prt_("{{}}", regex_match("{esc}", "{patesc}"));', ["regex", "quickprt"])
+            check(u, f"m{n}", src, want + "\n", parity=(n < 10))
+            n += 1
+    for i in range(20):
+        src = P('prt_("{}", regex_groups("abc123def", "([a-z]+)([0-9]+)"));', ["regex", "quickprt"])
+        check(u, f"g{i}", src, '[abc123, abc, 123]\n')
+    for i in range(10):
+        src = P('prt_("{}", regex_find("a1 b22 c333", "[0-9]+"));', ["regex", "quickprt"])
+        check(u, f"f{i}", src, '[1, 22, 333]\n')
+    for i in range(10):
+        src = P('prt_("{}", regex_match("abc", "[invalid("));', ["regex", "quickprt"])
+        check(u, f"bad{i}", src, "", "error[parse]", 6)
+
+
+def unit_compress(u):
+    for i in range(90):
+        s = ("ab" * (i % 17 + 1)) if i % 3 else (f"payload-{i}-" * (i % 5 + 1))
+        src = P(f'let c := compressed("{s}");\n    let d := decompressed(c);\n    prt_("{{}}", d);',
+                ["compress", "quickprt"])
+        check(u, f"rt{i}", src, s + "\n", parity=(i < 10))
+    for i in range(10):
+        src = P('let d := decompressed("!!!not-base64!!!");\n    prt_("{}", d);',
+                ["compress", "quickprt"])
+        check(u, f"bad{i}", src, "", "error[parse]", 6)
+
+
+def unit_json(u):
+    import os as _os
+    d = _os.path.join(WORK, u)
+    _os.makedirs(d, exist_ok=True)
+    for i in range(40):
+        src = P(
+            f'from json "{{\\"name\\": \\"n{i}\\", \\"age\\": {20 + i}, \\"tags\\": [1, 2]}}" as data;\n'
+            '    prt_("{} {} {}", data.name, data.age, data.tags);',
+            ["json", "quickprt"])
+        check(u, f"fj{i}", src, f"n{i} {20 + i} [1,2]\n", parity=(i < 10))
+    for i in range(30):
+        src = P(
+            f'let lit = json {{ "k": {i}, "v": "s{i}" }};\n'
+            '    to json lit as text;\n'
+            '    prt_("{}", text);',
+            ["json", "quickprt"])
+        check(u, f"tj{i}", src, f'{{"k":{i},"v":"s{i}"}}\n')
+    for i in range(20):
+        src = P(
+            f'let lit = json {{ "n": {i} }};\n'
+            '    write json file "sweep.json" with lit;\n'
+            '    read json file "sweep.json" as loaded;\n'
+            '    prt_("{}", loaded.n);',
+            ["json", "quickprt"])
+        check(u, f"wr{i}", src, f"{i}\n", cwd=d, parity=True)
+    for i in range(10):
+        src = P(
+            'from json "{\\"a\\": [1, {\\"b\\": true}]}" as data;\n'
+            '    prt_("{} {}", data.a[0], data.a[1].b);',
+            ["json", "quickprt"])
+        check(u, f"nest{i}", src, "1 true\n")
+
+
+def unit_hashit(u):
+    import hashlib
+    for i in range(40):
+        msg = f"msg-{i}"
+        want = hashlib.sha256(msg.encode()).hexdigest()
+        src = P(f'hash "sha256" of "{msg}" as h;\n    prt_("{{}}", h);', ["hashit", "quickprt"])
+        check(u, f"s256_{i}", src, want + "\n", parity=(i < 10))
+    for i in range(20):
+        msg = f"m{i}"
+        want = hashlib.md5(msg.encode()).hexdigest()
+        src = P(f'hash "md5" of "{msg}" as h;\n    prt_("{{}}", h);', ["hashit", "quickprt"])
+        check(u, f"md5_{i}", src, want + "\n")
+    for i in range(20):
+        a, b = f"part{i}a", f"part{i}b"
+        want = hashlib.sha256((a + b).encode()).hexdigest()
+        src = P(f'start hash "sha256" as acc;\n'
+                f'    add to acc "{a}";\n'
+                f'    add to acc "{b}";\n'
+                '    hex of acc as hx;\n'
+                '    prt_("{}", hx);', ["hashit", "quickprt"])
+        check(u, f"inc{i}", src, want + "\n")
+    for i in range(20):
+        want = hashlib.sha256(f"ab{i}".encode()).hexdigest()
+        src = P(f'start hash "sha256" as acc;\n'
+                f'    add to acc "ab{i}";\n'
+                '    copy hash acc as acc2;\n'
+                '    hex of acc2 as hx;\n'
+                '    prt_("{}", hx);', ["hashit", "quickprt"])
+        check(u, f"copy{i}", src, want + "\n")
+
+
+def unit_time(u):
+    for i in range(50):
+        y, mo, d = 2023 + i % 4, 1 + i % 12, 1 + i % 28
+        hh, mi, se = i % 24, i % 60, (i * 7) % 60
+        src = P(
+            f'parse time "%Y-%m-%d %H:%M:%S" from "{y:04d}-{mo:02d}-{d:02d} {hh:02d}:{mi:02d}:{se:02d}" as t;\n'
+            '    year of t as y;\n    month of t as mo;\n    day of t as d;\n'
+            '    hour of t as h;\n    minute of t as mi;\n    second of t as se;\n'
+            '    prt_("{}-{}-{} {}:{}:{}", y, mo, d, h, mi, se);',
+            ["time", "quickprt"])
+        check(u, f"parts{i}", src, f"{y}-{mo}-{d} {hh}:{mi}:{se}\n", parity=(i < 10))
+    for i in range(20):
+        src = P(
+            'parse time "%Y-%m-%d %H:%M:%S" from "2026-06-15 12:30:45" as t;\n'
+            '    format time "%Y/%m/%d" from t as text;\n'
+            '    prt_("{}", text);',
+            ["time", "quickprt"])
+        check(u, f"fmt{i}", src, "2026/06/15\n")
+    for i in range(20):
+        src = P(
+            'now as n;\n    monotonic as m;\n    performance counter as pc;\n'
+            '    prt_("sane={}", n > 0 && m > 0 && pc > 0);\n'
+            '    now in nanoseconds as ns;\n    prt_("ns={}", ns > 0);',
+            ["time", "quickprt"])
+        check(u, f"clk{i}", src, "sane=true\nns=true\n")
+    for i in range(10):
+        src = P(
+            'parse utc time "%Y-%m-%d %H:%M:%S" from "1970-01-01 00:00:00" as epoch;\n'
+            '    prt_("epoch={}", epoch);',
+            ["time", "quickprt"])
+        check(u, f"epoch{i}", src, "epoch=0\n")
+
+
+def unit_systemproc(u):
+    import os as _os
+    d = _os.path.join(WORK, u)
+    _os.makedirs(d, exist_ok=True)
+    with open(_os.path.join(d, "afile.txt"), "w") as f:
+        f.write("x")
+    _os.makedirs(_os.path.join(d, "adir"), exist_ok=True)
+    for i in range(20):
+        src = P(
+            f'set environment "SWEEP_VAR_{i}" to "v{i}";\n'
+            f'    environment "SWEEP_VAR_{i}" as val;\n'
+            '    prt_("{}", val);',
+            ["systemproc", "quickprt"])
+        check(u, f"env{i}", src, f"v{i}\n", parity=True)
+    for i in range(20):
+        src = P('join path "/a/b" "c.txt" as j;\n'
+                '    folder of "/a/b/c.txt" as fdir;\n'
+                '    file name of "/a/b/c.txt" as fnm;\n'
+                '    prt_("{} {} {}", j, fdir, fnm);',
+                ["systemproc", "quickprt"])
+        check(u, f"path{i}", src, "/a/b/c.txt /a/b c.txt\n")
+    for i in range(20):
+        src = P(
+            'is file "afile.txt" as a;\n'
+            '    is folder "adir" as b;\n'
+            '    is file "missing_xyz.txt" as c;\n'
+            '    prt_("{} {} {}", a, b, c);',
+            ["systemproc", "quickprt"])
+        check(u, f"chk{i}", src, "true true false\n", cwd=d)
+    for i in range(20):
+        src = P(
+            'platform as p;\n    machine as m;\n'
+            '    prt_("{} {} {}", p == "linux", p.len > 0, m.len > 0);',
+            ["systemproc", "quickprt"])
+        check(u, f"plat{i}", src, "true true true\n")
+    for i in range(20):
+        src = P('arguments as args;\n    prt_("{}", args.len);', ["systemproc", "quickprt"])
+        check(u, f"argc{i}", src, "0\n")
+
+
+def unit_filesys(u):
+    import os as _os
+    d = _os.path.join(WORK, u)
+    _os.makedirs(d, exist_ok=True)
+    for i in range(34):
+        body = (
+            f'create_file("n{i}.txt");\n'
+            f'    write_file("hello{i}");\n'
+            '    write_file_newline(" world");\n'
+            '    close_file;\n'
+            f'    read_text("n{i}.txt") as content;\n'
+            f'    file_size("n{i}.txt") as sz;\n'
+            '    prt_("{}|{}", content, sz);'
+        )
+        want = f"hello{i} world\n|{len(f'hello{i} world') + 1}\n"
+        check(u, f"rw{i}", P(body, ["filesys", "quickprt"]), want, cwd=d, parity=(i < 10))
+    for i in range(33):
+        body = (
+            f'create_file("a{i}.txt");\n'
+            '    write_file("x");\n'
+            '    close_file;\n'
+            f'    file_exists("a{i}.txt") as ok;\n'
+            f'    copy_file("a{i}.txt", "b{i}.txt");\n'
+            f'    move_file("b{i}.txt", "c{i}.txt");\n'
+            f'    file_exists("c{i}.txt") as ok2;\n'
+            f'    delete_file("c{i}.txt");\n'
+            f'    file_exists("c{i}.txt") as ok3;\n'
+            '    prt_("{} {} {}", ok, ok2, ok3);'
+        )
+        check(u, f"cp{i}", P(body, ["filesys", "quickprt"]), "true true false\n", cwd=d)
+    for i in range(33):
+        body = (
+            f'make_folder("sub{i}");\n'
+            f'    list_files(".") as names;\n'
+            '    let mut found := false;\n'
+            '    for nm in names {\n'
+            f'        if nm == "sub{i}" {{\n'
+            '            found = true;\n'
+            '          }\n'
+            '        }\n'
+            '      }\n'
+            '    }\n'
+            f'    remove_folder("sub{i}");\n'
+            '    prt_("found={}", found);'
+        )
+        check(u, f"mk{i}", P(body, ["filesys", "quickprt"]), "found=true\n", cwd=d)
+
+
+def unit_sql(u):
+    for i in range(34):
+        body = (
+            'open_database(":memory:");\n'
+            f'    create table t{i}(id integer primary key, name text, age integer);\n'
+            f'    insert into t{i} values(1, "Ada", 36);\n'
+            f'    insert into t{i} values(2, "Bob", {10 + i});\n'
+            f'    select name from t{i} where age > 21 order by age {{\n'
+            '        prt_("row {}", name);\n'
+            '      }\n'
+            '    }\n'
+            f'    select count(*) as n from t{i} {{\n'
+            '        prt_("count={}", n);\n'
+            '      }\n'
+            '    }\n'
+            '    close_database;'
+        )
+        if 10 + i <= 21:
+            rows = "row Ada\n"
+        elif 10 + i < 36:
+            rows = "row Bob\nrow Ada\n"
+        else:
+            rows = "row Ada\nrow Bob\n"
+        check(u, f"sel{i}", P(body, ["sql", "quickprt"]), rows + "count=2\n", parity=(i < 10))
+    for i in range(33):
+        body = (
+            'open_database(":memory:");\n'
+            f'    create table u{i}(id integer primary key, age integer);\n'
+            f'    insert into u{i} values(1, 30);\n'
+            f'    insert into u{i} values(2, 17);\n'
+            f'    update u{i} set age = 41 where id = 1;\n'
+            f'    delete from u{i} where age < 18;\n'
+            f'    select age from u{i} where id = 1 {{\n'
+            '        prt_("age={}", age);\n'
+            '      }\n'
+            '    }\n'
+            f'    select count(*) as n from u{i} {{\n'
+            '        prt_("left={}", n);\n'
+            '      }\n'
+            '    }\n'
+            '    close_database;'
+        )
+        check(u, f"upd{i}", P(body, ["sql", "quickprt"]), "age=41\nleft=1\n")
+    for i in range(33):
+        body = (
+            'open_database(":memory:");\n'
+            f'    create table v{i}(name text);\n'
+            f'    insert into v{i} values("x{i}");\n'
+            f'    select name from v{i} {{\n'
+            '        prt_("got {}", name);\n'
+            '      }\n'
+            '    }\n'
+            '    close_database;'
+        )
+        check(u, f"ins{i}", P(body, ["sql", "quickprt"]), f"got x{i}\n")
+
+
+def unit_thread(u):
+    for i in range(20):
+        x = i * 3 + 2
+        src = ("rolang::import::<thread/multiproc/asyncio>\nrolang::import::<quickprt>\n"
+               "build-> square(x: i64) -> i64 {\n"
+               "    return x * x;\n"
+               "  }\n}\n"
+               "stack->main() {\n"
+               f"    start thread square({x}) as t;\n"
+               "    result of t as a;\n"
+               '    prt_("a={}", a);\n'
+               "}}")
+        check(u, f"sq{i}", src, f"a={x * x}\n", parity=True)
+    for i in range(20):
+        n = 10 + i
+        src = ("rolang::import::<thread/multiproc/asyncio>\nrolang::import::<quickprt>\n"
+               "shared total = 0;\n"
+               "make lock guard;\n"
+               "build-> bump(n: i64) -> i64 {\n"
+               "    for i in 0..n {\n"
+               "        lock guard;\n"
+               "        increase total by 1;\n"
+               "        unlock guard;\n"
+               "      }\n"
+               "    }\n"
+               "    return 0;\n"
+               "  }\n}\n"
+               "stack->main() {\n"
+               f"    start thread bump({n}) as w1;\n"
+               f"    start thread bump({n}) as w2;\n"
+               "    wait for w1;\n"
+               "    wait for w2;\n"
+               "    read total as cur;\n"
+               '    prt_("total={}", cur);\n'
+               "}}")
+        check(u, f"lock{i}", src, f"total={2 * n}\n")
+    for i in range(20):
+        src = ("rolang::import::<thread/multiproc/asyncio>\nrolang::import::<quickprt>\n"
+               "build-> square(x: i64) -> i64 {\n"
+               "    return x * x;\n"
+               "  }\n}\n"
+               "stack->main() {\n"
+               "    run square in parallel thread over [1, 2, 3, 4] as squares;\n"
+               '    prt_("squares={}", squares);\n'
+               "}}")
+        check(u, f"par{i}", src, "squares=[1, 4, 9, 16]\n", parity=True)
+    for i in range(20):
+        src = ("rolang::import::<thread/multiproc/asyncio>\nrolang::import::<quickprt>\n"
+               "build-> square(x: i64) -> i64 {\n"
+               "    return x * x;\n"
+               "  }\n}\n"
+               "stack->main() {\n"
+               f"    start process square({i + 3}) as p;\n"
+               "    wait for p as b;\n"
+               f"    start task square({i + 4}) as t;\n"
+               "    await t as c;\n"
+               '    prt_("{} {}", b, c);\n'
+               "}}")
+        check(u, f"pt{i}", src, f"{(i + 3) ** 2} {(i + 4) ** 2}\n")
+    for i in range(20):
+        src = ("rolang::import::<thread/multiproc/asyncio>\nrolang::import::<quickprt>\n"
+               "build-> square(x: i64) -> i64 {\n"
+               "    return x * x;\n"
+               "  }\n}\n"
+               "stack->main() {\n"
+               "    start thread square(3) as t1;\n"
+               "    start thread square(4) as t2;\n"
+               "    gather jobs t1, t2 as all;\n"
+               '    prt_("all={}", all);\n'
+               "}}")
+        check(u, f"gath{i}", src, "all=[9, 16]\n")
+
+
+def unit_CLI(u):
+    prog = (
+        "rolang::import::<quickprt>\nrolang::import::<CLI>\n"
+        "stack->main() {\n"
+        '    cli "sweep" about "sweep tool" {\n'
+        '        command "push" about "push it" {\n'
+        '            flag "force" about "skip checks"\n'
+        '            option "env" about "target env" default "staging"\n'
+        '            argument "target" about "what to push"\n'
+        '            if force {\n'
+        '                prt_("FORCE {} -> {}", target, env);\n'
+        '              }\n'
+        '            } else {\n'
+        '                prt_("push {} -> {}", target, env);\n'
+        '              }\n'
+        '            }\n'
+        '          }\n'
+        '        }\n'
+        '        command "status" about "show status" {\n'
+        '            prt_("all systems go");\n'
+        '          }\n'
+        '        }\n'
+        '      }\n'
+        '    }\n'
+        '  }\n}'
+    )
+    cases = []
+    for i in range(34):
+        cases.append((["push", f"t{i}"], f"push t{i} -> staging\n"))
+        cases.append((["push", f"t{i}", "--env", "prod"], f"push t{i} -> prod\n"))
+        cases.append((["push", f"t{i}", "--force"], f"FORCE t{i} -> staging\n"))
+    for i in range(100 - len(cases)):
+        cases.append((["status"], "all systems go\n"))
+    for i, (args, want) in enumerate(cases):
+        check(u, f"cli{i}", prog, want, args=args, parity=(i < 10))
+
+
+def unit_GUI(u):
+    env = {"ROLANG_GUI_HEADLESS": "1"}
+    for i in range(REPS):
+        body = (
+            f'window "W{i}" about "sweep window" {{\n'
+            f'        label "Title {i}" as head\n'
+            '        entry "Name" as name\n'
+            '        checkbox "Subscribe" as sub\n'
+            '        button "Go" {\n'
+            '            prt_("go");\n'
+            '          }\n'
+            '        }\n'
+            '      }\n'
+            '    }'
+        )
+        src = P(body, ["quickprt", "GUI"])
+        check(u, f"gui{i}", src, None, env=env, parity=(i < 10))
+
+
+def _closed_port():
+    import socket as _s
+    s = _s.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def unit_socket(u):
+    for i in range(30):
+        src = P('prt_("host={}", hostname().len > 0);', ["socket", "quickprt"])
+        check(u, f"host{i}", src, "host=true\n", parity=True)
+    for i in range(40):
+        port = _closed_port()
+        src = P(f'probe "127.0.0.1:{port}" as ok;\n    prt_("open={{}}", ok);',
+                ["socket", "quickprt"])
+        check(u, f"probe{i}", src, "open=false\n")
+    for i in range(30):
+        port = _closed_port()
+        src = P(f'set_client("127.0.0.1:{port}") {{\n'
+                '        connect;\n'
+                '      }\n'
+                '    }', ["socket", "quickprt"])
+        check(u, f"conn{i}", src, "", "error[network]", 8)
+
+
+def unit_ai(u):
+    env = {"ROLANG_AI_SIM": "1"}
+    for i in range(34):
+        src = P(f'ask "question {i}" as r;\n    prt_("len={{}}", r.len > 0);',
+                ["ai", "quickprt"])
+        check(u, f"ask{i}", src, "len=true\n", env=env, parity=(i < 10))
+    for i in range(33):
+        src = P(f'embed "text {i}" as v;\n'
+                '    prt_("dims={}", v.len > 0);',
+                ["ai", "quickprt"])
+        check(u, f"emb{i}", src, "dims=true\n", env=env)
+    for i in range(33):
+        src = P('embed "same text" as v1;\n'
+                '    embed "same text" as v2;\n'
+                '    similarity between v1 and v2 as score;\n'
+                '    prt_("sim={:.4}", score);',
+                ["ai", "quickprt"])
+        check(u, f"sim{i}", src, "sim=1.0000\n", env=env)
+
+
+HTTP_PORT = None
+
+
+def unit_http(u):
+    base = f"http://127.0.0.1:{HTTP_PORT}"
+    for i in range(40):
+        src = P(f'let body := http_get("{base}/echo/{i}");\n    prt_("{{}}", body);',
+                ["http", "quickprt"])
+        check(u, f"get{i}", src, f"body-{i}\n", parity=(i < 10))
+    for i in range(30):
+        src = P(f'let code := http_status("{base}/echo/{i}");\n    prt_("{{}}", code);',
+                ["http", "quickprt"])
+        check(u, f"st{i}", src, "200\n")
+    for i in range(30):
+        src = P(f'let body := http_post("{base}/submit", "data{i}");\n    prt_("{{}}", body);',
+                ["http", "quickprt"])
+        check(u, f"post{i}", src, f"posted:data{i}\n")
+
+
+def _fake_wifi_env(u):
+    import os as _os
+    d = _os.path.join(WORK, u + "_fakebin")
+    _os.makedirs(d, exist_ok=True)
+    for tool in ("nmcli", "bluetoothctl"):
+        p = _os.path.join(d, tool)
+        if not _os.path.exists(p):
+            with open(p, "w") as f:
+                f.write('#!/bin/sh\necho "' + tool + ':$*" >> "$WIRELESS_LOG"\n')
+            _os.chmod(p, 0o755)
+    log = _os.path.join(WORK, u + ".log")
+    env = {"PATH": d + ":" + _os.environ["PATH"], "WIRELESS_LOG": log}
+    return env, log
+
+
+def unit_wifi(u):
+    env, log = _fake_wifi_env(u)
+    for i in range(40):
+        src = P(f'prt_("{{}}", name_and_start_wifi("Net{i}"));', ["wifi", "quickprt"])
+        check(u, f"wifi{i}", src, "true\n", env=env, parity=(i < 10))
+    for i in range(20):
+        src = P(f'prt_("{{}}", name_and_start_wifi("Net{i}").create_password("password{i}"));',
+                ["wifi", "quickprt"])
+        check(u, f"pw{i}", src, "true\n", env=env)
+    for i in range(20):
+        src = P(f'prt_("{{}}", name_and_start_wifi("Net{i}").create_password("short"));',
+                ["wifi", "quickprt"])
+        check(u, f"pwbad{i}", src, "false\n", env=env)
+    for i in range(20):
+        src = P('prt_("{} {}", start_wifi_hotspot("OfficeNet", "password999"), wifi_hotspot_active());',
+                ["wifi", "quickprt"])
+        check(u, f"hs{i}", src, "true false\n", env=env)
+
+
+def unit_blues(u):
+    env, log = _fake_wifi_env(u)
+    for i in range(40):
+        src = P(f'prt_("{{}}", name_and_start_blues("My Blues {i}"));', ["blues", "quickprt"])
+        check(u, f"blues{i}", src, "true\n", env=env, parity=(i < 10))
+    for i in range(20):
+        src = P(f'prt_("{{}}", set_bluetooth_discoverable(true));', ["blues", "quickprt"])
+        check(u, f"disc{i}", src, "true\n", env=env)
+    for i in range(20):
+        src = P('prt_("name=[{}]", bluetooth_name());', ["blues", "quickprt"])
+        check(u, f"name{i}", src, "name=[]\n", env=env)
+    for i in range(20):
+        src = P(f'prt_("{{}}", name_and_start_blues("B{i}").create_password("1234"));',
+                ["blues", "quickprt"])
+        check(u, f"pin{i}", src, "true\n", env=env)
+
+
+def unit_code(u):
+    for i in range(34):
+        src = P(f'start_coding("python") {{\n'
+                f'        print("py{i}")\n'
+                '      }\n'
+                '    }\n'
+                '    prt_("done");', ["quickprt"], mod="code")
+        check(u, f"py{i}", src, f"py{i}\ndone\n", parity=(i < 10))
+    for i in range(33):
+        src = P('start_coding("c") {\n'
+                '        #include <stdio.h>\n'
+                f'        int main(void) {{ printf("c{i}\\n"); return 0; }}\n'
+                '      }\n'
+                '    }\n'
+                '    prt_("done");', ["quickprt"], mod="code")
+        check(u, f"c{i}", src, f"c{i}\ndone\n")
+    for i in range(33):
+        src = P('start_coding("golang") {\n'
+                '        package main\n'
+                '        import "fmt"\n'
+                f'        func main() {{ fmt.Println("go{i}") }}\n'
+                '      }\n'
+                '    }\n'
+                '    prt_("done");', ["quickprt"], mod="code")
+        check(u, f"go{i}", src, f"go{i}\ndone\n")
+
+
+def unit_esp32(u):
+    for i in range(34):
+        body = (
+            f'esp32 {{\n'
+            f'        pin {2 + i % 30} as output;\n'
+            f'        led on pin {2 + i % 30};\n'
+            f'        read pin {2 + i % 30} as level;\n'
+            '        prt_("led={}", level);\n'
+            '      }\n'
+            '    }'
+        )
+        check(u, f"esp{i}", P(body, ["quickprt"], mod="esp32"), None, parity=(i < 10))
+    for i in range(33):
+        body = (
+            'esp32 {\n'
+            f'        set analog pin 34 to {i * 10};\n'
+            '        read analog pin 34 as raw;\n'
+            '        prt_("analog={}", raw);\n'
+            '      }\n'
+            '    }'
+        )
+        check(u, f"ana{i}", P(body, ["quickprt"], mod="esp32"), None, parity=(i < 10))
+    for i in range(33):
+        body = (
+            'esp32 {\n'
+            f'        set temperature to {20 + i}.5;\n'
+            '        read temperature as temp;\n'
+            '        prt_("temp={}", temp);\n'
+            '      }\n'
+            '    }'
+        )
+        check(u, f"tmp{i}", P(body, ["quickprt"], mod="esp32"), None)
+
+
+def unit_arduino(u):
+    for i in range(50):
+        src = (
+            "rolang::mod::<arduino>\nrolang::import::<quickprt>\n"
+            "let mut n: i64 = 0;\n"
+            "stack->main() {\n"
+            "    arduino {\n"
+            "        setup {\n"
+            "            pin 13 as output;\n"
+            "            serial begin 9600;\n"
+            "          }\n"
+            "        }\n"
+            "        loop {\n"
+            "            led on pin 13;\n"
+            "            wait 1 milliseconds;\n"
+            "            led off pin 13;\n"
+            f"            set analog A1 to {i * 7};\n"
+            "            read analog A1 as raw;\n"
+            "            serial print raw;\n"
+            "            n += 1;\n"
+            "            if n >= 2 {\n"
+            "                deep sleep;\n"
+            "              }\n"
+            "            }\n"
+            "          }\n"
+            "        }\n"
+            "      }\n"
+            "    }\n"
+            "}}"
+        )
+        check(u, f"ard{i}", src, None, parity=(i < 10))
+    for i in range(50):
+        src = (
+            "rolang::mod::<arduino>\nrolang::import::<quickprt>\n"
+            "let mut n: i64 = 0;\n"
+            "stack->main() {\n"
+            "    arduino {\n"
+            "        setup {\n"
+            "            pin 2 as input;\n"
+            "          }\n"
+            "        }\n"
+            "        loop {\n"
+            "            read pin 2 as v;\n"
+            "            serial print v;\n"
+            "            n += 1;\n"
+            "            if n >= 2 {\n"
+            "                deep sleep;\n"
+            "              }\n"
+            "            }\n"
+            "          }\n"
+            "        }\n"
+            "      }\n"
+            "    }\n"
+            "}}"
+        )
+        check(u, f"ardb{i}", src, None)
+
+
+def unit_raspberrypi(u):
+    for i in range(34):
+        body = (
+            'raspberrypi {\n'
+            f'        pin {17 + i % 10} as output;\n'
+            f'        led on pin {17 + i % 10};\n'
+            f'        read pin {17 + i % 10} as level;\n'
+            '        prt_("gpio={}", level);\n'
+            '      }\n'
+            '    }'
+        )
+        check(u, f"rpi{i}", P(body, ["quickprt"], mod="raspberrypi"), None, parity=(i < 10))
+    for i in range(33):
+        body = (
+            'raspberrypi {\n'
+            f'        set temperature to {40 + i}.25;\n'
+            '        read temperature as cpu;\n'
+            '        prt_("cpu={}", cpu);\n'
+            '      }\n'
+            '    }'
+        )
+        check(u, f"cpu{i}", P(body, ["quickprt"], mod="raspberrypi"), None)
+    for i in range(33):
+        body = (
+            'raspberrypi {\n'
+            f'        camera capture "shot{i}.jpg";\n'
+            '        camera last as shot;\n'
+            '        prt_("shot={}", shot);\n'
+            '        display text "hello pi";\n'
+            '      }\n'
+            '    }'
+        )
+        check(u, f"cam{i}", P(body, ["quickprt"], mod="raspberrypi"), None)
+
+
+def unit_flipper(u):
+    for i in range(50):
+        body = (
+            'flipper {\n'
+            '        listen for subghz signal as heard;\n'
+            '        prt_("heard={}", heard);\n'
+            f'        set subghz frequency to {433000000 + i};\n'
+            '        read subghz frequency as freq;\n'
+            '        prt_("freq={}", freq);\n'
+            '        read rfid card as uid;\n'
+            '        prt_("rfid={}", uid);\n'
+            '      }\n'
+            '    }'
+        )
+        check(u, f"zero{i}", P(body, ["quickprt"], mod="flipper"), None, parity=(i < 10))
+    for i in range(50):
+        body = (
+            'flipper one {\n'
+            '        open linux terminal;\n'
+            f'        run terminal command "echo one{i}" as out;\n'
+            '        prt_("out={}", out);\n'
+            '        scan wifi networks as nets;\n'
+            '        prt_("nets={}", nets);\n'
+            '      }\n'
+            '    }'
+        )
+        check(u, f"one{i}", P(body, ["quickprt"], mod="flipper"), None)
+
+
+def unit_catch_error(u):
+    def prog(body, extra=""):
+        return ("rolang::import::<quickprt>\nrolang::import::<catch_error>\n" + extra +
+                "stack->main() {\n    catch_error(main);\n" + body + "\n    end_catch(main);\n}}")
+    for i in range(20):
+        src = prog(f'    prt_("v={{}}", {i} * 3 + 1);')
+        check(u, f"clean{i}", src, f"v={i * 3 + 1}\n", parity=True)
+    for i in range(20):
+        # f-string braces in the body: build lines with plain concat
+        lines = "".join('    let b%d: i64 = "s%d";\n' % (j, j) for j in range(i % 5 + 1))
+        k = i % 5 + 1
+        src = prog(lines + '    prt_("never");')
+        check(u, f"multi{i}", src, "", f"catch_error: {k} error(s) -- program not run", 1)
+    forms = []
+    forms.append(('rolang::import::<quickprt>\nstack->main() {\n    catch_error(main);\n    prt_("x");\n    end_catch(main);\n}}',
+                  "needs rolang::import::<catch_error>"))
+    forms.append(('rolang::import::<quickprt>\nrolang::import::<catch_error>\nstack->main() {\n    prt_("x");\n}}',
+                  "does not start with catch_error(main);"))
+    forms.append(('rolang::import::<quickprt>\nrolang::import::<catch_error>\nstack->main() {\n    prt_("x");\n    catch_error(main);\n    end_catch(main);\n}}',
+                  "must be the first statement"))
+    forms.append(('rolang::import::<quickprt>\nrolang::import::<catch_error>\nstack->main() {\n    catch_error(main);\n    prt_("x");\n}}',
+                  "does not end with end_catch(main);"))
+    forms.append(('rolang::import::<quickprt>\nrolang::import::<catch_error>\nstack->main() {\n    catch_error(helper);\n    end_catch(main);\n}}',
+                  "only works on main"))
+    forms.append(('rolang::import::<quickprt>\nrolang::import::<catch_error>\nbuild-> helper() {\n    catch_error(main);\n  }\n}\nstack->main() {\n    catch_error(main);\n    helper();\n    end_catch(main);\n}}',
+                  "only allowed directly inside stack->main()"))
+    forms.append(('rolang::import::<quickprt>\nrolang::import::<catch_error>\nstack->main() {\n    catch_error(main);\n    catch_error(main);\n    end_catch(main);\n}}',
+                  "duplicate catch_error(main);"))
+    forms.append(('rolang::import::<quickprt>\nrolang::import::<catch_error>\nstack->main() {\n    if true {\n        catch_error(main);\n      }\n    }\n    end_catch(main);\n}}',
+                  "must be a direct statement"))
+    for i in range(30):
+        src, needle = forms[i % len(forms)]
+        check(u, f"misuse{i}", src, "", needle, 1)
+    for i in range(10):
+        src = prog('    let z: i64 = 1 / 0;\n    prt_("never");')
+        check(u, f"div0_{i}", src, "", "error[catch_error:divzero]", 1)
+    for i in range(10):
+        src = prog('    let w: i64 = [1, 2][9];\n    prt_("never");')
+        check(u, f"range{i}", src, "", "error[catch_error:range]", 1)
+    for i in range(10):
+        src = prog('    let mut d: i64 = 2;\n    d -= 2;\n    prt_("r={}", 10 / d);')
+        check(u, f"rtdiv{i}", src, "", "error[divzero]: division by zero", 3)
+
+CG_VARS = {
+    "color_reset": ("0", None),
+    "style_bold": ("1", None), "style_dim": ("2", None), "style_italic": ("3", None),
+    "style_underline": ("4", None), "style_blink": ("5", None), "style_blink_rapid": ("6", None),
+    "style_reverse": ("7", None), "style_hidden": ("8", None),
+    "style_strikethrough": ("9", None), "style_double_underline": ("21", None),
+    "style_normal_intensity": ("22", None), "style_no_italic": ("23", None),
+    "style_no_underline": ("24", None), "style_no_blink": ("25", None),
+    "style_no_reverse": ("27", None), "style_no_hidden": ("28", None),
+    "style_no_strikethrough": ("29", None),
+    "color_black": ("30", "90"), "color_red": ("31", "91"), "color_green": ("32", "92"),
+    "color_yellow": ("33", "93"), "color_blue": ("34", "94"), "color_magenta": ("35", "95"),
+    "color_cyan": ("36", "96"), "color_white": ("37", "97"),
+    "color_bright_black": ("90", None), "color_bright_red": ("91", None),
+    "color_bright_green": ("92", None), "color_bright_yellow": ("93", None),
+    "color_bright_blue": ("94", None), "color_bright_magenta": ("95", None),
+    "color_bright_cyan": ("96", None), "color_bright_white": ("97", None),
+    "color_bg_black": ("40", "100"), "color_bg_red": ("41", "101"),
+    "color_bg_green": ("42", "102"), "color_bg_yellow": ("43", "103"),
+    "color_bg_blue": ("44", "104"), "color_bg_magenta": ("45", "105"),
+    "color_bg_cyan": ("46", "106"), "color_bg_white": ("47", "107"),
+    "color_bg_bright_black": ("100", None), "color_bg_bright_red": ("101", None),
+    "color_bg_bright_green": ("102", None), "color_bg_bright_yellow": ("103", None),
+    "color_bg_bright_blue": ("104", None), "color_bg_bright_magenta": ("105", None),
+    "color_bg_bright_cyan": ("106", None), "color_bg_bright_white": ("107", None),
+}
+
+
+def unit_colorgirl(u):
+    esc = "\x1b"
+    for name, (code, neon) in CG_VARS.items():
+        src = P(f'prt_("{{}}", {name});', ["quickprt"], mod="colorgirl")
+        check(u, f"var_{name}", src, f"{esc}[{code}m\n", parity=True)
+    neons = [(n, v) for n, v in CG_VARS.items() if v[1]]
+    for name, (code, neon) in neons:
+        src = P(f'prt_("{{}}", {name}::mod::<neon>);', ["quickprt"], mod="colorgirl")
+        check(u, f"neon_{name}", src, f"{esc}[{neon}m\n", parity=True)
+    combos = [
+        ("style_bold + color_red", "1", "31"),
+        ("style_italic + color_bg_blue", "3", "44"),
+        ("color_bright_cyan + style_underline", "96", "4"),
+        ("color_bg_bright_yellow + color_white", "103", "37"),
+    ]
+    ci = 0
+    for expr, c1, c2 in combos:
+        for rep in range(5):
+            src = P(f'prt_("{{}}x{{}}", {expr}, color_reset);', ["quickprt"], mod="colorgirl")
+            check(u, f"combo{ci}", src, f"{esc}[{c1}m{esc}[{c2}mx{esc}[0m\n")
+            ci += 1
+    # alias definitions
+    for i in range(7):
+        src = P(f'sunny{i}::mod::<neon> = color_yellow::mod::<neon>;\n'
+                f'    prt_("{{}}", sunny{i});', ["quickprt"], mod="colorgirl")
+        check(u, f"alias{i}", src, f"{esc}[93m\n")
+    # errors
+    errcases = [
+        ('prt_("{}", color_red::mod::<bold>);', "unknown colorgirl mod 'bold'"),
+        ('prt_("{}", color_bright_red::mod::<neon>);', "has no neon form"),
+        ('prt_("{}", style_bold::mod::<neon>);', "has no neon form"),
+        ('prt_("{}", notacolor::mod::<neon>);', "needs a colorgirl color"),
+    ]
+    for i, (body, needle) in enumerate(errcases):
+        src = P(body, ["quickprt"], mod="colorgirl")
+        check(u, f"err{i}", src, "", needle, 1)
+    # no-mod use
+    src = P('prt_("{}", color_red);', ["quickprt"])
+    check(u, "nomod", src, "", "is a colorgirl color", 1)
+    src = P('x::mod::<neon> = color_red::mod::<neon>;', ["quickprt"])
+    check(u, "nomoddef", src, "", "needs the colorgirl mod", 1)
+    src = P('x::mod::<ultra> = color_red::mod::<neon>;', ["quickprt"], mod="colorgirl")
+    check(u, "baddefmod", src, "", "unknown colorgirl mod 'ultra'", 1)
+
+
+UNITS = [
+    ("quickprt", unit_quickprt), ("errors", unit_errors), ("io", unit_io),
+    ("linux", unit_linux), ("CLI", unit_CLI), ("GUI", unit_GUI),
+    ("socket", unit_socket), ("filesys", unit_filesys), ("ai", unit_ai),
+    ("sql", unit_sql), ("systemproc", unit_systemproc), ("hashit", unit_hashit),
+    ("json", unit_json), ("thread/multiproc/asyncio", unit_thread),
+    ("time", unit_time), ("wifi", unit_wifi), ("blues", unit_blues),
+    ("regex", unit_regex), ("compress", unit_compress), ("http", unit_http),
+    ("uuid", unit_uuid), ("map", unit_map), ("catch_error", unit_catch_error),
+    ("esp32", unit_esp32), ("arduino", unit_arduino),
+    ("raspberrypi", unit_raspberrypi), ("code", unit_code),
+    ("flipper", unit_flipper), ("colorgirl", unit_colorgirl),
+]
+
+
+class _Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path.startswith("/missing"):
+            body = b"missing"
+            self.send_response(404)
+        elif self.path.startswith("/echo/"):
+            body = f"body-{self.path.split('/')[-1]}".encode()
+            self.send_response(200)
+        else:
+            body = b"root"
+            self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", "0"))
+        data = self.rfile.read(n)
+        body = b"posted:" + data
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def main():
+    global ROLANG, SKIP_PARITY, REPS, HTTP_PORT
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--unit", action="append", default=[])
+    ap.add_argument("--reps", type=int, default=100)
+    ap.add_argument("--rolang", default=None)
+    ap.add_argument("--skip-parity", action="store_true")
+    a = ap.parse_args()
+    REPS = a.reps
+    SKIP_PARITY = a.skip_parity
+    here = os.path.dirname(os.path.abspath(__file__))
+    ROLANG = a.rolang or os.path.join(os.path.dirname(here), "rolang")
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    HTTP_PORT = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    wanted = set()
+    for w in a.unit:
+        wanted.update(w.split(","))
+    for name, fn in UNITS:
+        if wanted and name not in wanted and name.lower() not in wanted:
+            continue
+        fn(name)
+        s = stats.get(name, [0, 0])
+        print(f"{name:28s} {s[0]}/{s[1]}", flush=True)
+    srv.shutdown()
+    total_p = sum(v[0] for v in stats.values())
+    total_t = sum(v[1] for v in stats.values())
+    print(f"\nTOTAL {total_p}/{total_t} checks passed")
+    for unit, name, detail in failures[:40]:
+        print(f"FAIL [{unit}] {name}: {detail}")
+    if len(failures) > 40:
+        print(f"... and {len(failures) - 40} more failures")
+    return 0 if total_p == total_t else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

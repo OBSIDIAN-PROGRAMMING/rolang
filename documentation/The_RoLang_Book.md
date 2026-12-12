@@ -1323,6 +1323,7 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/cli.ro`](../examples/cli.ro) | cli.ro -- build a command-line tool with English-like syntax (CLI import) |
 | [`examples/closures.ro`](../examples/closures.ro) | closures.ro -- capture-by-value, mutable cells, recursive lambdas |
 | [`examples/code.ro`](../examples/code.ro) | code.ro -- write real Python, C, Go, Rust, C++ or C# inside RoLang (code mod) |
+| [`examples/colorgirl.ro`](../examples/colorgirl.ro) | colorgirl.ro -- ANSI colors and text styles, ready-made |
 | [`examples/concurrency.ro`](../examples/concurrency.ro) | concurrency.ro -- threads, processes and async tasks in English: |
 | [`examples/control.ro`](../examples/control.ro) | control.ro -- every loop form, break/continue, defer ordering, deep recursion |
 | [`examples/core.ro`](../examples/core.ro) | core.ro -- integer widths/wrapping, operators, precedence and truthiness |
@@ -1340,6 +1341,7 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/generics.ro`](../examples/generics.ro) | generics.ro -- generic classes/functions/methods/interfaces and bounds |
 | [`examples/grand_tour.ro`](../examples/grand_tour.ro) | grand_tour.ro -- every RoLang import and mod in one English-style program |
 | [`examples/gui.ro`](../examples/gui.ro) | gui.ro -- build a little window with English-like syntax (GUI import) |
+| [`examples/hard_math.ro`](../examples/hard_math.ro) | hard_math.ro -- difficult math at full tilt: recursive fib, |
 | [`examples/hashit.ro`](../examples/hashit.ro) | hashit.ro -- hashes in plain English (hashlib, reimagined) |
 | [`examples/hello.ro`](../examples/hello.ro) | Hello from RoLang! Run it with: rolang run examples/hello.ro |
 | [`examples/io.ro`](../examples/io.ro) | io.ro -- the io import + Result error propagation with `?` |
@@ -1856,6 +1858,35 @@ stack->main() {
         func main() { fmt.Println("hello from go", 41+1) }
     }
     prt_("done");
+  }
+}
+```
+</details>
+
+<details><summary><code>examples/colorgirl.ro</code> — colorgirl.ro -- ANSI colors and text styles, ready-made</summary>
+
+```ro
+// colorgirl.ro -- ANSI colors and text styles, ready-made.
+// Run it with: rolang run examples/colorgirl.ro
+// `rolang::mod::<colorgirl>` brings in string variables holding
+// escape codes: color_red (31), color_bright_red (91), the
+// background color_bg_red (41) / color_bg_bright_red (101),
+// effects like style_bold (1) and style_underline (4), and
+// color_reset (0) to turn it all off. Add ::mod::<neon> to a
+// plain color for its bright neon form: color_red::mod::<neon>
+// is the same code as color_bright_red. Name your own:
+// sunny::mod::<neon> = color_yellow::mod::<neon>; defines sunny.
+rolang::import::<quickprt>
+rolang::mod::<colorgirl>
+
+stack->main() {
+    sunny::mod::<neon> = color_yellow::mod::<neon>;
+    prt_("plain {}red{} and {}neon bright red{}", color_red, color_reset, color_red::mod::<neon>, color_reset);
+    prt_("{}bold{}\t{}dim italic underlined{}", style_bold, color_reset, style_dim + style_italic + style_underline, color_reset);
+    prt_("{}green on blue{} and {}white on bright magenta{}", color_green + color_bg_blue, color_reset, color_white + color_bg_bright_magenta, color_reset);
+    prt_("{}sunny alias{} shows the current value is: {}", sunny, color_reset, 42);
+    prt_("{}hidden{}", style_hidden + "secret" + style_no_hidden, color_reset);
+    prt_("{}blink{} / {}rapid{} / {}reverse{} / {}strike{} / {}double{}", style_blink, color_reset, style_blink_rapid, color_reset, style_reverse, color_reset, style_strikethrough, color_reset, style_double_underline + color_cyan, color_reset);
   }
 }
 ```
@@ -3526,10 +3557,10 @@ stack->main() {
 ```ro
 // grand_tour.ro -- every RoLang import and mod in one English-style program.
 //
-// Imports (22): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
+// Imports (23): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
 // ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time,
-// wifi, blues, regex, compress, http, uuid, map.
-// Mods (5): esp32, arduino, raspberrypi, flipper, code.
+// wifi, blues, regex, compress, http, uuid, map, catch_error.
+// Mods (6): esp32, arduino, raspberrypi, flipper, code, colorgirl.
 //
 // Run it:  ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 rolang run examples/grand_tour.ro
 // (GUI/AI sections need the flags above — or a display + a local Ollama.)
@@ -3557,11 +3588,13 @@ rolang::import::<compress>
 rolang::import::<http>
 rolang::import::<uuid>
 rolang::import::<map>
+rolang::import::<catch_error>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
 rolang::mod::<raspberrypi>
 rolang::mod::<flipper>
 rolang::mod::<code>
+rolang::mod::<colorgirl>
 
 make event tour_listening;
 let mut tour_blinks: i64 = 0;
@@ -3663,6 +3696,7 @@ build-> foreign_python() -> code {
 }
 
 stack->main() {
+    catch_error(main);
     prt_("== grand tour: printing, errors, io ==");
     let bad := parse_i64("not-a-number");
     prt_("bad parse ok={} kind={}", bad.ok, bad.kind);
@@ -3826,6 +3860,9 @@ stack->main() {
     prt_("bits={} {} {} {} math={:.1} {:.1} {} {} has2={}", 12 & 10, 1 << 8, 255 >> 4, ~0, sqrt(81.0), pow(2.0, 10.0), min(3, 9), max(3, 9), tour_scores.contains(2));
     prt_("sorted-reversed={} repeat={}", tour_scores, "ab".repeat(3));
 
+    prt_("== colorgirl ==");
+    prt_("{}plain red{} {}neon{} {}bold on blue{}", color_red, color_reset, color_red::mod::<neon>, color_reset, style_bold + color_bg_blue, color_reset);
+
     prt_("== gui (headless transcript with ROLANG_GUI_HEADLESS=1) ==");
     window "Grand Tour" about "all imports, one window" {
         label "Welcome to the grand tour" as greeting
@@ -3851,6 +3888,7 @@ stack->main() {
         }
       }
     }
+    end_catch(main);
   }
 }
 ```
@@ -3886,6 +3924,140 @@ stack->main() {
       }
     }
     prt_("window closed");
+  }
+}
+```
+</details>
+
+<details><summary><code>examples/hard_math.ro</code> — hard_math.ro -- difficult math at full tilt: recursive fib,</summary>
+
+```ro
+// hard_math.ro -- difficult math at full tilt: recursive fib,
+// escape-time Mandelbrot and an integer fixed-point n-body sim.
+// Run it with: rolang run examples/hard_math.ro
+// (compiled, it is the RoLang entry in benchmarks/hardmath/, where
+// it races C, C++, Go, Rust and Python on byte-identical output.)
+// Two exact symmetries do the heavy lifting: Mandelbrot rows are
+// symmetric about the real axis (compute half, double the totals;
+// cardioid/bulb interior pixels count as max_iter without
+// iterating), and integer n-body pair forces are antisymmetric
+// (each i<j pair is computed once and applied +f/-f).
+
+rolang::import::<quickprt>
+build-> fib(n: i64) -> i64 {
+    if n < 2 { return n; }}
+    return fib(n - 1) + fib(n - 2);
+  }
+}
+
+build-> nbody(nb: i64, steps: i64) -> u64 {
+    let mut xs: [i64] = [];
+    let mut ys: [i64] = [];
+    let mut vxs: [i64] = [];
+    let mut vys: [i64] = [];
+    let mut axs: [i64] = [];
+    let mut ays: [i64] = [];
+    let mut seed: u64 = 88172645463325252;
+    for i in 0..nb {
+        seed = seed * 6364136223846793005 + 1442695040888963407;
+        let rx: u64 = (seed >> 33) % 200000;
+        let sx: i64 = rx;
+        xs.push(sx - 100000);
+        seed = seed * 6364136223846793005 + 1442695040888963407;
+        let ry: u64 = (seed >> 33) % 200000;
+        let sy: i64 = ry;
+        ys.push(sy - 100000);
+        vxs.push(0);
+        vys.push(0);
+        axs.push(0);
+        ays.push(0);
+      }
+    }
+    let g: i64 = 1000000000;
+    for step in 0..steps {
+        for i in 0..nb {
+            axs[i] = 0;
+            ays[i] = 0;
+          }
+        }
+        for i in 0..nb {
+            for j in i + 1..nb {
+                let dx: i64 = xs[j] - xs[i];
+                let dy: i64 = ys[j] - ys[i];
+                let d2: i64 = dx * dx + dy * dy + 1000000000;
+                let fx: i64 = dx * g / d2;
+                let fy: i64 = dy * g / d2;
+                axs[i] += fx;
+                ays[i] += fy;
+                axs[j] -= fx;
+                ays[j] -= fy;
+              }
+            }
+          }
+        }
+        for i in 0..nb {
+            vxs[i] += axs[i];
+            vys[i] += ays[i];
+            xs[i] += vxs[i] / 1024;
+            ys[i] += vys[i] / 1024;
+          }
+        }
+      }
+    }
+    let mut total: u64 = 0;
+    for i in 0..nb {
+        let xw: u64 = xs[i];
+        let yw: u64 = ys[i];
+        let iu: u64 = i + 1;
+        let ju: u64 = 131 * i + 7;
+        total += xw * iu + yw * ju;
+      }
+    }
+    return total;
+  }
+}
+
+stack->main() {
+    let w: i64 = 400;
+    let h: i64 = 400;
+    let max_iter: i64 = 200;
+    let mut total_iters: u64 = 0;
+    let mut escaped: i64 = 0;
+    let mut py: i64 = 0;
+    while py < h / 2 {
+        let y: f64 = -1.5 + 3.0 * py / 399.0;
+        let mut px: i64 = 0;
+        while px < w {
+            let x: f64 = -2.0 + 3.0 * px / 399.0;
+            let q: f64 = (x - 0.25) * (x - 0.25) + y * y;
+            let mut iter: i64 = 0;
+            if x * x + y * y <= 0.0625 || q * (q + (x - 0.25)) <= 0.25 * y * y {
+                iter = max_iter;
+              }
+            } else {
+                let mut zx: f64 = 0.0;
+                let mut zy: f64 = 0.0;
+                while iter < max_iter && zx * zx + zy * zy <= 4.0 {
+                    let nx: f64 = zx * zx - zy * zy + x;
+                    zy = 2.0 * zx * zy + y;
+                    zx = nx;
+                    iter += 1;
+                  }
+                }
+              }
+            }
+            total_iters += iter;
+            if iter < max_iter {
+                escaped += 1;
+              }
+            }
+            px += 1;
+          }
+        }
+        py += 1;
+      }
+    }
+    prt_("fib={} mandel_iters={} escaped={} nbody={}", fib(32), total_iters * 2, escaped * 2, nbody(192, 36));
   }
 }
 ```

@@ -22,7 +22,7 @@
           },
           {
             "type": "SYMBOL",
-            "name": "roply_block"
+            "name": "build_class_block"
           },
           {
             "type": "SYMBOL",
@@ -721,12 +721,12 @@
         }
       ]
     },
-    "roply_block": {
+    "build_class_block": {
       "type": "SEQ",
       "members": [
         {
           "type": "STRING",
-          "value": "roply"
+          "value": "build=class->"
         },
         {
           "type": "FIELD",

@@ -5,7 +5,7 @@ interface Getter<T> { build-> get(self) -> T; }
 }
 class Box<T>: Getter<T> { mut value: T; }
 }
-roply Box {
+build=class-> Box {
     build-> get(self) -> T { return self.value; }}
     build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
   }

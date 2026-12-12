@@ -9,7 +9,7 @@ class Point {
   }
 }
 
-roply Point {
+build=class-> Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
@@ -59,6 +59,12 @@ stack->main() {
     scores[0] = 11;
     scores[1]++;
     prt_("mutated {}", scores);
+
+    // sort / reverse in place, plus membership tests
+    scores.sort();
+    prt_("sorted {}", scores);
+    scores.reverse();
+    prt_("reversed {} has43={} has42={}", scores, scores.contains(43), scores.contains(42));
 
     // declared element type converts values: ints become floats here
     let floats: [f64] = [1, 2.5, 3];

@@ -28,7 +28,7 @@ RoLang mixes three languages you may know:
 | Rust | immutable `let`, `let mut`, `fn`-style typed signatures with `->`, ranges `0..10`, `{}` placeholders |
 | Go | `:=` short declarations, `defer`, `for init; cond; post`, the `string` type |
 | C | semicolons, `++`/`--`, `+=`, operator precedence, `main`'s return value as exit code |
-| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `roply` (Rust `impl`, renamed), exactly twenty-three imports |
+| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build=class->` (Rust `impl`, renamed), exactly twenty-three imports |
 
 ### Your first program
 
@@ -427,10 +427,10 @@ stack->main() {
 
 ---
 
-## 7. Classes and `roply`
+## 7. Classes and `build=class->`
 
 Rust splits a type into data + behavior. RoLang keeps the split and
-renames `impl` to **`roply`**:
+renames `impl` to **`build=class->`**:
 
 ```ro
 rolang::import::<quickprt>
@@ -440,7 +440,7 @@ class Point {  // `class` = fields (data)
     y: i64;
   }}
 
-roply Point {  // `roply` = methods (behavior)
+build=class-> Point {  // `build=class->` = methods (behavior)
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }}
@@ -466,7 +466,7 @@ class Counter {
     mut value: i64;  // a `mut` field
   }}
 
-roply Counter {
+build=class-> Counter {
     build-> inc(self) { self.value += 1; }}  // mut field: plain self is fine
     build-> add(mut self, by: i64) { self.value += by; }}
     build-> get(self) -> i64 { return self.value; }}
@@ -504,7 +504,7 @@ stack->main() {
 ```
 
 Mistakes get friendly errors: methods in a `class` block point you to
-`roply`, unknown fields/methods list what the class actually has.
+`build=class->`, unknown fields/methods list what the class actually has.
 
 ### Inheritance and interfaces (1.0)
 
@@ -512,18 +512,18 @@ Mistakes get friendly errors: methods in a `class` block point you to
 rolang::import::<quickprt>
 
 class Animal { name: string; mut legs: i64; }}
-roply Animal {
+build=class-> Animal {
     build-> describe(self) -> string { return self.name + " has legs"; }}
   }}
 
 class Dog: Animal { good: bool; }}  // inherits fields + methods
-roply Dog {
+build=class-> Dog {
     build-> describe(self) -> string { return super.describe() + " (good dog)"; }}
   }}
 
 interface Speaker { build-> speak(self) -> string; }}
 class Cat: Animal, Speaker { indoor: bool; }}
-roply Cat {
+build=class-> Cat {
     build-> speak(self) -> string { return "meow from " + self.name; }}
   }}
 
@@ -611,7 +611,7 @@ fib10=55 inc2=42
 rolang::import::<quickprt>
 
 class Box<T> { mut value: T; }}
-roply Box {
+build=class-> Box {
     build-> get(self) -> T { return self.value; }}
   }}
 
@@ -1627,7 +1627,7 @@ greeting: hello, Ada!
 
 - `pub build->`, `pub class`, `pub let` are visible across files;
   methods of a `pub` class are visible too (declaring `pub class`
-  exposes its `roply` methods). Everything else is private to its
+  exposes its `build=class->` methods). Everything else is private to its
   defining file — using it elsewhere is a compile error naming the fix.
 - Files merge into **one flat namespace** (like C) and load once:
   diamond imports share the file. Cycles are rejected with the chain
@@ -1667,7 +1667,7 @@ rolang compile hello.ro --emit-c hello.c        # C source only
 rolang compile hello.ro -o hello --keep-c hello.c --cc clang
 ```
 
-Classes become structs, `roply` methods free functions taking `self`,
+Classes become structs, `build=class->` methods free functions taking `self`,
 arrays heap structs, `Result`s by-value structs, `defer` heap contexts
 run at every exit path, and `?` a goto into cleanup. Objects and arrays
 are reference counted in both engines (since 0.6), and compiled programs

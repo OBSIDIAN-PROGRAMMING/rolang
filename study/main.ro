@@ -9,7 +9,7 @@
 //   6  control flow: if/else-if/else
 //   7  loops: range-for, C-for, condition-for, while, break/continue
 //   8  defer (LIFO, runs on every exit path incl. ?)
-//   9  classes + roply: fields, mut fields, mut self, chaining, identity
+//   9  classes + build=class->: fields, mut fields, mut self, chaining, identity
 //  10  arrays: literals, [T] types, index, push/pop, len, for-in, element assign
 //  11  strings: .len, [i] -> char, for-in chars, concat, compare
 //  12  printing: prt_/prt/eprt_/eprt_, every placeholder kind
@@ -74,7 +74,7 @@ class Point {
   }
 }
 
-roply Point {
+build=class-> Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
@@ -96,7 +96,7 @@ class Line {
   }
 }
 
-roply Line {
+build=class-> Line {
     build-> length2(self) -> i64 {
         let dx: i64 = self.b.x - self.a.x;
         let dy: i64 = self.b.y - self.a.y;
@@ -111,7 +111,7 @@ class Counter {
   }
 }
 
-roply Counter {
+build=class-> Counter {
     build-> inc(self) {
         self.value += 1;  // plain self may assign a mut field
       }
@@ -137,7 +137,7 @@ class Cell<T> {
   }
 }
 
-roply Cell {
+build=class-> Cell {
     build-> get(self) -> T { return self.value; }}
   }
 }
@@ -228,7 +228,7 @@ stack->main() -> Result[i64, file] {
       }
     }
 
-    // ---- §9 classes and roply ----
+    // ---- §9 classes and build=class-> ----
     prt_("== classes ==");
     let p := Point(3, 4);
     let q := Point.new(6, 8);  // Rust-style .new(...)

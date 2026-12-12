@@ -103,7 +103,7 @@ module.exports = grammar({
       $.import_statement,
       $.function_definition,
       $.class_definition,
-      $.roply_block,
+      $.build_class_block,
       $.enum_definition,
       $.interface_definition,
       $.statement,
@@ -190,8 +190,8 @@ module.exports = grammar({
       ';',
     ),
 
-    roply_block: $ => seq(
-      'roply',
+    build_class_block: $ => seq(
+      'build=class->',
       field('name', $.identifier),
       '{',
       repeat($.method_definition),

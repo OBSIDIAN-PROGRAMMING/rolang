@@ -11,16 +11,17 @@ syn match roFunctionName "\(build-> \)\@<=[A-Za-z_][A-Za-z0-9_]*"
 syn match roFunctionName "\(build->\)\@<=[A-Za-z_][A-Za-z0-9_]*"
 syn match roFunctionName "\(stack->\)\@<=[A-Za-z_][A-Za-z0-9_]*"
 
-" Class names: in class/roply headers, and Capitalized type/constructor names
+" Class names: in class/build=class-> headers, and Capitalized type/constructor names
 syn match roClassName "\(class \)\@<=[A-Za-z_][A-Za-z0-9_]*"
-syn match roClassName "\(roply \)\@<=[A-Za-z_][A-Za-z0-9_]*"
+syn match roClassName "\(build=class-> \)\@<=[A-Za-z_][A-Za-z0-9_]*"
 syn match roClassName "\(enum \)\@<=[A-Za-z_][A-Za-z0-9_]*"
 syn match roClassName "\(interface \)\@<=[A-Za-z_][A-Za-z0-9_]*"
 syn match roEnumVariant "\<[A-Z][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*"
 syn match roClassName "\<[A-Z][A-Za-z0-9_]*"
 
-" Keywords: RoLang build->/stack->/class/roply, Rust let/mut, Go defer, shared if/else/while/for/in
-syn keyword roKeyword let mut build stack class roply pub enum consultate interface super return if else while for in break continue defer
+" Keywords: RoLang build->/stack->/class/build=class->, Rust let/mut, Go defer, shared if/else/while/for/in
+syn keyword roKeyword let mut build stack class pub enum consultate interface super return if else while for in break continue defer
+syn match roKeyword "build=class->"
 " CLI / GUI blocks (English-like syntax)
 syn keyword roKeyword cli command flag option argument window label button entry checkbox close about as default checked
 " Booleans

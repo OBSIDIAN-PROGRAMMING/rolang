@@ -202,6 +202,32 @@
     "fields": {}
   },
   {
+    "type": "build_class_block",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "method_definition",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "class_definition",
     "named": true,
     "fields": {
@@ -1806,6 +1832,10 @@
       "required": false,
       "types": [
         {
+          "type": "build_class_block",
+          "named": true
+        },
+        {
           "type": "class_definition",
           "named": true
         },
@@ -1823,10 +1853,6 @@
         },
         {
           "type": "interface_definition",
-          "named": true
-        },
-        {
-          "type": "roply_block",
           "named": true
         },
         {
@@ -1869,32 +1895,6 @@
           }
         ]
       }
-    }
-  },
-  {
-    "type": "roply_block",
-    "named": true,
-    "fields": {
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "method_definition",
-          "named": true
-        }
-      ]
     }
   },
   {
@@ -2771,6 +2771,10 @@
     "named": false
   },
   {
+    "type": "build=class->",
+    "named": false
+  },
+  {
     "type": "button",
     "named": false
   },
@@ -3418,10 +3422,6 @@
   },
   {
     "type": "rollback",
-    "named": false
-  },
-  {
-    "type": "roply",
     "named": false
   },
   {

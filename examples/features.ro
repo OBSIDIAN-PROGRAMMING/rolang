@@ -2,6 +2,7 @@
 // Rust let/mut/fn/range-for, Go := /defer/for-header,
 // generics, closures, enums + consultate::, CLI blocks, GUI windows,
 // sockets (set_client/set_server).
+// Run it with: rolang run examples/features.ro
 rolang::import::<quickprt>
 rolang::import::<CLI>
 rolang::import::<GUI>
@@ -22,7 +23,7 @@ rolang::mod::<raspberrypi>
 build-> first<T>(xs: [T]) -> T { return xs[0]; }}
 
 class Box<T> { mut value: T; }}
-roply Box { build-> get(self) -> T { return self.value; }} }}
+build=class-> Box { build-> get(self) -> T { return self.value; }} }}
 
 enum Option<T> { Some(T), None }}
 
@@ -269,5 +270,6 @@ stack->main() {
     prt_("{} {} {} {:b} {:o}", ok, grade, 2.5, 5, 8);
     prt_("escaped braces: {{}}");
     prt_("wide={:6} zero={:04}", 42, 7);
+    prt_("bitwise={} {} {} sqrt={:.1}", 12 & 10, 1 << 8, 255 >> 4, sqrt(49.0));
   }
 }

@@ -5,7 +5,7 @@
   "build->"
   "stack->"
   "class"
-  "roply"
+  "build=class->"
   "enum"
   "interface"
   "consultate::"

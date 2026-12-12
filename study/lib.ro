@@ -13,14 +13,14 @@ build-> lib_helper() {
   }
 }
 
-// ---- pub class + roply methods ----
+// ---- pub class + build=class-> methods ----
 pub class Greeter {
     name: string;
     count: i64;
   }
 }
 
-roply Greeter {
+build=class-> Greeter {
     build-> hello(self) -> string {
         return "hello, " + self.name + "!";
       }

@@ -72,7 +72,7 @@ class Box<T>: Getter<T> {
   }
 }
 
-roply Box {
+build=class-> Box {
     build-> get(self) -> T { return self.value; }}
     build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
   }
@@ -263,6 +263,12 @@ stack->main() {
     let b: i64 = 5;
     prt_("arithmetic: {} {} {} {} {} (2+3*4={})",
     a + b, a - b, a * b, a / b, a % b, 2 + 3 * 4);
+
+    // --- bitwise operators and math builtins ---
+    prt_("bitwise: {} {} {} {} {} {}",
+    a & b, a | b, a ^ b, ~a, a << 2, a >> 2);
+    prt_("math: sqrt={:.2} pow={:.2} abs={} min={} max={}",
+    sqrt(81.0), pow(2.0, 10.0), abs(-a), min(a, b), max(a, b));
 
     // --- strings: concat with +, compare with == ---
     let greeting := "Hello, " + player + "!";

@@ -1,9 +1,9 @@
 // grand_tour.ro -- every RoLang import and mod in one English-style program.
 //
-// Imports (22): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
+// Imports (23): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
 // ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time,
-// wifi, blues, regex, compress, http, uuid, map.
-// Mods (5): esp32, arduino, raspberrypi, flipper, code.
+// wifi, blues, regex, compress, http, uuid, map, catch_error.
+// Mods (6): esp32, arduino, raspberrypi, flipper, code, colorgirl.
 //
 // Run it:  ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 rolang run examples/grand_tour.ro
 // (GUI/AI sections need the flags above — or a display + a local Ollama.)
@@ -31,11 +31,13 @@ rolang::import::<compress>
 rolang::import::<http>
 rolang::import::<uuid>
 rolang::import::<map>
+rolang::import::<catch_error>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
 rolang::mod::<raspberrypi>
 rolang::mod::<flipper>
 rolang::mod::<code>
+rolang::mod::<colorgirl>
 
 make event tour_listening;
 let mut tour_blinks: i64 = 0;
@@ -137,6 +139,7 @@ build-> foreign_python() -> code {
 }
 
 stack->main() {
+    catch_error(main);
     prt_("== grand tour: printing, errors, io ==");
     let bad := parse_i64("not-a-number");
     prt_("bad parse ok={} kind={}", bad.ok, bad.kind);
@@ -300,6 +303,9 @@ stack->main() {
     prt_("bits={} {} {} {} math={:.1} {:.1} {} {} has2={}", 12 & 10, 1 << 8, 255 >> 4, ~0, sqrt(81.0), pow(2.0, 10.0), min(3, 9), max(3, 9), tour_scores.contains(2));
     prt_("sorted-reversed={} repeat={}", tour_scores, "ab".repeat(3));
 
+    prt_("== colorgirl ==");
+    prt_("{}plain red{} {}neon{} {}bold on blue{}", color_red, color_reset, color_red::mod::<neon>, color_reset, style_bold + color_bg_blue, color_reset);
+
     prt_("== gui (headless transcript with ROLANG_GUI_HEADLESS=1) ==");
     window "Grand Tour" about "all imports, one window" {
         label "Welcome to the grand tour" as greeting
@@ -325,5 +331,6 @@ stack->main() {
         }
       }
     }
+    end_catch(main);
   }
 }

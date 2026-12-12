@@ -84,16 +84,18 @@ def language_map():
         arrow(p, x + 160, 134, x + 160, 186)
         x += 350
     mods = [
-        ("esp32", "pins · sensors · WiFi"),
-        ("arduino", "setup / loop sketches"),
-        ("raspberrypi", "GPIO · camera · display"),
-        ("code", "Python · C · Go · Rust…"),
+        ("esp32", "pins · sensors"),
+        ("arduino", "setup / loop"),
+        ("raspberrypi", "GPIO · camera"),
+        ("code", "Python · C · Go…"),
+        ("flipper", "radio · NFC · RFID"),
+        ("colorgirl", "ANSI colors"),
     ]
-    x = 30
+    x = 15
     for name, sub in mods:
-        box(p, x, 330, 240, 76, f"mod::{name}", sub, fill=AMBER_LT, stroke=AMBER)
-        arrow(p, x + 120, 286, x + 120, 326)
-        x += 265
+        box(p, x, 330, 155, 76, f"mod::{name}", sub, fill=AMBER_LT, stroke=AMBER)
+        arrow(p, x + 77, 286, x + 77, 326)
+        x += 168
     box(p, 180, 440, 700, 56, "One program, two engines",
         "rolang run  (interpreter)      rolang compile  (native C binary)",
         fill=WHITE, stroke=INK)

@@ -21,22 +21,30 @@
 <text x="890" y="236" text-anchor="middle" font-family="Verdana, sans-serif" font-size="14" fill="#17323f">CLI · GUI · ai</text>
 <text x="890" y="270" text-anchor="middle" font-family="Verdana, sans-serif" font-size="14" fill="#17323f">thread/multiproc/asyncio · time</text>
 <line x1="890" y1="134" x2="890" y2="186" stroke="#17323f" stroke-width="2" marker-end="url(#arr)"/>
-<rect x="30" y="330" width="240" height="76" rx="10" fill="#fdeed3" stroke="#e8a33d" stroke-width="2"/>
-<text x="150.0" y="362.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="15" font-weight="bold" fill="#17323f">mod::esp32</text>
-<text x="150.0" y="384.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="12" fill="#5b7183">pins · sensors · WiFi</text>
-<line x1="150" y1="286" x2="150" y2="326" stroke="#17323f" stroke-width="2" marker-end="url(#arr)"/>
-<rect x="295" y="330" width="240" height="76" rx="10" fill="#fdeed3" stroke="#e8a33d" stroke-width="2"/>
-<text x="415.0" y="362.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="15" font-weight="bold" fill="#17323f">mod::arduino</text>
-<text x="415.0" y="384.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="12" fill="#5b7183">setup / loop sketches</text>
-<line x1="415" y1="286" x2="415" y2="326" stroke="#17323f" stroke-width="2" marker-end="url(#arr)"/>
-<rect x="560" y="330" width="240" height="76" rx="10" fill="#fdeed3" stroke="#e8a33d" stroke-width="2"/>
-<text x="680.0" y="362.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="15" font-weight="bold" fill="#17323f">mod::raspberrypi</text>
-<text x="680.0" y="384.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="12" fill="#5b7183">GPIO · camera · display</text>
-<line x1="680" y1="286" x2="680" y2="326" stroke="#17323f" stroke-width="2" marker-end="url(#arr)"/>
-<rect x="825" y="330" width="240" height="76" rx="10" fill="#fdeed3" stroke="#e8a33d" stroke-width="2"/>
-<text x="945.0" y="362.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="15" font-weight="bold" fill="#17323f">mod::code</text>
-<text x="945.0" y="384.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="12" fill="#5b7183">Python · C · Go · Rust…</text>
-<line x1="945" y1="286" x2="945" y2="326" stroke="#17323f" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="15" y="330" width="155" height="76" rx="10" fill="#fdeed3" stroke="#e8a33d" stroke-width="2"/>
+<text x="92.5" y="362.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="15" font-weight="bold" fill="#17323f">mod::esp32</text>
+<text x="92.5" y="384.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="12" fill="#5b7183">pins · sensors</text>
+<line x1="92" y1="286" x2="92" y2="326" stroke="#17323f" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="183" y="330" width="155" height="76" rx="10" fill="#fdeed3" stroke="#e8a33d" stroke-width="2"/>
+<text x="260.5" y="362.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="15" font-weight="bold" fill="#17323f">mod::arduino</text>
+<text x="260.5" y="384.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="12" fill="#5b7183">setup / loop</text>
+<line x1="260" y1="286" x2="260" y2="326" stroke="#17323f" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="351" y="330" width="155" height="76" rx="10" fill="#fdeed3" stroke="#e8a33d" stroke-width="2"/>
+<text x="428.5" y="362.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="15" font-weight="bold" fill="#17323f">mod::raspberrypi</text>
+<text x="428.5" y="384.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="12" fill="#5b7183">GPIO · camera</text>
+<line x1="428" y1="286" x2="428" y2="326" stroke="#17323f" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="519" y="330" width="155" height="76" rx="10" fill="#fdeed3" stroke="#e8a33d" stroke-width="2"/>
+<text x="596.5" y="362.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="15" font-weight="bold" fill="#17323f">mod::code</text>
+<text x="596.5" y="384.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="12" fill="#5b7183">Python · C · Go…</text>
+<line x1="596" y1="286" x2="596" y2="326" stroke="#17323f" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="687" y="330" width="155" height="76" rx="10" fill="#fdeed3" stroke="#e8a33d" stroke-width="2"/>
+<text x="764.5" y="362.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="15" font-weight="bold" fill="#17323f">mod::flipper</text>
+<text x="764.5" y="384.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="12" fill="#5b7183">radio · NFC · RFID</text>
+<line x1="764" y1="286" x2="764" y2="326" stroke="#17323f" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="855" y="330" width="155" height="76" rx="10" fill="#fdeed3" stroke="#e8a33d" stroke-width="2"/>
+<text x="932.5" y="362.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="15" font-weight="bold" fill="#17323f">mod::colorgirl</text>
+<text x="932.5" y="384.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="12" fill="#5b7183">ANSI colors</text>
+<line x1="932" y1="286" x2="932" y2="326" stroke="#17323f" stroke-width="2" marker-end="url(#arr)"/>
 <rect x="180" y="440" width="700" height="56" rx="10" fill="#ffffff" stroke="#17323f" stroke-width="2"/>
 <text x="530.0" y="462.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="15" font-weight="bold" fill="#17323f">One program, two engines</text>
 <text x="530.0" y="484.0" text-anchor="middle" font-family="Verdana, sans-serif" font-size="12" fill="#5b7183">rolang run  (interpreter)      rolang compile  (native C binary)</text>

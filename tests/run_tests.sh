@@ -91,7 +91,8 @@ rolang::import::<quickprt>
 stack->main() -> i64 {
     prt_("bye");
     return 3;
-}}
+  }
+}
 EOF
 "$BIN" run "$TMP/exitcode.ro" >/dev/null 2>&1
 code=$?
@@ -103,7 +104,8 @@ rolang::import::<quickprt>
 stack->main() {
     prt("a");
     prt_("b");
-}}
+  }
+}
 EOF
 printf 'ab\n' > "$TMP/prt.expected"
 expect_run "prt is no-newline, prt_ adds one" "$TMP/prt.ro" "$TMP/prt.expected"
@@ -112,7 +114,8 @@ expect_run "prt is no-newline, prt_ adds one" "$TMP/prt.ro" "$TMP/prt.expected"
 cat > "$TMP/noimport.ro" <<'EOF'
 stack->main() {
     prt_("hi");
-}}
+  }
+}
 EOF
 expect_error "prt_ without the quickprt import is rejected" "$TMP/noimport.ro" \
     "rolang::import::<quickprt>"
@@ -121,7 +124,8 @@ cat > "$TMP/oldprint.ro" <<'EOF'
 rolang::import::<quickprt>
 stack->main() {
     quickprt::println("hi");
-}}
+  }
+}
 EOF
 expect_error "old quickprt::println is rejected (use prt_)" "$TMP/oldprint.ro" \
     "prt_"
@@ -158,7 +162,8 @@ rolang::import::<quickprt>
 
 stack->main() {
     prt_("wifi={} blues={}", name_and_start_wifi("Home Net"), name_and_start_blues("My Blues"));
-}}
+  }
+}
 EOF
 : > "$WIRELESS_LOG"
 if PATH="$TMP/fakebin:$PATH" "$BIN" run "$TMP/wifibues.ro" >"$TMP/out.txt" 2>"$TMP/err.txt" \
@@ -232,7 +237,8 @@ rolang::import::<quickprt>
 stack->main() {
     let network: bool = name_and_start_wifi("this-name-is-way-too-long-for-an-ssid");
     prt_("started={}", network);
-}}
+  }
+}
 EOF
 : > "$WIRELESS_LOG"
 if PATH="$TMP/fakebin:$PATH" "$BIN" run "$TMP/wifibadname.ro" >"$TMP/out.txt" 2>"$TMP/err.txt" \
@@ -245,7 +251,8 @@ fi
 cat > "$TMP/wifinoimport.ro" <<'EOF'
 stack->main() {
     name_and_start_wifi("Nope");
-}}
+  }
+}
 EOF
 expect_error "name_and_start_wifi without the wifi import is rejected" "$TMP/wifinoimport.ro" \
     "needs the wifi import"
@@ -261,7 +268,8 @@ rolang::import::<quickprt>
 stack->main() {
     let x: i64 = 1;
     x = 2;
-}}
+  }
+}
 EOF
 expect_error "assigning to an immutable let is rejected" "$TMP/immutable.ro" \
     "cannot assign to immutable variable 'x'"
@@ -271,7 +279,8 @@ rolang::import::<quickprt>
 stack->main() {
     let x: i64 = "nope";
     prt_("{}", x);
-}}
+  }
+}
 EOF
 expect_error "string assigned to i64 is a type error" "$TMP/typeerr.ro" \
     "type mismatch, expected i64 but got string"
@@ -295,7 +304,8 @@ rolang::import::<quickprt>
 stack->main() {
     let x: i64 = 1 / 0;
     prt_("{}", x);
-}}
+  }
+}
 EOF
 "$BIN" run "$TMP/divzero.ro" >/dev/null 2>"$TMP/err.txt"
 dcode=$?
@@ -312,7 +322,8 @@ rolang::import::<catch_error>
 build-> helper(n: i64) -> i64 {
     let y: i64 = "text";
     return n + missing;
-}}
+  }
+}
 stack->main() {
     catch_error(main);
     prt_("this must never print");
@@ -321,7 +332,8 @@ stack->main() {
     let w: i64 = [1, 2][9];
     prt_("{}", undefined_name);
     end_catch(main);
-}}
+  }
+}
 EOF
 "$BIN" run "$TMP/ce_multi.ro" >"$TMP/out.txt" 2>"$TMP/err.txt"; cecode=$?
 ce_n=$(grep -c "error\[catch_error:" "$TMP/err.txt")
@@ -342,7 +354,8 @@ stack->main() {
     catch_error(main);
     prt_("hi");
     end_catch(main);
-}}
+  }
+}
 EOF
 expect_error "catch_error(main); without the catch_error import is rejected" "$TMP/ce_noimport.ro" \
     "needs rolang::import::<catch_error>"
@@ -352,7 +365,8 @@ rolang::import::<quickprt>
 rolang::import::<catch_error>
 stack->main() {
     prt_("hi");
-}}
+  }
+}
 EOF
 expect_error "catch_error import without the markers is rejected" "$TMP/ce_nomarkers.ro" \
     "does not start with catch_error(main);"
@@ -364,7 +378,8 @@ stack->main() {
     prt_("hi");
     catch_error(main);
     end_catch(main);
-}}
+  }
+}
 EOF
 expect_error "catch_error(main); not first in stack->main() is rejected" "$TMP/ce_misplaced.ro" \
     "must be the first statement in stack->main()"
@@ -378,7 +393,8 @@ stack->main() {
     d -= 2;
     prt_("divisor={}", 10 / d);
     end_catch(main);
-}}
+  }
+}
 EOF
 "$BIN" run "$TMP/ce_rtdiv.ro" >/dev/null 2>"$TMP/err.txt"; cecode=$?
 if [ "$cecode" = 3 ] && grep -qF "error[divzero]: division by zero" "$TMP/err.txt"; then
@@ -390,7 +406,8 @@ fi
 cat > "$TMP/noerrors.ro" <<'EOF'
 stack->main() {
     eprt_file?("x");
-}}
+  }
+}
 EOF
 expect_error "eprt_file? without the errors import is rejected" "$TMP/noerrors.ro" \
     "rolang::import::<errors>"
@@ -399,7 +416,8 @@ cat > "$TMP/badkind.ro" <<'EOF'
 rolang::import::<errors>
 stack->main() {
     eprt_bogus?("x");
-}}
+  }
+}
 EOF
 expect_error "unknown error kind is rejected with the kind list" "$TMP/badkind.ro" \
     "unknown error kind 'bogus'"
@@ -421,12 +439,14 @@ class Box { v: i64; }}
 build->class Box {
     build-> set(mut self, n: i64) { self.v = n; }}
     build-> get(self) -> i64 { return self.v; }}
-}}
+  }
+}
 stack->main() {
     let b := Box(1);
     b.set(42);
     prt_("v={}", b.get());
-}}
+  }
+}
 EOF
 printf 'v=42\n' > "$TMP/mutself.expected"
 expect_run "mut self method can assign an immutable field" "$TMP/mutself.ro" "$TMP/mutself.expected"
@@ -437,7 +457,8 @@ class Point { x: i64; y: i64; }}
 stack->main() {
     let p := Point(1, 2);
     p.x = 9;
-}}
+  }
+}
 EOF
 expect_error "assigning an immutable field is rejected" "$TMP/immfield.ro" \
     "field 'x' of class 'Point' is immutable"
@@ -448,7 +469,8 @@ class Point { x: i64; }}
 stack->main() {
     let p := Point(1);
     prt_("{}", p.nope());
-}}
+  }
+}
 EOF
 expect_error "calling an unknown method lists the class's methods" "$TMP/badmethod.ro" \
     "has no method 'nope'"
@@ -465,7 +487,8 @@ rolang::import::<quickprt>
 class Point { x: i64; y: i64; }}
 roply Point {
     build-> dist2(self) -> i64 { return self.x; }}
-}}
+  }
+}
 stack->main() { prt_("hi"); }}
 EOF
 expect_error "old roply keyword is rejected with the build->class hint" "$TMP/oldroply.ro" \
@@ -476,10 +499,12 @@ rolang::import::<quickprt>
 class Point { x: i64; }}
 build -> class Point {
     build-> get(self) -> i64 { return self.x; }}
-}}
+  }
+}
 stack->main() {
     prt_("x={}", Point(7).get());
-}}
+  }
+}
 EOF
 printf 'x=7\n' > "$TMP/spacedbc.expected"
 expect_run "build -> class with spaces parses the same" "$TMP/spacedbc.ro" "$TMP/spacedbc.expected"
@@ -489,7 +514,8 @@ rolang::import::<quickprt>
 class Point { x: i64; }}
 build=class-> Point {
     build-> get(self) -> i64 { return self.x; }}
-}}
+  }
+}
 stack->main() { prt_("hi"); }}
 EOF
 expect_error "build=class-> spelling is rejected with the build->class hint" "$TMP/oldbuildclass.ro" \
@@ -518,7 +544,8 @@ rolang::import::<quickprt>
 stack->main() {
     let xs := [1, 2];
     prt_("{}", xs[5]);
-}}
+  }
+}
 EOF
 "$BIN" run "$TMP/oob.ro" >/dev/null 2>"$TMP/err.txt"
 ocode=$?
@@ -531,7 +558,8 @@ fi
 cat > "$TMP/hetero.ro" <<'EOF'
 stack->main() {
     let xs := [1, "two"];
-}}
+  }
+}
 EOF
 expect_error "checker: heterogeneous array literal is a type error" "$TMP/hetero.ro" \
     "array elements must all have the same type"
@@ -540,7 +568,8 @@ cat > "$TMP/immarr.ro" <<'EOF'
 stack->main() {
     let xs: [i64] = [1, 2];
     xs[0] = 9;
-}}
+  }
+}
 EOF
 expect_error "checker: element assignment needs a mutable array variable" "$TMP/immarr.ro" \
     "element of immutable variable 'xs'"
@@ -570,16 +599,19 @@ rolang::import::<errors>
 rolang::import::<io>
 build-> inner() -> Result[string, file] {
     return read_file("/nonexistent-rolang-test.ro");
-}}
+  }
+}
 build-> outer() -> Result[string, file] {
     let s := inner()?;
     return ok(s);
-}}
+  }
+}
 stack->main() -> Result[string, file] {
     let s := outer()?;
     prt_("got {}", s);
     return ok("");
-}}
+  }
+}
 EOF
 "$BIN" run "$TMP/mainresult.ro" >/dev/null 2>"$TMP/err.txt"
 mcode=$?
@@ -593,7 +625,8 @@ cat > "$TMP/tryvoid.ro" <<'EOF'
 rolang::import::<io>
 stack->main() {
     let s := read_file("x")?;
-}}
+  }
+}
 EOF
 expect_error "checker: ? in a non-Result function is rejected" "$TMP/tryvoid.ro" \
     "does not return a Result"
@@ -602,7 +635,8 @@ cat > "$TMP/noio.ro" <<'EOF'
 rolang::import::<errors>
 stack->main() {
     let n := parse_i64("1");
-}}
+  }
+}
 EOF
 expect_error "parse_i64 without the io import is rejected" "$TMP/noio.ro" \
     "rolang::import::<io>"
@@ -670,7 +704,8 @@ fi
 cat > "$TMP/ck_undef.ro" <<'EOF'
 stack->main() {
     let y: i64 = missing + 1;
-}}
+  }
+}
 EOF
 expect_error "checker: undefined variable is a compile error" "$TMP/ck_undef.ro" \
     "undefined variable 'missing'"
@@ -679,7 +714,8 @@ cat > "$TMP/ck_arity.ro" <<'EOF'
 build-> f(a: i64) -> i64 { return a; }}
 stack->main() {
     let z: i64 = f(1, 2);
-}}
+  }
+}
 EOF
 expect_error "checker: wrong argument count is a compile error" "$TMP/ck_arity.ro" \
     "takes 1 argument(s) but 2 were given"
@@ -687,7 +723,8 @@ expect_error "checker: wrong argument count is a compile error" "$TMP/ck_arity.r
 cat > "$TMP/ck_noreturn.ro" <<'EOF'
 build-> g(n: i64) -> i64 {
     if n > 0 { return 1; }}
-}}
+  }
+}
 stack->main() {}}
 EOF
 expect_error "checker: missing return on some path is a compile error" "$TMP/ck_noreturn.ro" \
@@ -697,7 +734,8 @@ cat > "$TMP/ck_format.ro" <<'EOF'
 rolang::import::<quickprt>
 stack->main() {
     prt_("{} {}", 1);
-}}
+  }
+}
 EOF
 expect_error "checker: prt_ placeholder count is checked statically" "$TMP/ck_format.ro" \
     "more placeholders than arguments"
@@ -707,7 +745,8 @@ rolang::import::<quickprt>
 stack->main() {
     prt_("this line must never run");
     let x: i64 = "nope";
-}}
+  }
+}
 EOF
 "$BIN" check "$TMP/ck_type.ro" >"$TMP/out.txt" 2>"$TMP/err.txt"
 ckcode=$?
@@ -769,23 +808,29 @@ build-> make_chain(n: i64) -> [Node] {
     let mut xs: [Node] = [];
     for i in 0..n {
         xs.push(Node([], i));
-    }}
+      }
+    }
     return xs;
-}}
+  }
+}
 stack->main() {
     let mut total: i64 = 0;
     for r in 0..200 {
         let chain := make_chain(50);
         for nd in chain {
             total += nd.v;
-        }}
+          }
+        }
         let strs := ["alpha", "beta", "gamma"];
         for s in strs {
             total += s.len;
-        }}
-    }}
+          }
+        }
+      }
+    }
     prt_("total={}", total);
-}}
+  }
+}
 EOF
 "$BIN" run "$TMP/churn.ro" >"$TMP/churn.interp.out" 2>/dev/null; iec=$?
 if "$BIN" compile "$TMP/churn.ro" -o "$TMP/churn.bin" >/dev/null 2>&1; then
@@ -850,7 +895,8 @@ stack->main() {
     let h: i64 = -5;
     let i: u8 = h;
     prt_("i64 -5 as u8 = {}", i);
-}}
+  }
+}
 EOF
 cat > "$TMP/widths.expected" <<'EOF'
 i8 wrap: 127 + 1 = -128
@@ -875,7 +921,8 @@ stack->main() {
     prt_("u64 hex max={}", g);
     let arr: [i16] = [32767, 1];
     prt_("i16 elems={} sum={}", arr, arr[0] + arr[1]);
-}}
+  }
+}
 EOF
 "$BIN" run "$TMP/widths_hex.ro" >"$TMP/wh.out" 2>/dev/null
 if grep -qF "u64 hex max=18446744073709551615" "$TMP/wh.out" \
@@ -894,7 +941,8 @@ stack->main() {
     for ch in s { prt("{} ", ch); }}
     prt_("");
     prt_("trunc={:.3}", s);
-}}
+  }
+}
 EOF
 "$BIN" run "$TMP/uni.ro" >"$TMP/uni.interp.out" 2>/dev/null
 "$BIN" compile "$TMP/uni.ro" -o "$TMP/uni.bin" >/dev/null 2>&1
@@ -923,7 +971,8 @@ stack->main() {
     w++;
     prt_("i8 127++ = {}", w);
     prt_("fmod {} {} {}", 5.5 % 2.0, -5.5 % 2.0, 5.5 % -2.0);
-}}
+  }
+}
 EOF
 cat > "$TMP/edge.expected" <<'EOF'
 MIN/-1=-9223372036854775808 MIN%-1=0
@@ -955,7 +1004,8 @@ rolang::import::<quickprt>
 stack->main() {
     let v1: u64 = 18446744073709550691;
     prt_("b={}", (v1 % 3) < (-182 / 10));
-}}
+  }
+}
 EOF
 "$BIN" run "$TMP/promocmp.ro" >/dev/null 2>&1
 "$BIN" compile "$TMP/promocmp.ro" -o "$TMP/promocmp.bin" >/dev/null 2>&1
@@ -970,7 +1020,8 @@ fi
 cat > "$TMP/emptyarr.ro" <<'EOF'
 stack->main() {
     let mut arr := [];
-}}
+  }
+}
 EOF
 expect_error "A5 regression: [] needs a declared element type" "$TMP/emptyarr.ro" \
     "cannot infer the element type"
@@ -981,11 +1032,13 @@ rolang::import::<quickprt>
 class Point { x: i64; y: i64; }}
 build->class Point {
     build-> dist2(self) -> i64 { return self.x * self.x + self.y * self.y; }}
-}}
+  }
+}
 stack->main() {
     let p := Point(3, 4);
     prt_("d={}", p.dist22());
-}}
+  }
+}
 EOF
 "$BIN" check "$TMP/diag_method.ro" >/dev/null 2>"$TMP/err.txt"; dcode=$?
 if [ "$dcode" = 1 ] \
@@ -1042,7 +1095,8 @@ stack->main() {
     prt_("slice={}", s[2..7]);
     let xs := [1, 2, 3, 4, 5];
     prt_("xslice={} incl={}", xs[1..4], xs[1..=3]);
-}}
+  }
+}
 EOF
 cat > "$TMP/b11.expected" <<'EOF'
 trim='Héllo→World'
@@ -1074,9 +1128,11 @@ build-> describe(st: Status) -> string {
         Status::Operational => { return "all good"; }}
         Status::Warning => { return "degraded"; }}
         Status::Offline => { return "down"; }}
-    }}
+      }
+    }
     return "?";
-}}
+  }
+}
 stack->main() {
     let st := Status::Warning;
     prt_("status={} desc={}", st, describe(st));
@@ -1085,9 +1141,11 @@ stack->main() {
         Event::Hit(n) => { prt_("hit for {}", n); }}
         Event::Miss => { prt_("miss"); }}
         Event::Respawn(at) => { prt_("respawn at {}", at); }}
-    }}
+      }
+    }
     prt_("eq={} ne={}", Status::Warning == Status::Warning, Status::Warning != Status::Offline);
-}}
+  }
+}
 EOF
 cat > "$TMP/enum.expected" <<'EOF'
 status=Status::Warning desc=degraded
@@ -1115,9 +1173,11 @@ build-> churn(n: i64) -> i64 {
         let f := e;
         if f == Opt::None { s += 100; }}
         s += 1;
-    }}
+      }
+    }
     return s;
-}}
+  }
+}
 stack->main() {
     let mut a := Opt::Some(10);
     let b := a;
@@ -1130,7 +1190,8 @@ stack->main() {
     let r: Result[Opt, parse] = ok(Opt::Some(5));
     let rv := r.value;
     prt_("{} {} {} {} {} {}", a, b, arr, h.o, rv, churn(1000));
-}}
+  }
+}
 EOF
 cat > "$TMP/enumown.expected" <<'EOF'
 Opt::Some(20) Opt::Some(10) [Opt::None, Opt::Some(10)] Opt::Some(10) Opt::Some(5) 1000
@@ -1159,9 +1220,11 @@ build-> churn(n: i64) -> i64 {
         let r: Result[Box, parse] = ok(Box(i));
         let q := r;
         s += q.value.v;
-    }}
+      }
+    }
     return s;
-}}
+  }
+}
 stack->main() {
     let r: Result[Box, parse] = ok(Box(1));
     let q := r;
@@ -1175,10 +1238,12 @@ stack->main() {
     {
         let t: Result[Box, parse] = ok(Box(9));
         prt_("block={}", t.value.v);
-    }}
+      }
+    }
     prt_("{} {} {} {} {} {} {} {} {}", r.value.v, q.value.v, getb(r), idr(r).value.v, fresh().value.v, churn(100), get(), arr[1].value.v, w);
     prt_("eq={}", Wrap::W(ok(Box(1))) == w);
-}}
+  }
+}
 EOF
 cat > "$TMP/resown.expected" <<'EOF'
 block=9
@@ -1207,9 +1272,11 @@ build-> churn(n: i64) -> i64 {
         s += up.len;
         let parts := a.split('-');
         s += parts.len;
-    }}
+      }
+    }
     return s;
-}}
+  }
+}
 stack->main() {
     let mut a := "hello";
     let b := a;
@@ -1222,7 +1289,8 @@ stack->main() {
     prt_("{} {} {} {} {} {}", a, b, bag.label, parts, greet(lit), churn(500));
     let joined := parts.join(", ");
     prt_("{}", joined);
-}}
+  }
+}
 EOF
 cat > "$TMP/strown.expected" <<'EOF'
 world hello world [replaced, hello, hi there] hi literal 5000
@@ -1243,8 +1311,10 @@ stack->main() {
     let st := Status::Warning;
     consultate::(st) {
         Status::Operational => { }}
-    }}
-}}
+      }
+    }
+  }
+}
 EOF
 "$BIN" check "$TMP/enum_nonexh.ro" >/dev/null 2>"$TMP/err.txt"
 ecode=$?
@@ -1261,29 +1331,37 @@ rolang::import::<quickprt>
 class Animal {
     name: string;
     mut legs: i64;
-}}
+  }
+}
 build->class Animal {
     build-> describe(self) -> string { return self.name + " has " + "legs"; }}
     build-> legs_now(self) -> i64 { return self.legs; }}
-}}
+  }
+}
 class Dog : Animal {
     good: bool;
-}}
+  }
+}
 build->class Dog {
     build-> describe(self) -> string { return super.describe() + " (and is a good dog)"; }}
-}}
+  }
+}
 interface Speaker {
     build-> speak(self) -> string;
-}}
+  }
+}
 class Cat : Animal, Speaker {
     indoor: bool;
-}}
+  }
+}
 build->class Cat {
     build-> speak(self) -> string { return "meow from " + self.name; }}
-}}
+  }
+}
 build-> announce(s: Speaker) -> string {
     return s.speak();
-}}
+  }
+}
 stack->main() {
     let d := Dog("Rex", 4, true);
     prt_("dog={} legs={} describe={} good={}", d.name, d.legs_now(), d.describe(), d.good);
@@ -1293,7 +1371,8 @@ stack->main() {
     prt_("cat speak={} via iface={}", c.speak(), announce(c));
     let s: Speaker = c;
     prt_("iface direct={}", s.speak());
-}}
+  }
+}
 EOF
 cat > "$TMP/inh.expected" <<'EOF'
 dog=Rex legs=4 describe=Rex has legs (and is a good dog) good=true
@@ -1313,10 +1392,12 @@ fi
 cat > "$TMP/inh_bad.ro" <<'EOF'
 interface Speaker {
     build-> speak(self) -> string;
-}}
+  }
+}
 class Rock : Speaker {
     hard: bool;
-}}
+  }
+}
 stack->main() {}}
 EOF
 expect_error "B8: missing interface method is rejected" "$TMP/inh_bad.ro" \
@@ -1329,16 +1410,19 @@ let mut counter := 100;
 class Counter {
     mut n: i64;
     step: (i64) -> i64;
-}}
+  }
+}
 build-> apply(f: (i64) -> i64, x: i64) -> i64 {
     return f(x);
-}}
+  }
+}
 build-> triple(x: i64) -> i64 { return x * 3; }}
 build-> fibmain(n: i64) -> i64 {
     if n < 2 { return n; }}
     let f := fibmain;
     return f(n - 1) + f(n - 2);
-}}
+  }
+}
 stack->main() {
     let base := 10;
     let add := |x: i64| -> i64 { return x + base; }};
@@ -1362,7 +1446,8 @@ stack->main() {
     let bye := |who: string| { prt_("bye {}", who); }};
     defer bye("later");
     prt_("lift={} fib10={}", triple(14), fibmain(10));
-}}
+  }
+}
 EOF
 cat > "$TMP/clos.expected" <<'EOF'
 add=15 apply=17 fs=6 13
@@ -1389,7 +1474,8 @@ stack->main() {
     let x: i64 = 1;
     let set := |v: i64| { x = v; }};
     set(2);
-}}
+  }
+}
 EOF
 expect_error "B9: assigning an immutable capture is rejected" "$TMP/clos_mut.ro" \
     "cannot assign to immutable variable 'x'"
@@ -1408,7 +1494,8 @@ stack->main() {
     prt_("fib10={}", fib(10));
     let f: (i64) -> i64 = |x| { return x + 1; }};
     prt_("inferred={} make={}", f(41), make()(21));
-}}
+  }
+}
 EOF
 cat > "$TMP/clos_fin.expected" <<'EOF'
 1 2 3 outer=0
@@ -1429,7 +1516,8 @@ rolang::import::<quickprt>
 stack->main() {
     let f := |x| { return x; }};
     prt_("{}", f(1));
-}}
+  }
+}
 EOF
 expect_error "B9-finish: untyped lambda param without context is rejected" "$TMP/clos_self.ro" \
     "lambda parameter 'x' needs a type"
@@ -1439,7 +1527,8 @@ rolang::import::<quickprt>
 stack->main() {
     let dbl := |x: i64| -> i64 { return x * 2; }};
     prt_("{}", dbl(1, 2));
-}}
+  }
+}
 EOF
 expect_error "B9: closure arity is checked" "$TMP/clos_arity.ro" \
     "closure 'dbl' takes 1 argument(s) but 2 were given"
@@ -1452,7 +1541,8 @@ build-> pick(flag: bool) -> i64 {
     if flag { return 42; }}
     let p := P(7);
     return p.v;
-}}
+  }
+}
 stack->main() { prt_("{}", pick(true)); prt_("{}", pick(false)); }}
 EOF
 cat > "$TMP/early.expected" <<'EOF'
@@ -1476,22 +1566,27 @@ build-> identity<T>(x: T) -> T { return x; }}
 build-> first<T>(xs: [T]) -> T { return xs[0]; }}
 class Box<T> {
     mut value: T;
-}}
+  }
+}
 build->class Box {
     build-> get(self) -> T { return self.value; }}
     build-> set(mut self, v: T) { self.value = v; }}
     build-> describe(self) -> string { return "box"; }}
-}}
+  }
+}
 class FancyBox<T> : Box<T> {
     label: string;
-}}
+  }
+}
 build->class FancyBox {
     build-> describe(self) -> string { return super.describe() + "+" + self.label; }}
-}}
+  }
+}
 enum Option<T> {
     Some(T),
     None,
-}}
+  }
+}
 build-> wrap<T>(x: T) -> Box<T> { return Box(x); }}
 build-> apply1(f: (i64) -> i64, x: i64) -> i64 { return f(x); }}
 stack->main() {
@@ -1515,15 +1610,18 @@ stack->main() {
     consultate::(o) {
         Option::Some(v) => { prt_("some {}", v); }}
         Option::None => { prt_("none"); }}
-    }}
+      }
+    }
     let n: Option<string> = Option::None;
     consultate::(n) {
         Some(v) => { prt_("some {}", v); }}
         _ => { prt_("none arm"); }}
-    }}
+      }
+    }
     defer identity(123);
     prt_("deferred generic above");
-}}
+  }
+}
 EOF
 cat > "$TMP/gen.expected" <<'EOF'
 id=42 first=10 str=hi
@@ -1555,7 +1653,8 @@ build-> swap<K, V>(p: Pair<K, V>) -> Pair<V, K> { return Pair(p.val, p.key); }}
 stack->main() {
     let q := swap(Pair("age", 42));
     prt_("swap {}={}", q.key, q.val);
-}}
+  }
+}
 EOF
 cat > "$TMP/gen_multi.expected" <<'EOF'
 swap 42=age
@@ -1589,13 +1688,16 @@ cat > "$TMP/gen_iface.ro" <<'EOF'
 rolang::import::<quickprt>
 interface Getter<T> {
     build-> get(self) -> T;
-}}
+  }
+}
 class Box<T> : Getter<T> {
     mut value: T;
-}}
+  }
+}
 build->class Box {
     build-> get(self) -> T { return self.value; }}
-}}
+  }
+}
 build-> unwrap_get<T>(g: Getter<T>) -> T { return g.get(); }}
 stack->main() {
     let b := Box(42);
@@ -1603,7 +1705,8 @@ stack->main() {
     prt_("iface={} infer={}", g.get(), unwrap_get(b));
     let s: Box<string> = Box("hi");
     prt_("str={}", s.get());
-}}
+  }
+}
 EOF
 cat > "$TMP/gen_iface.expected" <<'EOF'
 iface=42 infer=42
@@ -1622,27 +1725,33 @@ cat > "$TMP/gen_method.ro" <<'EOF'
 rolang::import::<quickprt>
 class Box<T> {
     mut value: T;
-}}
+  }
+}
 build->class Box {
     build-> get(self) -> T { return self.value; }}
     build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
     build-> first_or<U>(xs: [U], dflt: U) -> U {
         if xs.len == 0 { return dflt; }}
         return xs[0];
-    }}
-}}
+      }
+    }
+  }
+}
 class SubBox<T> : Box<T> {
     label: string;
-}}
+  }
+}
 build->class SubBox {
     build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
-}}
+  }
+}
 stack->main() {
     let b := Box(42);
     prt_("wrap={} first={} explicit={}", b.wrap("hi").get(), b.first_or([7, 8], 0), b.first_or<i64>([3], 9));
     let s := SubBox(1, "L");
     prt_("sub={}", s.wrap(99).get());
-}}
+  }
+}
 EOF
 cat > "$TMP/gen_method.expected" <<'EOF'
 wrap=hi first=7 explicit=3
@@ -1678,7 +1787,8 @@ stack->main() {
     let h: Hold<Box<i64>> = Hold(Box(1));
     let m: Maybe<Box<i64>> = Maybe::Some(Box(2));
     prt_("ok={} {} {}", unwrap_bound<i64, Box<i64>>(Box(9)), h.v.get(), m);
-}}
+  }
+}
 EOF
 cat > "$TMP/gen_bounds.expected" <<'EOF'
 ok=9 1 Maybe<Box<i64>>::Some(Box<i64>{value: 2})
@@ -1711,12 +1821,15 @@ build->class Box {
     build-> typed(self) -> (T) -> T {
         let h := |x: T| -> T { return x; }};
         return h;
-    }}
-}}
+      }
+    }
+  }
+}
 build-> cap<T>(seed: T) -> (i64) -> i64 {
     let f := |x: i64| -> i64 { prt_("seed={}", seed); return x; }};
     return f;
-}}
+  }
+}
 stack->main() {
     let id: (i64) -> i64 = |<T>|x: T| -> T { return x; }};
     let ids: (string) -> string = |<T>|x: T| -> T { return x; }};
@@ -1727,7 +1840,8 @@ stack->main() {
     prt_("enc={} {}", Box(0).typed()(3), Box("q").typed()("y"));
     prt_("cap={}", cap("strseed")(9));
     prt_("cap2={}", cap(3)(8));
-}}
+  }
+}
 EOF
 cat > "$TMP/gen_lambda.expected" <<'EOF'
 7 s 42 42 720
@@ -1757,7 +1871,8 @@ stack->main() {
     let mut m := |<T>|x: T| -> T { return x; }};
     m = |<T>|x: T| -> T { return x; }};
     prt_("{} {} {} {} {} {} {}", id(42), id("hi"), id(2.5), fact(6), apply(id, 21), getid()(9), m("s"));
-}}
+  }
+}
 EOF
 cat > "$TMP/gen_lambda_noinfer.expected" <<'EOF'
 42 hi 2.5 720 21 9 s
@@ -1780,7 +1895,8 @@ build-> show<T>(x: T) -> T { return x; }}
 stack->main<T>() {
     let b := Box(42);
     prt_("v={} show={}", b.get(), show<T>(7));
-}}
+  }
+}
 EOF
 cat > "$TMP/gen_main.expected" <<'EOF'
 v=42 show=7
@@ -3826,7 +3942,8 @@ stack->main() {
     ex_cmd_&_lang=["echo", "combined", "{$TMP/hello.py}"];
     let bad := ex_cmd(["false"]);
     prt_("rc={}", bad);
-}}
+  }
+}
 EOF
 cat > "$TMP/lx.expected" <<'EOF'
 via cmd
@@ -3892,7 +4009,8 @@ stack->main() {
     let mut p := P(1);
     p = P(2);
     prt_("{}", p.v);
-}}
+  }
+}
 EOF
 cat > "$TMP/reassign.expected" <<'EOF'
 2
@@ -3930,7 +4048,8 @@ stack->main() {
     let fs: f32 = 0.1;
     prt_("f32v={} {:.3}", fs, fs);
     prt_("arr={} arrw=[{:10}] obj={}", [1, 2, 3], [1, 2], Pt(3, 4));
-}}
+  }
+}
 EOF
 cat > "$TMP/fmt.expected" <<'EOF'
 w8=    -255 zw8=-0000255 negzw=-0000255 smallw=      42 smallz=00000042
@@ -3989,11 +4108,13 @@ cat > "$TMP/fmt_err3.ro" <<'EOF'
 rolang::import::<quickprt>
 build-> show(fmt: string, x: i64) -> void {
     defer prt_(fmt, x);
-}}
+  }
+}
 stack->main() {
     show("{:x}", 42);
     show("{:q}", 42);
-}}
+  }
+}
 EOF
 fmt_err_parity "B12: dynamic deferred bad spec error parity" "$TMP/fmt_err3.ro"
 
@@ -4022,20 +4143,24 @@ enum SystemStatus {
 Operational,
 Warning,
 Offline
-}}
+  }
+}
 build-> describe(s: string) -> string {
 if s == "x{" {
 return "brace } in string";
 }} else {
 return "plain";
-}}
-}}
+  }
+}
+  }
+}
 stack->main() {
 let s := describe("x{");
 
 
 prt_("{} // not comment", s);
-}}
+  }
+}
 EOF
 cat > "$TMP/fmt_expected.ro" <<'EOF'
 rolang::import::<quickprt>
@@ -4043,19 +4168,24 @@ enum SystemStatus {
     Operational,
     Warning,
     Offline
-  }}
+  }
+}
 build-> describe(s: string) -> string {
     if s == "x{" {
         return "brace } in string";
-      }} else {
+      }
+    } else {
         return "plain";
-      }}
-  }}
+      }
+    }
+  }
+}
 stack->main() {
     let s := describe("x{");
 
     prt_("{} // not comment", s);
-  }}
+  }
+}
 EOF
 "$BIN" fmt --stdout "$TMP/fmt_in.ro" >"$TMP/fmt_got.ro" 2>/dev/null
 if diff -q "$TMP/fmt_expected.ro" "$TMP/fmt_got.ro" >/dev/null; then
@@ -4086,7 +4216,8 @@ let ok:=x<10&&true||false;
 let f:=|v:i64|->i64{return v+1;}};
 let arr:=[1,2,3];
 prt_("{} {} {} {}",x,ok,f(41),arr[1]);
-}}
+  }
+}
 EOF
 sed '/struct_placeholder_never/d' "$TMP/fmt_space_in.ro" > "$TMP/fmt_space_in.tmp" && mv "$TMP/fmt_space_in.tmp" "$TMP/fmt_space_in.ro"
 cat > "$TMP/fmt_space_expected.ro" <<'EOF'
@@ -4098,7 +4229,8 @@ stack->main() {
     let f := |v: i64| -> i64 { return v + 1; }};
     let arr := [1, 2, 3];
     prt_("{} {} {} {}", x, ok, f(41), arr[1]);
-  }}
+  }
+}
 EOF
 "$BIN" fmt --stdout "$TMP/fmt_space_in.ro" >"$TMP/fmt_space_got.ro" 2>/dev/null
 if diff -q "$TMP/fmt_space_expected.ro" "$TMP/fmt_space_got.ro" >/dev/null; then

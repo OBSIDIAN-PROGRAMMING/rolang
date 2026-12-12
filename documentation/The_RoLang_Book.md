@@ -2,7 +2,7 @@
 
 ### Learn RoLang by running it: core syntax, twenty-three imports, five mods, and one very large program
 
-*RoLang 1.5.1 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
+*RoLang 1.5.2 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
 ![RoLang at a glance: core, imports, mods](images/language-map.svg)
 
@@ -746,7 +746,8 @@ rolang::import::<quickprt>
 
 stack->main() {
     prt_("hotspot started={}", name_and_start_wifi("Home Net"));
-}}
+  }
+}
 ```
 
 `name_and_start_wifi(name: str) -> bool` validates the name (1-32 bytes,
@@ -776,7 +777,8 @@ rolang::import::<quickprt>
 
 stack->main() {
     prt_("bluetooth started={}", name_and_start_blues("My Blues"));
-}}
+  }
+}
 ```
 
 `name_and_start_blues(name: str) -> bool` validates the name (1-248 bytes),
@@ -1621,7 +1623,8 @@ stack->main() {
     prt_("scores={} average={} first={}", scores, average(scores), scores[0]);
     prt_("checked clean, now running");
     end_catch(main);
-}}
+  }
+}
 ```
 </details>
 

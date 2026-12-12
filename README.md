@@ -48,7 +48,8 @@ stack->main() {
     prt_("Hello, {}!", name);
     prt_("count = {}", count);
     prt_("pi = {:.2}", 3.14159265);
-  }}
+  }
+}
 ```
 
 Output:
@@ -226,13 +227,16 @@ Like Rust, a class is declared in two parts: `class` holds the **fields**
 class Point {
     x: i64;
     y: i64;
-  }}
+  }
+}
 
 build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
-      }}
-  }}
+      }
+    }
+  }
+}
 ```
 
 - **Construction:** `Point(3, 4)` — positional, in field-declaration
@@ -271,7 +275,8 @@ prt_("{} len={} max={} last={}", scores, scores.len, scores[0], scores.pop());
 
 for x in scores {  // iterate values
     prt_("{} ", x);
-  }}
+  }
+}
 ```
 
 - `xs[i]` indexes (bounds-checked: out of bounds is `error[range]`,
@@ -295,16 +300,19 @@ rolang::import::<io>
 build-> config_len(path: string) -> Result[i64, file] {
     let content := read_file(path)?;  // ? propagates file errors out
     return ok(content.len);
-  }}
+  }
+}
 
 stack->main() -> Result[i64, file] {
     prt("path? ");
     let r := config_len(readln());
     if r.ok {
         return ok(r.value);
-      }}
+      }
+    }
     return r;  // main prints error[file]: ..., exits 2
-  }}
+  }
+}
 ```
 
 - **io builtins** (import `io`): `readln() -> string`,
@@ -453,7 +461,8 @@ stack->main() {
     prt_("wifi={} blues={}",
          name_and_start_wifi("Home Net"),
          name_and_start_blues("My Blues"));
-}}
+       }
+     }
 ```
 
 Both functions take a `str` name and return `bool`: `true` when the radio

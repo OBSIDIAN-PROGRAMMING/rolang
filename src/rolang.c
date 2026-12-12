@@ -316,7 +316,7 @@ static int win32_munmap(void *addr, size_t len) {
 #define munmap win32_munmap
 #endif
 
-#define ROLANG_VERSION "1.5.1"
+#define ROLANG_VERSION "1.5.2"
 
 /* REPL interrupt flag: SIGINT sets it; exec_stmt converts it into a
  * trapped "interrupted" error so the REPL can recover. */
@@ -26306,10 +26306,21 @@ static char *fmt_format_source(const char *src, int *err_line, int *err_open) {
         }
         for (int k = 0; k < ind0; k++) sb_puts(&linebuf, "    ");
     }
+    int prev_at_line_start = 0;
     for (int i = 0; i < n; i++) {
         FmtTok *cur = &toks[i];
-        if (i > 0 && cur->line != prev_end_line) {
+        int started_line = 0;
+        /* Close-pair style (like examples/concurrency.ro): the two
+         * } that close a block go on separate lines, the first two
+         * spaces deeper than the second. Force the break when the
+         * previous } started its line, so one-line blocks such as
+         * `build-> get(self) { return x; }}` stay on one line. */
+        int force_break = i > 0 && prev_at_line_start &&
+            fmt_tok_is(cur, "}") && fmt_tok_is(&toks[i - 1], "}") &&
+            !brace_tight[i] && !brace_tight[i - 1];
+        if (i > 0 && (cur->line != prev_end_line || force_break)) {
             FMT_PUSH_LINE();
+            started_line = 1;
             int gap = cur->line - prev_end_line;
             if (gap >= 2) {
                 if (nlines >= lcap) {
@@ -26434,6 +26445,7 @@ static char *fmt_format_source(const char *src, int *err_line, int *err_open) {
         prev_end_line = cur->line;
         for (const char *s = cur->text; *s; s++)
             if (*s == '\n') prev_end_line++;
+        prev_at_line_start = started_line;
     }
     if (depth != 0) {
         *err_line = prev_end_line;

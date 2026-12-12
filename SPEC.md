@@ -334,7 +334,8 @@ build->class Animal { build-> describe(self) -> string { return self.name + " ha
 class Dog: Animal { good: bool; }}  // subclass: inherits fields + methods
 build->class Dog {
     build-> describe(self) -> string { return super.describe() + " (good dog)"; }}
-  }}
+  }
+}
 
 interface Speaker { build-> speak(self) -> string; }}
 class Cat: Animal, Speaker { indoor: bool; }}
@@ -477,11 +478,13 @@ consultate::(st) {
     Status::Operational => { prt_("ok"); }}
     Status::Warning => { prt_("warn"); }}
     Status::Offline => { prt_("down"); }}
-  }}
+  }
+}
 consultate::(ev) {
     Event::Hit(n) => { prt_("hit {}", n); }}  // payload bindings
     _ => { prt_("other"); }}                  // wildcard
-  }}
+  }
+}
 ```
 
 - Variants are unit (`Warning`) or payload-carrying
@@ -1655,7 +1658,8 @@ stack->main() {
     catch_error(main);
     // ... the whole program body ...
     end_catch(main);
-}}
+  }
+}
 ```
 
 Placement is strict and checked: `catch_error(main);` must be the
@@ -1793,7 +1797,10 @@ convert both operands to the promoted type before comparing
 (unsigned wins width ties), in both engines.
 
 **Formatting** (`rolang fmt [--check|--stdout] file.ro`): a
-token-stream formatter — 4 spaces per brace level, normalized
+token-stream formatter — 4 spaces per brace level, block closings in the
+close-pair staircase (the first `}` sits two spaces deeper than the
+second, each on its own line; one-line blocks such as
+`build-> get(self) { return self.x; }}` stay intact), normalized
 spacing around operators/commas/colons (generic `Box<T>` and
 `build->`/`stack->` kept tight, lambda bars tight inside), trailing
 `//` comments aligned within consecutive-line groups, blank runs

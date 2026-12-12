@@ -37,7 +37,8 @@ rolang::import::<quickprt>
 
 stack->main() {
     prt_("Hello, world!");
-  }}
+  }
+}
 ```
 
 ```
@@ -102,7 +103,8 @@ stack->main() {
     catch_error(main);
     prt_("checked, then run");
     end_catch(main);
-}}
+  }
+}
 ```
 
 `catch_error(main);` must be the first statement in `stack->main()`
@@ -126,7 +128,8 @@ stack->main() {
     prt("no newline: ");
     prt_("{} + {} = {}", 2, 3, 5);
     eprt_("this goes to stderr");
-  }}
+  }
+}
 ```
 
 ```
@@ -154,7 +157,8 @@ stack->main() {
     prt_("pi={:.2} full={}", 3.14159265, 3.14159265);
     prt_("hex={:#x} bin={:b} oct={:o} bin8={:08b}", 255, 5, 8, 10);
     prt_("padded={:05} wide=[{:6}] braces={{{}}}", 42, 42, "{}");
-  }}
+  }
+}
 ```
 
 ```
@@ -186,7 +190,8 @@ stack->main() {
     let grade: char = 'S';
     prt_("{} {} hp={} pi={} alive={} grade={}", name, version, hp, pi, alive, grade);
     // (void is the type of functions with no -> return type; it has no values — see §5.)
-  }}
+  }
+}
 ```
 
 Canonical types: `i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool string
@@ -205,7 +210,8 @@ rolang::import::<quickprt>
 stack->main() {
     let x: i64 = 1;
     x = 2;  // ✗ error: cannot assign to immutable variable 'x'
-  }}
+  }
+}
 ```
 
 ```
@@ -224,7 +230,8 @@ stack->main() {
     x := 1;              // Go-style := (declares a new, mutable x)
     f(x);
     prt_("x={}", x);
-  }}
+  }
+}
 ```
 
 Numeric conversions are allowed where types are declared — all numeric
@@ -244,7 +251,8 @@ stack->main() {
     let f: f32 = 0.1;                 // f32 rounds through single precision
     let g: u64 = 0xFFFFFFFFFFFFFFFF;  // hex reaches full u64 range
     prt_("i8 {} u8 {} i32 {} f32={} u64={}", b, d, e + e, f, g);
-  }}
+  }
+}
 ```
 
 ```
@@ -263,7 +271,8 @@ stack->main() {
     let f: f64 = 1;  // OK: int widens to float
     prt_("f={}", f);
     // let s: i64 = "no";  // ✗ error[type]: type mismatch, expected i64 but got string
-  }}
+  }
+}
 ```
 
 Scoping is lexical and block-based. Redeclaring with `let` in the same
@@ -287,7 +296,8 @@ stack->main() {
     prt_("2 + 3 * 4 = {}", 2 + 3 * 4);                          // 14
     hp -= 25; hp++; hp--;                                       // compound + ++/--
     prt_("hp={}", hp);                                          // 75
-  }}
+  }
+}
 ```
 
 Bitwise operators work on integers (C precedence, counts modulo
@@ -313,11 +323,14 @@ stack->main() {
         prt_("alive");
       }} else {
         prt_("gone");
-      }}
+      }
+    }
     if alive && hp > 0 || !alive {  // &&  ||  !  (short-circuiting)
         prt_("still in the game");
-      }}
-  }}
+      }
+    }
+  }
+}
 ```
 
 Truthiness: `false`, `0`, `0.0`, `""` are falsy. Braces are required;
@@ -339,7 +352,8 @@ stack->main() {
         if j == 2 { continue; }}  // skip
         if j == 5 { break; }}     // stop
         total += j;
-      }}
+      }
+    }
     prt_("total={}", total);  // 8 (0+1+3+4)
 
     // Go condition-only for (= while)
@@ -349,7 +363,8 @@ stack->main() {
     // while
     let mut n: i64 = 3;
     while n > 0 { prt_("countdown {}", n); n--; }}
-  }}
+  }
+}
 ```
 
 `break`/`continue` outside a loop, and `return` at top level, are compile
@@ -365,18 +380,22 @@ rolang::import::<quickprt>
 build-> factorial(n: i64) -> i64 {  // typed params, -> return type
     if n <= 1 {
         return 1;
-      }}
+      }
+    }
     return n * factorial(n - 1);  // recursion works
-  }}
+  }
+}
 
 build-> greet(name: string) {  // no -> type means void
     prt_("hello, {}!", name);
-  }}
+  }
+}
 
 stack->main() {
     prt_("6! = {}", factorial(6));  // 720
     greet("Ada");
-  }}
+  }
+}
 ```
 
 Rules:
@@ -401,7 +420,8 @@ stack->main() {
     defer prt_("A (registered first, runs last)");
     defer prt_("B (registered second, runs first)");
     prt_("body");
-  }}
+  }
+}
 ```
 
 ```
@@ -422,7 +442,8 @@ build-> cleanup(tag: string) { prt_("cleanup: {}", tag); }}
 stack->main() {
     defer cleanup("main is done");
     prt_("working...");
-  }}
+  }
+}
 ```
 
 ---
@@ -438,19 +459,23 @@ rolang::import::<quickprt>
 class Point {  // `class` = fields (data)
     x: i64;
     y: i64;
-  }}
+  }
+}
 
 build->class Point {  // `build->class` = methods (behavior)
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
-      }}
-  }}
+      }
+    }
+  }
+}
 
 stack->main() {
     let p := Point(3, 4);      // positional, field order
     let q := Point.new(6, 8);  // Rust-style also works
     prt_("p dist2={} q dist2={}", p.dist2(), q.dist2());
-  }}
+  }
+}
 ```
 
 ```
@@ -464,20 +489,23 @@ rolang::import::<quickprt>
 
 class Counter {
     mut value: i64;  // a `mut` field
-  }}
+  }
+}
 
 build->class Counter {
     build-> inc(self) { self.value += 1; }}  // mut field: plain self is fine
     build-> add(mut self, by: i64) { self.value += by; }}
     build-> get(self) -> i64 { return self.value; }}
-  }}
+  }
+}
 
 stack->main() {
     let c := Counter(10);
     c.inc();
     c.add(5);
     prt_("counter = {}", c.get());  // 16
-  }}
+  }
+}
 ```
 
 - A plain field (`x: i64;`) is immutable: `p.x = 9;` is a compile error.
@@ -500,7 +528,8 @@ stack->main() {
     let p := Point(3, 4);
     let p2 := p;                       // aliases the same object
     prt_("same object: {}", p == p2);  // true
-  }}
+  }
+}
 ```
 
 Mistakes get friendly errors: methods in a `class` block point you to
@@ -514,18 +543,21 @@ rolang::import::<quickprt>
 class Animal { name: string; mut legs: i64; }}
 build->class Animal {
     build-> describe(self) -> string { return self.name + " has legs"; }}
-  }}
+  }
+}
 
 class Dog: Animal { good: bool; }}  // inherits fields + methods
 build->class Dog {
     build-> describe(self) -> string { return super.describe() + " (good dog)"; }}
-  }}
+  }
+}
 
 interface Speaker { build-> speak(self) -> string; }}
 class Cat: Animal, Speaker { indoor: bool; }}
 build->class Cat {
     build-> speak(self) -> string { return "meow from " + self.name; }}
-  }}
+  }
+}
 
 stack->main() {
     let d := Dog("Rex", 4, true);                 // parent fields first
@@ -533,7 +565,8 @@ stack->main() {
     prt_("{} / {}", d.describe(), a.describe());  // virtual dispatch
     let s: Speaker = Cat("Milo", 4, true);
     prt_("speak={}", s.speak());
-  }}
+  }
+}
 ```
 
 ```
@@ -563,7 +596,8 @@ stack->main() {
     let getx := || -> i64 { return x; }};
     x = 42;  // snapshot!
     prt_("getx={} (captured 1)", getx());
-  }}
+  }
+}
 ```
 
 ```
@@ -597,7 +631,8 @@ stack->main() {
       }};
     let inc2: (i64) -> i64 = |x| { return x + 1; }};  // type inferred
     prt_("fib10={} inc2={}", fib(10), inc2(41));
-  }}
+  }
+}
 ```
 
 ```
@@ -613,7 +648,8 @@ rolang::import::<quickprt>
 class Box<T> { mut value: T; }}
 build->class Box {
     build-> get(self) -> T { return self.value; }}
-  }}
+  }
+}
 
 build-> first<T>(xs: [T]) -> T { return xs[0]; }}
 
@@ -627,8 +663,10 @@ stack->main() {
     consultate::(o) {
         Option::Some(v) => { prt_("some {}", v); }}
         Option::None => { prt_("none"); }}
-      }}
-  }}
+      }
+    }
+  }
+}
 ```
 
 ```
@@ -670,7 +708,8 @@ stack->main() {
 
     let floats: [f64] = [1, 2.5, 3];      // declared: elements convert
     for x in scores { prt_("{} ", x); }}  // iterate values
-  }}
+  }
+}
 ```
 
 - Element types must unify: `[1, "two"]` is a compile error. `[]` infers
@@ -694,7 +733,8 @@ stack->main() {
     for ch in word { /* ch is a char */ }}
     let s2 := "Hello, " + "Ada" + "!";  // concat with +
     prt_("{}", s2);
-  }}
+  }
+}
 ```
 
 `word[0]` returns a `char`. Strings are immutable (`s[0] = 'x';` is a
@@ -713,7 +753,8 @@ stack->main() {
     for ch in s { prt("{} ", ch); }}
     prt_("");
     prt_("trunc={:.3}", s);
-  }}
+  }
+}
 ```
 
 ```
@@ -748,7 +789,8 @@ stack->main() {
     eprt_file("could not open '{}', using defaults", name);
     // warning → error[file]: ... on stderr, program keeps going
     prt_("still running");
-  }}
+  }
+}
 ```
 
 Uncommenting the fatal form below exits immediately (code 2):
@@ -762,7 +804,8 @@ stack->main() {
     eprt_file? ("could not open '{}'", name);
     // fatal → error[file]: ... on stderr, then exit with code 2
     prt_("never reached");
-  }}
+  }
+}
 ```
 
 | Kind | Exit | Use when… |
@@ -796,7 +839,8 @@ rolang::import::<io>
 build-> double_value(s: string) -> Result[i64, parse] {
     let n := parse_i64(s)?;  // if err: return it from THIS function
     return ok(n * 2);
-  }}
+  }
+}
 
 stack->main() {
     let r := double_value("21");
@@ -804,8 +848,10 @@ stack->main() {
         prt_("value={}", r.value);  // 42
       }} else {
         eprt_parse("bad: {} [kind={}]", r.message, r.kind);
-      }}
-  }}
+      }
+    }
+  }
+}
 ```
 
 - Build: `ok(v)`, `err_<kind>("message")`.
@@ -834,7 +880,8 @@ stack->main() {
         prt_("parsed {} (kind='{}')", parsed.value, parsed.kind);
       }} else {
         eprt_parse? ("{}", parsed.message);  // fatal, exit 6
-      }}
+      }
+    }
 
     let w := write_file("/tmp/note.txt", "hello\n");
     if w.ok {
@@ -843,9 +890,12 @@ stack->main() {
             prt_("read back: '{}'", content.value);
           }} else {
             eprt_file("{}", content.message);
-          }}
-      }}
-  }}
+          }
+        }
+      }
+    }
+  }
+}
 ```
 
 | Builtin | Returns |
@@ -871,7 +921,8 @@ stack->main() {
     ex_lang({./hello.py});                           // run a code file by extension
     ex_lang = [{./main.go}}];                        // ...any language, any filename
     ex_cmd_&_lang = ["echo", "hi", "{./hello.py}"];  // command, then file, in order
-  }}
+  }
+}
 ```
 
 - `ex_cmd` executes argv directly (`fork`/`execvp`, inherited
@@ -1564,9 +1615,11 @@ stack->main() {
         Event::Hit(n) => { prt_("hit for {}", n); }}
         Event::Miss => { prt_("miss"); }}
         Event::Respawn(at) => { prt_("respawn at {}", at); }}
-      }}
+      }
+    }
     prt_("eq={}", Status::Warning == Status::Warning);
-  }}
+  }
+}
 ```
 
 ```
@@ -1599,7 +1652,8 @@ rolang::import::<./lib>
 
 stack->main() {
     prt_("greeting: {}", greeting("Ada"));
-  }}
+  }
+}
 ```
 
 `lib.ro`:
@@ -1614,7 +1668,8 @@ build-> helper() { prt_("helper (private to lib.ro)"); }}
 pub build-> greeting(name: string) -> string {
     helper();  // fine: same file
     return "hello, " + name + "!";
-  }}
+  }
+}
 ```
 
 ```sh

@@ -31,4 +31,5 @@ stack->main() {
     prt_("scores={} average={} first={}", scores, average(scores), scores[0]);
     prt_("checked clean, now running");
     end_catch(main);
-}}
+  }
+}

@@ -1,8 +1,8 @@
 # The RoLang Book
 
-### Learn RoLang by running it: core syntax, twenty-two imports, five mods, and one very large program
+### Learn RoLang by running it: core syntax, twenty-three imports, five mods, and one very large program
 
-*RoLang 1.3.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
+*RoLang 1.4.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
 ![RoLang at a glance: core, imports, mods](images/language-map.svg)
 
@@ -29,7 +29,7 @@ is one `rolang run` away.
 ```sh
 make -C ~/Projects/rolang        # builds ./rolang (single C11 file, src/rolang.c)
 make -C ~/Projects/rolang install # installs ~/.local/bin/rolang
-rolang --version                 # rolang 1.3.0
+rolang --version                 # rolang 1.3.1
 ```
 
 ---
@@ -351,7 +351,7 @@ megaproject uses a `./report` module exactly like this.
 
 ---
 
-## Chapter 4 — The twenty-two imports
+## Chapter 4 — The twenty-three imports
 
 ![Core, imports and mods](images/language-map.svg)
 
@@ -869,6 +869,22 @@ map_put(counts, "apples", map_get_or(counts, "apples", 0) + 1);
 `map_get_or` falls back instead. Also `map_has`, `map_len`,
 `map_delete`, and `map_keys` (sorted ascending).
 
+### 4.23 `catch_error` — every error, before anything runs
+
+Separate from `errors` (§4.2), `rolang::import::<catch_error>`
+brackets `stack->main()`: `catch_error(main);` must be its first
+statement and `end_catch(main);` its last. The compiler then checks
+the whole program first and reports **every** error it finds —
+syntax, imports, undefined names, type and arity errors,
+mutability, literal division by zero, literal out-of-bounds
+indexes — sorted and categorized as
+`error[catch_error:<category>]`, and refuses to run if there is
+even one. Between the markers a signal guard also turns hard
+faults (division traps, null dereferences, aborts) into categorized
+exit messages, and `end_catch(main);` turns it off again. Programs
+without the import behave exactly as before. See SPEC §10.29 and
+`examples/catch_error.ro`.
+
 ## Chapter 5 — The five mods
 
 Mods are broader than imports: `rolang::mod::<name>`. Exactly
@@ -1173,7 +1189,7 @@ and `examples/flipper_one.ro`.
 ## Chapter 6 — The megaproject: everything at once
 
 [`examples/megaproject/main.ro`](../examples/megaproject/main.ro)
-is a large systems program that uses **all twenty-two imports, all
+is a large systems program that uses **twenty-two of the twenty-three imports, all
 five mods, and a local module** (`./report`) in one program:
 configuration from JSON, hashing, SQLite, a socket loopback
 between a worker thread and the main thread, threads/processes/
@@ -1280,6 +1296,7 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/ai_gui.ro`](../examples/ai_gui.ro) | ai_gui.ro -- an AI desktop window: ask the model from a button |
 | [`examples/arduino.ro`](../examples/arduino.ro) | arduino.ro -- an Arduino sketch (setup/loop) in English |
 | [`examples/arrays.ro`](../examples/arrays.ro) | arrays.ro -- arrays/slices and string operations |
+| [`examples/catch_error.ro`](../examples/catch_error.ro) | catch_error.ro -- every error is reported before anything runs |
 | [`examples/classes.ro`](../examples/classes.ro) | classes.ro -- classes like Rust structs + impl, but RoLang style: |
 | [`examples/cli.ro`](../examples/cli.ro) | cli.ro -- build a command-line tool with English-like syntax (CLI import) |
 | [`examples/closures.ro`](../examples/closures.ro) | closures.ro -- capture-by-value, mutable cells, recursive lambdas |
@@ -1309,17 +1326,17 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/megaproject/main.ro`](../examples/megaproject/main.ro) | megaproject/main.ro -- one large systems program using every |
 | [`examples/megaproject/report.ro`](../examples/megaproject/report.ro) | report.ro -- helper module for the megaproject (see main.ro) |
 | [`examples/modules.ro`](../examples/modules.ro) | modules.ro -- multi-file programs with `rolang::import::<./path>` |
-| [`examples/modules_lib.ro`](../examples/modules_lib.ro) | modules_lib.ro -- a module imported by modules.ro |
+| [`examples/modules_lib.ro`](../examples/modules_lib.ro) | modules_lib.ro -- a module imported by modules.ro (not run directly) |
 | [`examples/port_scanner.ro`](../examples/port_scanner.ro) | port_scanner.ro -- simple TCP port scanner |
 | [`examples/raspberrypi.ro`](../examples/raspberrypi.ro) | raspberrypi.ro -- GPIO, camera and display on a Raspberry Pi, in English |
-| [`examples/sentinel.ro`](../examples/sentinel.ro) | sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.2 |
+| [`examples/sentinel.ro`](../examples/sentinel.ro) | sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.3 |
 | [`examples/showcase.ro`](../examples/showcase.ro) | showcase.ro -- everything RoLang can do so far, in one program |
 | [`examples/socket.ro`](../examples/socket.ro) | socket.ro -- a tiny TCP server with English-like socket syntax |
 | [`examples/socket_client.ro`](../examples/socket_client.ro) | socket_client.ro -- the client half of the socket demo (GUI-free zone: |
 | [`examples/socket_echo_client.ro`](../examples/socket_echo_client.ro) | socket_echo_client.ro -- TCP echo client (pair with socket_echo_server.ro) |
 | [`examples/socket_echo_server.ro`](../examples/socket_echo_server.ro) | socket_echo_server.ro -- TCP echo server (pair with socket_echo_client.ro) |
 | [`examples/sql.ro`](../examples/sql.ro) | sql.ro -- a tiny database in plain English (sql import, SQLite) |
-| [`examples/starwatch.ro`](../examples/starwatch.ro) | starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.2 |
+| [`examples/starwatch.ro`](../examples/starwatch.ro) | starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.3 |
 | [`examples/strings.ro`](../examples/strings.ro) | strings.ro -- string methods, slicing and Unicode codepoints |
 | [`examples/systemproc.ro`](../examples/systemproc.ro) | systemproc.ro -- Python's os/sys/platform, in English (one import) |
 | [`examples/time.ro`](../examples/time.ro) | time.ro -- telling time in English (Python's time library) |
@@ -1526,6 +1543,12 @@ stack->main() {
     scores[1]++;
     prt_("mutated {}", scores);
 
+    // sort / reverse in place, plus membership tests
+    scores.sort();
+    prt_("sorted {}", scores);
+    scores.reverse();
+    prt_("reversed {} has43={} has42={}", scores, scores.contains(43), scores.contains(42));
+
     // declared element type converts values: ints become floats here
     let floats: [f64] = [1, 2.5, 3];
     prt_("floats={} first={:.1}", floats, floats[0]);
@@ -1559,6 +1582,46 @@ stack->main() {
     prt_("len() call form = {} / {}", scores.len(), word.len());
   }
 }
+```
+</details>
+
+<details><summary><code>examples/catch_error.ro</code> — catch_error.ro -- every error is reported before anything runs</summary>
+
+```ro
+// catch_error.ro -- every error is reported before anything runs.
+// Run it with: rolang run examples/catch_error.ro
+// `catch_error(main);` must be the first statement of stack->main()
+// and `end_catch(main);` the last. With them, the compiler checks the
+// whole program first and lists ALL errors (wrong types, undefined
+// names, a literal 1 / 0, a literal out-of-bounds index, ...) instead
+// of stopping at the first one -- and refuses to run if there is even
+// one. Try it: add a bad line between the markers, e.g.
+//     let z: i64 = 1 / 0;
+//     prt_("{}", missing);
+// and `rolang run` prints every error, categorized, and runs nothing.
+// Delete `end_catch(main);` to see the placement error. This import
+// is separate from `errors` (eprt_<kind> printing stays as it was),
+// and programs that don't import it behave exactly as before.
+rolang::import::<quickprt>
+rolang::import::<catch_error>
+
+build-> average(xs: [i64]) -> i64 {
+    let mut total: i64 = 0;
+    for x in xs {
+        total += x;
+      }
+    }
+    return total / xs.len;
+  }
+}
+
+stack->main() {
+    catch_error(main);
+    let scores := [10, 20, 30, 40];
+    prt_("scores={} average={} first={}", scores, average(scores), scores[0]);
+    prt_("checked clean, now running");
+    end_catch(main);
+}}
 ```
 </details>
 
@@ -1953,6 +2016,11 @@ stack->main() {
     prt_("x={} prec={}", x, 2 + 3 * 4 - 10 / 2);
     prt_("cmp={} {} {} {} {}", 1 < 2, 2 <= 2, 3 > 4, 4 >= 4, 5 == 5);
     prt_("logic={} {} {}", true && false, true || false, !true);
+    prt_("bitwise={} {} {} {} {} {}", 12 & 10, 12 | 10, 12 ^ 10, ~5, 1 << 10, 256 >> 4);
+    let mut m: i64 = 12;
+    m &= 10; m |= 3; m ^= 1;
+    prt_("bitwise-compound={} shift-prec={}", m, 1 + 2 << 3);
+    prt_("math={:.2} {:.2} {:.2} {:.2} {} {} {}", sqrt(81.0), pow(2.0, 10.0), floor(3.7), ceil(3.2), abs(-7), min(4, 9), max(4, 9));
     prt_("bit-scale={}", 1_000_000 + 0x10 + 5);
     if 0 { prt_("zero-true"); }
     } else { prt_("zero-falsy"); }
@@ -2556,6 +2624,8 @@ stack->main() -> Result[i64, file] {
     let a: i64 = 17;
     let b: i64 = 5;
     prt_("arith: {} {} {} {} {} (2+3*4={})", a + b, a - b, a * b, a / b, a % b, 2 + 3 * 4);
+    prt_("bitwise: {} {} {} {} {} {}", a & b, a | b, a ^ b, ~a, a << 2, a >> 2);
+    prt_("math: sqrt={:.2} pow={:.2} abs={} min={} max={}", sqrt(81.0), pow(2.0, 10.0), abs(-a), min(a, b), max(a, b));
     hp -= 25;
     prt_("hp after -= 25: {}", hp);
 
@@ -2584,6 +2654,10 @@ stack->main() -> Result[i64, file] {
     scores[0] = 11;
     scores[1]++;
     prt_("mutated {}", scores);
+    scores.sort();
+    prt_("sorted {}", scores);
+    scores.reverse();
+    prt_("reversed {} has43={}", scores, scores.contains(43));
     let floats: [f64] = [1, 2.5, 3];
     prt_("floats={} first={:.1}", floats, floats[0]);
 
@@ -2766,6 +2840,7 @@ stack->main() -> Result[i64, file] {
 // Rust let/mut/fn/range-for, Go := /defer/for-header,
 // generics, closures, enums + consultate::, CLI blocks, GUI windows,
 // sockets (set_client/set_server).
+// Run it with: rolang run examples/features.ro
 rolang::import::<quickprt>
 rolang::import::<CLI>
 rolang::import::<GUI>
@@ -3033,6 +3108,7 @@ stack->main() {
     prt_("{} {} {} {:b} {:o}", ok, grade, 2.5, 5, 8);
     prt_("escaped braces: {{}}");
     prt_("wide={:6} zero={:04}", 42, 7);
+    prt_("bitwise={} {} {} sqrt={:.1}", 12 & 10, 1 << 8, 255 >> 4, sqrt(49.0));
   }
 }
 ```
@@ -3043,6 +3119,7 @@ stack->main() {
 ```ro
 // Recursive Fibonacci: build-> functions, a Rust range loop,
 // and formatted output from the one and only import, quickprt.
+// Run it with: rolang run examples/fib.ro
 rolang::import::<quickprt>
 
 build-> fib(n: i64) -> i64 {
@@ -3718,6 +3795,13 @@ stack->main() {
     }
     go square(TOUR_MAX);
     prt_("go started");
+
+    prt_("== bitwise, math, arrays, repeat ==");
+    let tour_scores := [3, 1, 2];
+    tour_scores.sort();
+    tour_scores.reverse();
+    prt_("bits={} {} {} {} math={:.1} {:.1} {} {} has2={}", 12 & 10, 1 << 8, 255 >> 4, ~0, sqrt(81.0), pow(2.0, 10.0), min(3, 9), max(3, 9), tour_scores.contains(2));
+    prt_("sorted-reversed={} repeat={}", tour_scores, "ab".repeat(3));
 
     prt_("== gui (headless transcript with ROLANG_GUI_HEADLESS=1) ==");
     window "Grand Tour" about "all imports, one window" {
@@ -4411,10 +4495,10 @@ stack->main() {
 ```
 </details>
 
-<details><summary><code>examples/modules_lib.ro</code> — modules_lib.ro -- a module imported by modules.ro</summary>
+<details><summary><code>examples/modules_lib.ro</code> — modules_lib.ro -- a module imported by modules.ro (not run directly)</summary>
 
 ```ro
-// modules_lib.ro -- a module imported by modules.ro.
+// modules_lib.ro -- a module imported by modules.ro (not run directly).
 // Items prefixed with `pub` are visible to importers; the rest are not.
 rolang::import::<quickprt>
 
@@ -4516,10 +4600,10 @@ stack->main() {
 ```
 </details>
 
-<details><summary><code>examples/sentinel.ro</code> — sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.2</summary>
+<details><summary><code>examples/sentinel.ro</code> — sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.3</summary>
 
 ```ro
-// sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.2.
+// sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.3.
 //
 // Rust original mapped to RoLang:
 //   enum SystemStatus        -> enum SystemStatus + consultate:: dispatch
@@ -5061,6 +5145,12 @@ stack->main() {
     prt_("arithmetic: {} {} {} {} {} (2+3*4={})",
     a + b, a - b, a * b, a / b, a % b, 2 + 3 * 4);
 
+    // --- bitwise operators and math builtins ---
+    prt_("bitwise: {} {} {} {} {} {}",
+    a & b, a | b, a ^ b, ~a, a << 2, a >> 2);
+    prt_("math: sqrt={:.2} pow={:.2} abs={} min={} max={}",
+    sqrt(81.0), pow(2.0, 10.0), abs(-a), min(a, b), max(a, b));
+
     // --- strings: concat with +, compare with == ---
     let greeting := "Hello, " + player + "!";
     if greeting == "Hello, Ada!" {
@@ -5301,10 +5391,10 @@ stack->main() {
 ```
 </details>
 
-<details><summary><code>examples/starwatch.ro</code> — starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.2</summary>
+<details><summary><code>examples/starwatch.ro</code> — starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.3</summary>
 
 ```ro
-// starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.2.
+// starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.3.
 //
 // A companion to sentinel.ro (same syntax, different mission):
 //   enum StationStatus       -> enum StationStatus + consultate:: dispatch
@@ -5600,6 +5690,8 @@ stack->main() {
     prt_("count={} eq={} cmp={}", count, "abc" == "abc", "abc" < "abd");
     prt_("concat={}", "con" + "cat" + "enate");
     prt_("ord={} chr={}", ord('A'), chr(937));
+    prt_("repeat={}", "ab".repeat(3));
+    prt_("byte_len={} find_byte={} byte_slice={}", "héllo".byte_len(), "héllo".find_byte("llo", 0), "héllo".byte_slice(0, 3));
   }
 }
 ```
@@ -5742,7 +5834,7 @@ rolang debug <file.ro>      run under the RoStudio debugger protocol
                              ROSTUDIO_DEBUG_BREAKPOINTS,
                              ROSTUDIO_DEBUG_STOP_ON_ENTRY=1,
                              ROSTUDIO_DEBUG_BREAK_ON_ERROR=1)
-rolang --version            print the version (1.3.0)
+rolang --version            print the version (1.3.1)
 rolang --help               the built-in help, including the import list
 ```
 

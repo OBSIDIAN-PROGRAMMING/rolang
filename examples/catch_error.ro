@@ -1,0 +1,34 @@
+// catch_error.ro -- every error is reported before anything runs.
+// Run it with: rolang run examples/catch_error.ro
+// `catch_error(main);` must be the first statement of stack->main()
+// and `end_catch(main);` the last. With them, the compiler checks the
+// whole program first and lists ALL errors (wrong types, undefined
+// names, a literal 1 / 0, a literal out-of-bounds index, ...) instead
+// of stopping at the first one -- and refuses to run if there is even
+// one. Try it: add a bad line between the markers, e.g.
+//     let z: i64 = 1 / 0;
+//     prt_("{}", missing);
+// and `rolang run` prints every error, categorized, and runs nothing.
+// Delete `end_catch(main);` to see the placement error. This import
+// is separate from `errors` (eprt_<kind> printing stays as it was),
+// and programs that don't import it behave exactly as before.
+rolang::import::<quickprt>
+rolang::import::<catch_error>
+
+build-> average(xs: [i64]) -> i64 {
+    let mut total: i64 = 0;
+    for x in xs {
+        total += x;
+      }
+    }
+    return total / xs.len;
+  }
+}
+
+stack->main() {
+    catch_error(main);
+    let scores := [10, 20, 30, 40];
+    prt_("scores={} average={} first={}", scores, average(scores), scores[0]);
+    prt_("checked clean, now running");
+    end_catch(main);
+}}

@@ -3053,6 +3053,8 @@ static void em_flush_job_entries(void) {
 }
 
 
+static int em_try_fast_print(Expr *e, const char *out, int newline);
+
 static void em_expr_raw(Expr *e, const char *expected) {
     switch (e->kind) {
         case EX_INT: fprintf(g_em->out, "%lldLL", (long long)e->int_val); return;
@@ -4672,6 +4674,7 @@ static void em_expr_raw(Expr *e, const char *expected) {
                 fputs("({ ro_fmt_die(\"prt_ needs at least a format string\"); 0; })", g_em->out);
                 return;
             }
+            if (em_try_fast_print(e, out, newline)) return;
             /* Pre-evaluate boxed args into temporaries, left-to-right,
              * so C's unspecified argument order can't reorder reads
              * (e.g. prt_("{} {}", f(), counter) must match the
@@ -4901,6 +4904,103 @@ static const char *em_compound_suffix(TokType op) {
 }
 
 /* Inline (no trailing ';') simple statement, for for-init/post. */
+
+/* Literal-format fast path for prt_/prt/sprint with plain {}
+ * placeholders: emit segment appends + typed formatters into a
+ * StrBuf directly (no runtime format parsing, no memstream).
+ * Returns 1 if handled (any particle of doubt -> generic path). */
+static int em_try_fast_print(Expr *e, const char *out, int newline) {
+    if (e->err_kind || e->fatal) return 0;
+    int is_sprint = strcmp(e->name, "sprint") == 0;
+    if (!is_sprint && strcmp(e->name, "prt_") != 0 && strcmp(e->name, "prt") != 0) return 0;
+    if (e->argc < 1 || e->args[0]->kind != EX_STRING) return 0;
+    const char *fmt = e->args[0]->str_val ? e->args[0]->str_val : "";
+    int nph = 0;
+    for (size_t i = 0; fmt[i]; ) {
+        if (fmt[i] == '{') {
+            if (fmt[i + 1] == '{') { i += 2; continue; }
+            if (fmt[i + 1] == '}') { nph++; i += 2; continue; }
+            return 0;
+        }
+        if (fmt[i] == '}') {
+            if (fmt[i + 1] == '}') { i += 2; continue; }
+            return 0;
+        }
+        i++;
+    }
+    if (nph != e->argc - 1) return 0;
+    for (int i = 1; i < e->argc; i++) {
+        char *at = em_infer_type(e->args[i]);
+        int ok = at && (ct_is_int_type(at) || strcmp(at, "char") == 0 ||
+                        strcmp(at, "f32") == 0 || strcmp(at, "f64") == 0 ||
+                        strcmp(at, "bool") == 0 || strcmp(at, "string") == 0 ||
+                        strcmp(at, "code") == 0);
+        free(at);
+        if (!ok) return 0;
+    }
+    int id = em_tmp();
+    StrBuf seg = {0};
+    fputs("({ StrBuf __fp", g_em->out);
+    fprintf(g_em->out, "%d = {0}; __fp%d.buf = xmalloc(128); __fp%d.cap = 128; ", id, id, id);
+    for (int i = 1; i < e->argc; i++) {
+        char *at = em_infer_type(e->args[i]);
+        fprintf(g_em->out, "%s __fa%d_%d = ", em_ctype(at), id, i);
+        em_expr(e->args[i], at);
+        fputs("; ", g_em->out);
+        free(at);
+    }
+    int argi = 1;
+    for (size_t i = 0; fmt[i]; ) {
+        if (fmt[i] == '{' && fmt[i + 1] == '{') { sb_putc(&seg, '{'); i += 2; continue; }
+        if (fmt[i] == '}' && fmt[i + 1] == '}') { sb_putc(&seg, '}'); i += 2; continue; }
+        if (fmt[i] == '{') {
+            if (seg.buf && seg.len) {
+                fputs("sb_puts(&__fp", g_em->out);
+                fprintf(g_em->out, "%d, ", id);
+                em_c_string(seg.buf);
+                fputs("); ", g_em->out);
+                seg.len = 0;
+                seg.buf[0] = 0;
+            }
+            char *at = em_infer_type(e->args[argi]);
+            char *fn = em_elem_fmt_name(at);
+            fprintf(g_em->out, "%s(&__fp%d, &__fa%d_%d); ", fn, id, id, argi);
+            free(at);
+            free(fn);
+            argi++;
+            i += 2;
+            continue;
+        }
+        sb_putc(&seg, fmt[i]);
+        i++;
+    }
+    if (seg.buf && seg.len) {
+        fputs("sb_puts(&__fp", g_em->out);
+        fprintf(g_em->out, "%d, ", id);
+        em_c_string(seg.buf);
+        fputs("); ", g_em->out);
+    }
+    free(seg.buf);
+    for (int i = 1; i < e->argc; i++) {
+        char *at = em_infer_type(e->args[i]);
+        if (at && em_is_owned_type(at) && em_produces_owned(e->args[i])) {
+            char tb[64];
+            snprintf(tb, sizeof tb, "__fa%d_%d", id, i);
+            char *rel = em_release_call(at, tb);
+            if (rel) { fprintf(g_em->out, "%s; ", rel); free(rel); }
+        }
+        free(at);
+    }
+    if (is_sprint) {
+        fprintf(g_em->out, "ro_str_box_take(__fp%d.buf ? __fp%d.buf : xstrdup2(\"\")); })", id, id);
+    } else {
+        fprintf(g_em->out, "fwrite(__fp%d.buf ? __fp%d.buf : \"\", 1, __fp%d.len, %s); ", id, id, id, out);
+        if (newline) fprintf(g_em->out, "fputc('\\n', %s); ", out);
+        fprintf(g_em->out, "free(__fp%d.buf); 0; })", id);
+    }
+    return 1;
+}
+
 static void em_stmt_inline(Stmt *s) {
     if (s->kind == ST_LET) {
         const char *decl = s->decl_type;
@@ -5111,6 +5211,14 @@ static void em_emit_conc_result_expr(const char *jobcexpr, const char *jobret,
 static void em_stmt(Stmt *s) {
     switch (s->kind) {
         case ST_EMPTY: return;
+        case ST_CATCH_BEGIN:
+            if (g_em->prog && g_em->prog->imported_catch_error)
+                fputs("ro_catch_begin();\n", g_em->out);
+            return;
+        case ST_CATCH_END:
+            if (g_em->prog && g_em->prog->imported_catch_error)
+                fputs("ro_catch_end();\n", g_em->out);
+            return;
         case ST_BLOCK: em_block(s); return;
         case ST_CLI: {
             int cid = em_tmp();
@@ -9349,6 +9457,7 @@ static const char *EM_PRELUDE_HEAD =
 "#include <stdlib.h>\n"
 "#include <string.h>\n"
 "#include <math.h>\n"
+"#include <pthread.h>\n"
 "#include <errno.h>\n"
 "#include <sys/types.h>\n"
 "#include <sys/stat.h>\n"
@@ -9385,7 +9494,7 @@ static const char *EM_PRELUDE_HEAD =
 "    for (size_t i = 0; i < n; i++) { h ^= (unsigned char)s[i]; h *= 1099511628211ULL; }\n"
 "    return h;\n"
 "}\n"
-"static char *ro_str_box_intern(const char *s) {\n"
+"static char *ro_str_box_intern_unlocked(const char *s) {\n"
 "    if (!s) s = \"\";\n"
 "    size_t n = strlen(s);\n"
 "    uint64_t h = ro_intern_hash(s, n);\n"
@@ -9422,10 +9531,18 @@ static const char *EM_PRELUDE_HEAD =
 "    ro_str_interned[i] = r; ro_str_interned_n++;\n"
 "    return r;\n"
 "}\n"
+"static pthread_mutex_t ro_intern_lock = PTHREAD_MUTEX_INITIALIZER;\n"
+"static char *ro_str_box_intern(const char *s) {\n"
+"    pthread_mutex_lock(&ro_intern_lock);\n"
+"    char *r = ro_str_box_intern_unlocked(s);\n"
+"    pthread_mutex_unlock(&ro_intern_lock);\n"
+"    return r;\n"
+"}\n"
 "static void ro_str_retain(char *s) { if (!s) return; RoStrHdr *b = (RoStrHdr *)((char *)s - sizeof(RoStrHdr)); if (b->refcount >= 0) b->refcount++; }\n"
 "static void ro_release_str(char *s) { if (!s) return; RoStrHdr *b = (RoStrHdr *)((char *)s - sizeof(RoStrHdr)); if (b->refcount > 0 && --b->refcount == 0) free(b); }\n"
 "/* Linux execution (linux import): fork+execvp with inherited stdio. */\n"
 "static int64_t ro_ex_spawn2(char *const argv[], char *const fallback[]) {\n"
+"    fflush(stdout);\n"
 "#ifdef _WIN32\n"
 "    (void)argv; (void)fallback; return 127;\n"
 "#else\n"
@@ -11437,7 +11554,7 @@ static const char EM_CODE_PRELUDE[] =
 "        snprintf(path, sizeof path, \"%s.py\", base);\n"
 "        ro_code_write_file(path, code);\n"
 "        snprintf(cmd, sizeof cmd, \"python3 '%s'\", path);\n"
-"        int rc = ro_code_decode(system(cmd));\n"
+"        int rc = ro_code_decode((fflush(stdout), system(cmd)));\n"
 "        unlink(path);\n"
 "        if (rc != 0) {\n"
 "            char buf[256];\n"
@@ -11473,7 +11590,7 @@ static const char EM_CODE_PRELUDE[] =
 "                snprintf(cmd, sizeof cmd, \"go build -o '%s' '%s'\", tmpbin, path);\n"
 "            else\n"
 "                snprintf(cmd, sizeof cmd, \"cc -O2 -o '%s' '%s' -lm\", tmpbin, path);\n"
-"            int crc = ro_code_decode(system(cmd));\n"
+"            int crc = ro_code_decode((fflush(stdout), system(cmd)));\n"
 "            unlink(path);\n"
 "            if (crc != 0) {\n"
 "                unlink(tmpbin);\n"
@@ -11490,7 +11607,7 @@ static const char EM_CODE_PRELUDE[] =
 "            }\n"
 "        }\n"
 "        snprintf(cmd, sizeof cmd, \"'%s'\", runpath);\n"
-"        int rc = ro_code_decode(system(cmd));\n"
+"        int rc = ro_code_decode((fflush(stdout), system(cmd)));\n"
 "        if (tmpused) unlink(runpath);\n"
 "        if (rc != 0) {\n"
 "            char buf[256];\n"
@@ -11523,14 +11640,14 @@ static const char EM_CODE_PRELUDE[] =
 "                \"</Project>\\n\");\n"
 "            ro_code_write_file(prog, code);\n"
 "            snprintf(cmd, sizeof cmd, \"dotnet build '%s' -c Release -o '%s' >/dev/null 2>&1\", csproj, hashdir);\n"
-"            int crc = ro_code_decode(system(cmd));\n"
+"            int crc = ro_code_decode((fflush(stdout), system(cmd)));\n"
 "            snprintf(cmd, sizeof cmd, \"rm -rf '%s'\", dir);\n"
 "            (void)system(cmd);\n"
 "            if (crc != 0 || access(dll, F_OK) != 0)\n"
 "                ro_code_die_msg(\"could not compile c# code\");\n"
 "        }\n"
 "        snprintf(cmd, sizeof cmd, \"dotnet '%s'\", dll);\n"
-"        int rc = ro_code_decode(system(cmd));\n"
+"        int rc = ro_code_decode((fflush(stdout), system(cmd)));\n"
 "        if (rc != 0) {\n"
 "            char buf[256];\n"
 "            snprintf(buf, sizeof buf, \"c# code exited with %d\", rc);\n"
@@ -11572,6 +11689,7 @@ static const char EM_HASHIT_PRELUDE[] =
 "} RoHashApi;\n"
 "static RoHashApi ro_hashapi;\n"
 "static int ro_hash_tried;\n"
+"static pthread_mutex_t ro_hash_lock = PTHREAD_MUTEX_INITIALIZER;\n"
 "static _Noreturn void ro_hash_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"file\") == 0 ? 2 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
@@ -11579,6 +11697,8 @@ static const char EM_HASHIT_PRELUDE[] =
 "}\n"
 "static void ro_hash_load(void) {\n"
 "    if (ro_hash_tried) return;\n"
+"    pthread_mutex_lock(&ro_hash_lock);\n"
+"    if (ro_hash_tried) { pthread_mutex_unlock(&ro_hash_lock); return; }\n"
 "    ro_hash_tried = 1;\n"
 "    memset(&ro_hashapi, 0, sizeof ro_hashapi);\n"
 "    ro_hashapi.handle = dlopen(\"libcrypto.so.3\", RTLD_NOW);\n"
@@ -11603,6 +11723,7 @@ static const char EM_HASHIT_PRELUDE[] =
 "    RO_HASH_SYM(p_pbkdf2, \"PKCS5_PBKDF2_HMAC\");\n"
 "    RO_HASH_SYM(p_scrypt, \"EVP_PBE_scrypt\");\n"
 "#undef RO_HASH_SYM\n"
+"    pthread_mutex_unlock(&ro_hash_lock);\n"
 "}\n"
 "static const char *ro_hash_ossl_name(const char *algo, int *shake_out) {\n"
 "    *shake_out = 0;\n"
@@ -14018,6 +14139,26 @@ static const char EM_UUID_PRELUDE[] =
 "}\n"
 "\n";
 
+/* catch_error import (SPEC 10.29): signal guard installed by
+ * catch_error(main); and removed by end_catch(main);. Emitted only
+ * when the import is present, so other programs' C is unchanged. */
+static const char EM_CATCH_PRELUDE[] =
+"/* catch_error import: hard-fault guard for the catch_error(main); region. */\n"
+"#include <signal.h>\n"
+"static void ro_catch_handler(int sig) {\n"
+"    const char *cat = sig == SIGFPE ? \"divzero\" : sig == SIGSEGV ? \"memory\" : sig == SIGABRT ? \"assert\" : \"unknown\";\n"
+"    const char *what = sig == SIGFPE ? \"arithmetic fault (division by zero)\" : sig == SIGSEGV ? \"invalid memory access (null dereference or corrupted pointer)\" : sig == SIGABRT ? \"program aborted (a library called abort())\" : \"illegal instruction (internal compiler/runtime fault)\";\n"
+"    char buf[384];\n"
+"    int n = snprintf(buf, sizeof buf, \"error[catch_error:%s]: %s (signal %d, caught by catch_error(main);)\\n\", cat, what, sig);\n"
+"    if (n > 0) { ssize_t wr = write(2, buf, (size_t)n); (void)wr; }\n"
+"    _exit(128 + sig);\n"
+"}\n"
+"static void (*ro_catch_old[4])(int);\n"
+"static const int ro_catch_sigs[4] = { SIGFPE, SIGSEGV, SIGABRT, SIGILL };\n"
+"static void ro_catch_begin(void) { for (int i = 0; i < 4; i++) ro_catch_old[i] = signal(ro_catch_sigs[i], ro_catch_handler); }\n"
+"static void ro_catch_end(void) { for (int i = 0; i < 4; i++) if (ro_catch_old[i]) signal(ro_catch_sigs[i], ro_catch_old[i]); }\n"
+"\n";
+
 static const char EM_COMPRESS_PRELUDE[] =
 "/* Compress import (zlib via dlopen; base64-wrapped text). */\n"
 "#include <dlfcn.h>\n"
@@ -14393,6 +14534,7 @@ static void em_prelude(void) {
     if (g_em->prog && g_em->prog->imported_socket) fputs(EM_SOCK_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_regex) fputs(EM_REGEX_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_uuid) fputs(EM_UUID_PRELUDE, g_em->out);
+    if (g_em->prog && g_em->prog->imported_catch_error) fputs(EM_CATCH_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_compress) fputs(EM_COMPRESS_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_http) fputs(EM_HTTP_PRELUDE, g_em->out);
     if (g_em->prog && (g_em->prog->imported_esp32 || g_em->prog->imported_flipper || g_em->prog->imported_arduino || g_em->prog->imported_raspberrypi)) fputs(EM_ESP_PRELUDE, g_em->out);
@@ -14616,14 +14758,25 @@ static void em_prelude(void) {
           "}\n"
           "\n"
           "/* Scalar element formatters */\n"
-          "static void ro_fmt_i64(StrBuf *sb, const int64_t *v) { char b[32]; snprintf(b, sizeof b, \"%lld\", (long long)*v); sb_puts(sb, b); }\n"
-          "static void ro_fmt_u64(StrBuf *sb, const uint64_t *v) { char b[32]; snprintf(b, sizeof b, \"%llu\", (unsigned long long)*v); sb_puts(sb, b); }\n"
-          "static void ro_fmt_i8(StrBuf *sb, const int8_t *v) { char b[16]; snprintf(b, sizeof b, \"%d\", (int)*v); sb_puts(sb, b); }\n"
-          "static void ro_fmt_u8(StrBuf *sb, const uint8_t *v) { char b[16]; snprintf(b, sizeof b, \"%u\", (unsigned)*v); sb_puts(sb, b); }\n"
-          "static void ro_fmt_i16(StrBuf *sb, const int16_t *v) { char b[16]; snprintf(b, sizeof b, \"%d\", (int)*v); sb_puts(sb, b); }\n"
-          "static void ro_fmt_u16(StrBuf *sb, const uint16_t *v) { char b[16]; snprintf(b, sizeof b, \"%u\", (unsigned)*v); sb_puts(sb, b); }\n"
-          "static void ro_fmt_i32(StrBuf *sb, const int32_t *v) { char b[32]; snprintf(b, sizeof b, \"%d\", (int)*v); sb_puts(sb, b); }\n"
-          "static void ro_fmt_u32(StrBuf *sb, const uint32_t *v) { char b[32]; snprintf(b, sizeof b, \"%u\", (unsigned)*v); sb_puts(sb, b); }\n"
+          "static void ro_fmt_i64(StrBuf *sb, const int64_t *v) {\n"
+          "    char tmp[24]; int n = 0;\n"
+          "    uint64_t x = *v < 0 ? (uint64_t)(0ULL - (uint64_t)*v) : (uint64_t)*v;\n"
+          "    do { tmp[n++] = (char)('0' + (x % 10)); x /= 10; } while (x);\n"
+          "    if (*v < 0) sb_putc(sb, '-');\n"
+          "    while (n) sb_putc(sb, tmp[--n]);\n"
+          "}\n"
+          "static void ro_fmt_u64(StrBuf *sb, const uint64_t *v) {\n"
+          "    char tmp[24]; int n = 0;\n"
+          "    uint64_t x = *v;\n"
+          "    do { tmp[n++] = (char)('0' + (x % 10)); x /= 10; } while (x);\n"
+          "    while (n) sb_putc(sb, tmp[--n]);\n"
+          "}\n"
+          "static void ro_fmt_i8(StrBuf *sb, const int8_t *v) { int64_t x = *v; ro_fmt_i64(sb, &x); }\n"
+          "static void ro_fmt_u8(StrBuf *sb, const uint8_t *v) { uint64_t x = *v; ro_fmt_u64(sb, &x); }\n"
+          "static void ro_fmt_i16(StrBuf *sb, const int16_t *v) { int64_t x = *v; ro_fmt_i64(sb, &x); }\n"
+          "static void ro_fmt_u16(StrBuf *sb, const uint16_t *v) { uint64_t x = *v; ro_fmt_u64(sb, &x); }\n"
+          "static void ro_fmt_i32(StrBuf *sb, const int32_t *v) { int64_t x = *v; ro_fmt_i64(sb, &x); }\n"
+          "static void ro_fmt_u32(StrBuf *sb, const uint32_t *v) { uint64_t x = *v; ro_fmt_u64(sb, &x); }\n"
           "static void ro_fmt_f32(StrBuf *sb, const float *v) { char b[64]; snprintf(b, sizeof b, \"%.15g\", (double)*v); sb_puts(sb, b); }\n"
           "static void ro_fmt_f64(StrBuf *sb, const double *v) { char b[64]; snprintf(b, sizeof b, \"%.15g\", *v); sb_puts(sb, b); }\n"
           "static void ro_fmt_bool(StrBuf *sb, const _Bool *v) { sb_puts(sb, *v ? \"true\" : \"false\"); }\n"
@@ -14730,13 +14883,14 @@ static void em_prelude(void) {
           "    }\n"
           "    return ro_format_default(v);\n"
           "}\n"
-          "static void ro_prt_v(FILE *out, int newline, const char *prefix, const char *file, int line, const char *fmt, int nargs, va_list ap) {\n"
-          "    StrBuf sb = {0}; int argi = 0;\n"
+          "static void ro_format_into(StrBuf *sb, const char *prefix, const char *file, int line, const char *fmt, int nargs, va_list ap) {\n"
+          "    int argi = 0;\n"
+          "    if (prefix) sb_puts(sb, prefix);\n"
           "    for (size_t i = 0; fmt[i]; ) {\n"
           "        char c = fmt[i];\n"
-          "        if (c == '{' && fmt[i+1] == '{') { sb_putc(&sb, '{'); i += 2; continue; }\n"
-          "        if (c == '}' && fmt[i+1] == '}') { sb_putc(&sb, '}'); i += 2; continue; }\n"
-          "        if (c != '{') { sb_putc(&sb, c); i++; continue; }\n"
+          "        if (c == '{' && fmt[i+1] == '{') { sb_putc(sb, '{'); i += 2; continue; }\n"
+          "        if (c == '}' && fmt[i+1] == '}') { sb_putc(sb, '}'); i += 2; continue; }\n"
+          "        if (c != '{') { sb_putc(sb, c); i++; continue; }\n"
           "        size_t j = i + 1; while (fmt[j] && fmt[j] != '}') j++;\n"
           "        if (!fmt[j]) ro_fmt_die_at(file, line, \"unterminated '{' in format string (use '{{' for a literal brace)\");\n"
           "        RoFmtSpec sp; memset(&sp, 0, sizeof sp); sp.prec = -1;\n"
@@ -14757,53 +14911,44 @@ static void em_prelude(void) {
           "        int numeric = sp.type == 'x' || sp.type == 'X' || sp.type == 'b' || sp.type == 'o' || sp.type == 'f' || sp.type == 'e' || sp.type == 'E' || v.tag == 0 || v.tag == 1 || v.tag == 6;\n"
           "        if (sp.width > len) {\n"
           "            int pad = sp.width - len;\n"
-          "            if (!numeric) { sb_puts(&sb, base); for (int k = 0; k < pad; k++) sb_putc(&sb, ' '); }\n"
+          "            if (!numeric) { sb_puts(sb, base); for (int k = 0; k < pad; k++) sb_putc(sb, ' '); }\n"
           "            else if (sp.zero_pad) {\n"
           "                int idx = 0; if (base[idx] == '-') idx++;\n"
           "                if (base[idx] == '0' && (base[idx+1] == 'x' || base[idx+1] == 'X' || base[idx+1] == 'b' || base[idx+1] == 'o')) idx += 2;\n"
-          "                for (int k = 0; k < idx; k++) sb_putc(&sb, base[k]);\n"
-          "                for (int k = 0; k < pad; k++) sb_putc(&sb, '0');\n"
-          "                sb_puts(&sb, base + idx);\n"
-          "            } else { for (int k = 0; k < pad; k++) sb_putc(&sb, ' '); sb_puts(&sb, base); }\n"
-          "        } else sb_puts(&sb, base);\n"
+          "                for (int k = 0; k < idx; k++) sb_putc(sb, base[k]);\n"
+          "                for (int k = 0; k < pad; k++) sb_putc(sb, '0');\n"
+          "                sb_puts(sb, base + idx);\n"
+          "            } else { for (int k = 0; k < pad; k++) sb_putc(sb, ' '); sb_puts(sb, base); }\n"
+          "        } else sb_puts(sb, base);\n"
           "        free(base);\n"
           "        i = j + 1;\n"
           "    }\n"
           "    if (argi < nargs) { char m[128]; snprintf(m, sizeof m, \"%d argument(s) given but the format string has no placeholder for them\", nargs - argi); ro_fmt_die_at(file, line, m); }\n"
-          "    if (prefix) fputs(prefix, out);\n"
+          "}\n"
+          
+          "static void ro_prt_v(FILE *out, int newline, const char *prefix, const char *file, int line, const char *fmt, int nargs, va_list ap) {\n"
+          "    StrBuf sb = {0};\n"
+          "    ro_format_into(&sb, prefix, file, line, fmt, nargs, ap);\n"
           "    if (sb.buf) fputs(sb.buf, out);\n"
           "    free(sb.buf);\n"
           "    if (newline) fputc('\\n', out);\n"
           "    fflush(out);\n"
           "}\n"
-          "static void ro_prt(FILE *out, int newline, const char *file, int line, const char *fmt, int nargs, ...) {\n"
+"static void ro_prt(FILE *out, int newline, const char *file, int line, const char *fmt, int nargs, ...) {\n"
           "    va_list ap; va_start(ap, nargs); ro_prt_v(out, newline, NULL, file, line, fmt, nargs, ap); va_end(ap);\n"
           "}\n"
           "static void ro_eprt_impl(FILE *out, int newline, const char *kind, int fatal, const char *file, int line, const char *fmt, int nargs, va_list ap) {\n"
+          "    fflush(stdout);\n"
           "    char prefix[64]; snprintf(prefix, sizeof prefix, \"error[%s]: \", kind);\n"
           "    ro_prt_v(out, newline, prefix, file, line, fmt, nargs, ap);\n"
           "    if (fatal) exit(ro_err_code(kind));\n"
           "}\n"
-          "static char *ro_sprint(const char *file, int line, const char *fmt, int nargs, ...) {\n"
-          "#ifdef _WIN32\n"
-          "    FILE *ms = tmpfile();\n"
-          "    if (!ms) return ro_str_box_take(xstrdup2(\"\"));\n"
+                    "static char *ro_sprint(const char *file, int line, const char *fmt, int nargs, ...) {\n"
+          "    StrBuf sb = {0};\n"
           "    va_list ap; va_start(ap, nargs);\n"
-          "    ro_prt_v(ms, 0, NULL, file, line, fmt, nargs, ap);\n"
-          "    va_end(ap); fflush(ms);\n"
-          "    long nn = ftell(ms); if (nn < 0) nn = 0;\n"
-          "    char *buf = xmalloc((size_t)nn + 1); rewind(ms);\n"
-          "    if (nn && fread(buf, 1, (size_t)nn, ms) != (size_t)nn) memset(buf, 0, (size_t)nn + 1);\n"
-          "    buf[nn] = 0; fclose(ms);\n"
-          "    return ro_str_box_take(buf);\n"
-          "#else\n"
-          "    char *buf = NULL; size_t sz = 0;\n"
-          "    FILE *ms = open_memstream(&buf, &sz);\n"
-          "    va_list ap; va_start(ap, nargs);\n"
-          "    ro_prt_v(ms, 0, NULL, file, line, fmt, nargs, ap);\n"
-          "    va_end(ap); fclose(ms);\n"
-          "    return ro_str_box_take(buf ? buf : xstrdup2(\"\"));\n"
-          "#endif\n"
+          "    ro_format_into(&sb, NULL, file, line, fmt, nargs, ap);\n"
+          "    va_end(ap);\n"
+          "    return ro_str_box_take(sb.buf ? sb.buf : xstrdup2(\"\"));\n"
           "}\n",
           g_em->out);
     /* Per-kind eprt wrappers. */
@@ -14833,6 +14978,7 @@ static void em_prelude(void) {
 static void em_io_definitions(void) {
     FILE *prev = em_switch(g_em->f_io);
     fputs("static char *readln(void) {\n"
+          "    fflush(stdout);\n"
           "    char *buf = NULL; size_t cap = 0; ssize_t n = getline(&buf, &cap, stdin);\n"
           "    if (n < 0) { free(buf); return ro_str_box(\"\"); }\n"
           "    while (n > 0 && (buf[n-1] == '\\n' || buf[n-1] == '\\r')) buf[--n] = 0;\n"

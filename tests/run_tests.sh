@@ -130,8 +130,8 @@ cat > "$TMP/badimport.ro" <<'EOF'
 rolang::import::<fmt>
 stack->main() {}}
 EOF
-expect_error "unknown import is rejected (only quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid and map exist)" "$TMP/badimport.ro" \
-    "twenty-two imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid and map"
+expect_error "unknown import is rejected (only quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map and catch_error exist)" "$TMP/badimport.ro" \
+    "twenty-three imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map and catch_error"
 
 # --- wifi/blues imports: name and start this machine's radios -------
 # The fake-tool tests stub nmcli/bluetoothctl, i.e. the Linux backends;
@@ -305,6 +305,88 @@ else
     bad "internal division by zero tag/code (exit=$dcode)"; cat "$TMP/err.txt"
 fi
 
+# --- catch_error import: every error, before anything runs (SPEC 10.29) --
+cat > "$TMP/ce_multi.ro" <<'EOF'
+rolang::import::<quickprt>
+rolang::import::<catch_error>
+build-> helper(n: i64) -> i64 {
+    let y: i64 = "text";
+    return n + missing;
+}}
+stack->main() {
+    catch_error(main);
+    prt_("this must never print");
+    let x: i64 = "nope";
+    let z: i64 = 1 / 0;
+    let w: i64 = [1, 2][9];
+    prt_("{}", undefined_name);
+    end_catch(main);
+}}
+EOF
+"$BIN" run "$TMP/ce_multi.ro" >"$TMP/out.txt" 2>"$TMP/err.txt"; cecode=$?
+ce_n=$(grep -c "error\[catch_error:" "$TMP/err.txt")
+if [ "$cecode" = 1 ] && [ "$ce_n" -ge 6 ] && [ ! -s "$TMP/out.txt" ] \
+   && grep -qF "error[catch_error:type]" "$TMP/err.txt" \
+   && grep -qF "error[catch_error:name]" "$TMP/err.txt" \
+   && grep -qF "error[catch_error:divzero]" "$TMP/err.txt" \
+   && grep -qF "error[catch_error:range]" "$TMP/err.txt" \
+   && grep -qF "catch_error: 6 error(s) -- program not run" "$TMP/err.txt"; then
+    pass "catch_error: all errors in main + helpers reported, nothing runs"
+else
+    bad "catch_error multi-error report (exit=$cecode, diags=$ce_n)"; cat "$TMP/err.txt" "$TMP/out.txt"
+fi
+
+cat > "$TMP/ce_noimport.ro" <<'EOF'
+rolang::import::<quickprt>
+stack->main() {
+    catch_error(main);
+    prt_("hi");
+    end_catch(main);
+}}
+EOF
+expect_error "catch_error(main); without the catch_error import is rejected" "$TMP/ce_noimport.ro" \
+    "needs rolang::import::<catch_error>"
+
+cat > "$TMP/ce_nomarkers.ro" <<'EOF'
+rolang::import::<quickprt>
+rolang::import::<catch_error>
+stack->main() {
+    prt_("hi");
+}}
+EOF
+expect_error "catch_error import without the markers is rejected" "$TMP/ce_nomarkers.ro" \
+    "does not start with catch_error(main);"
+
+cat > "$TMP/ce_misplaced.ro" <<'EOF'
+rolang::import::<quickprt>
+rolang::import::<catch_error>
+stack->main() {
+    prt_("hi");
+    catch_error(main);
+    end_catch(main);
+}}
+EOF
+expect_error "catch_error(main); not first in stack->main() is rejected" "$TMP/ce_misplaced.ro" \
+    "must be the first statement in stack->main()"
+
+cat > "$TMP/ce_rtdiv.ro" <<'EOF'
+rolang::import::<quickprt>
+rolang::import::<catch_error>
+stack->main() {
+    catch_error(main);
+    let mut d: i64 = 2;
+    d -= 2;
+    prt_("divisor={}", 10 / d);
+    end_catch(main);
+}}
+EOF
+"$BIN" run "$TMP/ce_rtdiv.ro" >/dev/null 2>"$TMP/err.txt"; cecode=$?
+if [ "$cecode" = 3 ] && grep -qF "error[divzero]: division by zero" "$TMP/err.txt"; then
+    pass "catch_error: computed division by zero at runtime is error[divzero], exit 3"
+else
+    bad "catch_error runtime divzero (exit=$cecode)"; cat "$TMP/err.txt"
+fi
+
 cat > "$TMP/noerrors.ro" <<'EOF'
 stack->main() {
     eprt_file?("x");
@@ -384,6 +466,8 @@ scores=[10, 42, 7, 99, 23] len=5 sum=181 max=99
 push 100 -> [10, 42, 7, 99, 23, 100] max=100
 pop -> 100 now [10, 42, 7, 99, 23]
 mutated [11, 43, 7, 99, 23]
+sorted [7, 11, 23, 43, 99]
+reversed [99, 43, 23, 11, 7] has43=true has42=false
 floats=[1, 2.5, 3] first=1.0
 points=[Point{x: 3, y: 4}, Point{x: 6, y: 8}]
 sum of dist2 = 125
@@ -602,7 +686,7 @@ else
 fi
 
 # --- native compilation (rolang compile) parity ------------------------------
-for ex in hello fib features showcase classes errors arrays modules everything linux cli gui esp32 arduino raspberrypi core strings control formats closures enums generics errors_io filesys ai ai_cli ai_gui sql systemproc code hashit json concurrency time flipper_zero flipper_one; do
+for ex in hello fib features showcase classes errors arrays modules everything linux cli gui esp32 arduino raspberrypi core strings control formats closures enums generics errors_io catch_error filesys ai ai_cli ai_gui sql systemproc code hashit json concurrency time flipper_zero flipper_one; do
     ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 "$BIN" run "$ROOT/examples/$ex.ro" >"$TMP/$ex.interp.out" 2>"$TMP/$ex.interp.err"
     iexit=$?
     if ! "$BIN" compile "$ROOT/examples/$ex.ro" -o "$TMP/$ex.bin" >"$TMP/cc.log" 2>&1; then

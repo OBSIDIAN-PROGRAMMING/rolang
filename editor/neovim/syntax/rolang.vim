@@ -43,6 +43,8 @@ syn match roQuickprt "\<\(eprt_\|prt_\|eprt\|prt\)\ze?"
 syn match roErrorPrint "\<eprt_[a-z][a-z0-9_]*\ze\s*("
 syn match roErrorPrint "\<eprt_[a-z][a-z0-9_]*\ze?"
 syn match roErrorMark "?"
+" catch_error import markers: catch_error(main); ... end_catch(main);
+syn match roCatchMarker "\<\(catch_error\|end_catch\)\ze\s*("
 " io builtins and Result constructors
 syn match roIoBuiltin "\<\(readln\|read_file\|write_file\|file_exists\|parse_i64\|parse_f64\|chr\|ord\|name_and_start_wifi\|name_and_start_blues\|start_wifi_hotspot\|stop_wifi_hotspot\|wifi_hotspot_active\|set_bluetooth_discoverable\|bluetooth_name\|regex_match\|regex_find\|regex_groups\|compressed\|decompressed\|http_get\|http_post\|http_status\|make_uuid\|hostname\|ex_cmd\|ex_cmd_\|ex_lang\|set_client\|set_server\|create_file\|open_file\|write_file_newline\|close_file\|read_text\|list_files\|open_database\|close_database\|start_coding\|end_code\)\ze\s*("
 syn match roIoBuiltin "\<ok\ze\s*("
@@ -81,6 +83,7 @@ hi def link roBracePath   String
 hi def link roQuickprt    Function
 hi def link roErrorPrint  ErrorMsg
 hi def link roErrorMark   ErrorMsg
+hi def link roCatchMarker ErrorMsg
 hi def link roMethodCall  Function
 hi def link roIoBuiltin   Function
 hi def link roResultCtor  ErrorMsg

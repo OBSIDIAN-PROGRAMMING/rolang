@@ -1,8 +1,15 @@
 # RoLang Language Specification
 
-**Version 1.3.0** — this document is the definition of the language.
+**Version 1.3.1** — this document is the definition of the language.
 The syntax frozen here is the 1.0 series syntax: changing it requires
 updating this file, the tests, and the examples together.
+
+1.3.1 is a bugfix release with no syntax or semantics changes:
+lazy library initialization and string interning in generated
+code are now thread-safe (mutex-guarded), and compiled programs
+flush `stdout` before running subprocesses, reading lines, or
+emitting diagnostics, so combined output ordering matches the
+interpreter exactly.
 
 RoLang is a small, statically-checked, interpreted language mixing
 C, Rust, and Go syntax. Its implementation (`src/rolang.c`, C11)
@@ -1631,6 +1638,76 @@ assigning a map variable aliases the same map.
   `map_keys(m) -> [string]` (sorted ascending).
 
 Typical counting idiom: `map_put(m, k, map_get_or(m, k, 0) + 1);`
+
+### 10.29 Catch_error — every error, before anything runs
+
+Optional; requires `rolang::import::<catch_error>` (the alias
+`catch_errors` is also accepted). This import is **separate** from
+`errors` (§10.3): `errors` keeps categorized `eprt_<kind>` printing
+and `Result`/`?`; `catch_error` adds whole-program error collection
+around `main`. A program opts in by bracketing `stack->main()`:
+
+```ro
+rolang::import::<quickprt>
+rolang::import::<catch_error>
+
+stack->main() {
+    catch_error(main);
+    // ... the whole program body ...
+    end_catch(main);
+}}
+```
+
+Placement is strict and checked: `catch_error(main);` must be the
+**first** statement of `stack->main()` and `end_catch(main);` the
+**last** (stray `;`s aside). The only supported target is `main`;
+the markers may not appear in any other function, at the top level,
+or nested inside a block, and each may appear at most once. Using a
+marker without the import, or importing without the markers, is an
+error.
+
+Effect, in three parts:
+
+1. **Collect every error before anything runs.** Parsing, import
+   validation, the static checker (§11) and interface checks run in
+   collection mode: recovery is per statement (per top-level item at
+   parse time), so one bad statement never hides the errors behind
+   it. All collected diagnostics are printed sorted by file/line,
+   each as `file:line:col: error[catch_error:<category>]: message`
+   with the usual caret line, followed by
+   `catch_error: N error(s) -- program not run`, and the command
+   exits 1 without running (or compiling) anything. Categories:
+   `syntax`, `import`, `name`, `arity`, `type`, `mutability`,
+   `flow`, the tagged runtime kinds (`error[<kind>]` messages keep
+   their kind: `unknown`, `file`, `divzero`, `type`, `range`,
+   `parse`, `input`, `network`, `permission`, `state`, `assert`,
+   `math`, `memory`, `timeout`), and `error` as the fallback.
+   `rolang check --json` prints one JSON object per error (with an
+   extra `category` field) plus a final
+   `{"file": ..., "ok": false, "errors": N}`.
+2. **Literal value checks.** In this mode the checker also rejects
+   literal division/modulo by zero (`error[divzero]`, exit code 3
+   in the diagnostic) and literal out-of-bounds indexing of array
+   and string literals (`error[range]`). Without the import these
+   remain runtime errors with the same tags and codes.
+3. **Runtime guard.** Between the markers, a hard-fault guard is
+   installed (`SIGFPE`, `SIGSEGV`, `SIGABRT`, `SIGILL`): a fault is
+   reported as `error[catch_error:<kind>]: ...` and the process
+   exits `128 + signal`. `end_catch(main);` restores the previous
+   handlers. Value-dependent runtime errors (a computed zero
+   divisor, a missing file, a parse failure, ...) keep their usual
+   categorized `error[<kind>]` messages and exit codes in both
+   engines.
+
+Recovery limits, honestly: collection resumes per statement and per
+top-level item, but a few whole-program checks (duplicate function
+definitions, interface conformance, generic entry-point
+instantiation) stop at their first hit, and the report caps at 256
+diagnostics (any remainder is counted and noted). Programs without
+the import are completely unaffected — same first-error behavior,
+and `rolang compile --emit-c` output is byte-identical to a build
+without `catch_error` support (the guard prelude is emitted only
+when the import is present).
 
 ## 11. Static checking (`rolang check`)
 

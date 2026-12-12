@@ -316,7 +316,7 @@ static int win32_munmap(void *addr, size_t len) {
 #define munmap win32_munmap
 #endif
 
-#define ROLANG_VERSION "1.3.0"
+#define ROLANG_VERSION "1.4.0"
 
 /* REPL interrupt flag: SIGINT sets it; exec_stmt converts it into a
  * trapped "interrupted" error so the REPL can recover. */
@@ -418,13 +418,23 @@ static int g_diag_trap_line;
 static int g_diag_trap_col;
 static char g_diag_trap_msg[4096];
 static void debug_on_error(const char *msg, int line);
-/* Multi-diagnostic collection (LSP): when g_ct_collect is set, diag_at
- * records each error and longjmps to the nearest recovery point
- * (per-statement/per-function in the checker loops) instead of exiting. */
-typedef struct { int code, line, col; char msg[4096]; } CtDiag;
-static CtDiag g_ct_diags[64];
+/* Multi-diagnostic collection (LSP + the catch_error import): when
+ * g_ct_collect is set, diag_at records each error and longjmps to the
+ * nearest recovery point (per-statement/per-function in the checker
+ * loops) instead of exiting. */
+typedef struct { int code, line, col; char file[512]; char msg[4096]; } CtDiag;
+static CtDiag g_ct_diags[256];
 static int g_ct_diag_count;
+static int g_ct_diag_overflow;   /* collected diags dropped past the cap */
 static int g_ct_collect;
+/* catch_error import (SPEC 10.29), separate from the errors import:
+ * g_catch_cli is set by the CLI driver (run/check/compile/build/debug
+ * and the shorthand) so the parser may collect; g_catch_parse turns on
+ * the moment the import is seen; g_catch_mode is on while
+ * validate_program checks a program that imported catch_error. */
+static int g_catch_cli;
+static int g_catch_parse;
+static int g_catch_mode;
 static const char *g_diag_suggestion;   /* consumed by the next diag */
 
 /* Source-line cache: filename -> array of line strings (no newlines). */
@@ -510,12 +520,26 @@ static void diag_at(int code, int line, int col, const char *fmt, ...) {
     va_list ap; va_start(ap, fmt);
     vsnprintf(msg, sizeof msg, fmt, ap);
     va_end(ap);
-    if (g_ct_collect && g_ct_diag_count < 64) {
-        CtDiag *d = &g_ct_diags[g_ct_diag_count++];
-        d->code = code;
-        d->line = line;
-        d->col = col;
-        snprintf(d->msg, sizeof d->msg, "%s", msg);
+    if (g_ct_collect) {
+        if (g_ct_diag_count < 256) {
+            CtDiag *d = &g_ct_diags[g_ct_diag_count++];
+            d->code = code;
+            d->line = line;
+            d->col = col;
+            snprintf(d->file, sizeof d->file, "%s", error_filename());
+            snprintf(d->msg, sizeof d->msg, "%s", msg);
+        } else {
+            g_ct_diag_overflow++;
+        }
+        if (g_diag_trap) {
+            g_diag_trap_code = code;
+            g_diag_trap_line = line;
+            g_diag_trap_col = col;
+            snprintf(g_diag_trap_msg, sizeof g_diag_trap_msg, "%s", msg);
+            g_diag_suggestion = NULL;
+            longjmp(*g_diag_trap, 1);
+        }
+        return;   /* collected: the caller's recovery point owns the flow */
     }
     if (g_diag_trap) {
         g_diag_trap_code = code;
@@ -1144,7 +1168,8 @@ typedef enum {
     ST_SOCKET, ST_CONNECT, ST_ACCEPT, ST_SEND, ST_RECEIVE, ST_PROBE, ST_PROBE_ADDR, ST_ASK, ST_SCAN, ST_RUN_CMD, ST_SOCK_CLOSE, ST_TIMEOUT,
     ST_ESP32, ST_ESP_OP, ST_EVERY, ST_SETUP, ST_LOOPDEV, ST_FILESYS_OP, ST_AI_OP,
     ST_SQL_RAW, ST_SQL_INSERT, ST_SQL_SELECT, ST_SYSPROC_OP, ST_CODE_BLOCK, ST_END_CODE,
-    ST_HASH_OP, ST_JSON_OP, ST_CONC_OP, ST_TIME_OP, ST_FLIPPER_OP
+    ST_HASH_OP, ST_JSON_OP, ST_CONC_OP, ST_TIME_OP, ST_FLIPPER_OP,
+    ST_CATCH_BEGIN, ST_CATCH_END   /* catch_error import: catch_error(main); / end_catch(main); (name = target) */
 } StmtKind;
 
 /* Concurrency import operations (see SPEC 10.19); carried by ST_CONC_OP. */
@@ -1495,6 +1520,7 @@ struct Program {
     int imported_wifi;
     int imported_blues;
     int imported_regex, imported_compress, imported_http, imported_uuid, imported_map;
+    int imported_catch_error;   /* separate from imported_errors (SPEC 10.29) */
     int imported_flipper;
     /* Module support: `rolang::import::<./path>` requests, kept in
      * encounter order for the loader (which resolves them recursively).
@@ -2275,6 +2301,52 @@ static const char *error_kind_list(void) {
     return buf;
 }
 
+/* ------------------------------------------------------------------ */
+/* The catch_error import (SPEC 10.29) -- separate from `errors`.      */
+/*                                                                     */
+/* catch_error(main); as the first statement of stack->main() and      */
+/* end_catch(main); as the last turn on whole-program error            */
+/* collection: before anything runs, the compiler reports EVERY      */
+/* error it can reach (parse, import, name, type, arity, mutability,  */
+/* flow, value and the error[<kind>] runtime kinds -- unknown, file,  */
+/* divzero, type, range, parse, input, network, permission, state,    */
+/* assert, math, memory, timeout -- plus module errors), sorted and   */
+/* categorized, and refuses to run if there is even one. Between the  */
+/* markers (the whole main body) a signal guard is also installed so  */
+/* a hard fault (division overflow trap, null dereference, abort) is  */
+/* reported as error[catch_error:<kind>] instead of crashing raw.     */
+/* end_catch(main); restores the previous handlers. Without the       */
+/* import nothing changes: no collection, no guard, no extra output.  */
+/* ------------------------------------------------------------------ */
+static void (*g_rol_catch_old[4])(int);
+static const int g_rol_catch_sigs[4] = { SIGFPE, SIGSEGV, SIGABRT, SIGILL };
+
+static void rol_catch_handler(int sig) {
+    const char *cat = sig == SIGFPE ? "divzero"
+        : sig == SIGSEGV ? "memory"
+        : sig == SIGABRT ? "assert" : "unknown";
+    const char *what = sig == SIGFPE ? "arithmetic fault (division by zero)"
+        : sig == SIGSEGV ? "invalid memory access (null dereference or corrupted pointer)"
+        : sig == SIGABRT ? "program aborted (a library called abort())"
+        : "illegal instruction (internal compiler/runtime fault)";
+    char buf[384];
+    int n = snprintf(buf, sizeof buf,
+                     "error[catch_error:%s]: %s (signal %d, caught by catch_error(main);)\n",
+                     cat, what, sig);
+    if (n > 0) { ssize_t wr = write(2, buf, (size_t)n); (void)wr; }
+    _exit(128 + sig);
+}
+
+static void rol_catch_begin(void) {
+    for (int i = 0; i < 4; i++)
+        g_rol_catch_old[i] = signal(g_rol_catch_sigs[i], rol_catch_handler);
+}
+
+static void rol_catch_end(void) {
+    for (int i = 0; i < 4; i++)
+        if (g_rol_catch_old[i]) signal(g_rol_catch_sigs[i], g_rol_catch_old[i]);
+}
+
 /* The io import's builtins (all plain function-call shaped). */
 static int is_regex_builtin(const char *name) {
     return strcmp(name, "regex_match") == 0 || strcmp(name, "regex_find") == 0 ||
@@ -2315,6 +2387,7 @@ static int is_reserved_print_name(const char *name) {
     return is_print_builtin(name) || error_print_kind(name) != NULL ||
            is_io_builtin(name) || is_regex_builtin(name) || is_compress_builtin(name) ||
            is_http_builtin(name) || is_uuid_builtin(name) || is_map_builtin(name) || strncmp(name, "err_", 4) == 0 ||
+           strcmp(name, "catch_error") == 0 || strcmp(name, "end_catch") == 0 ||
            strcmp(name, "chr") == 0 || strcmp(name, "ord") == 0;
 }
 
@@ -2987,12 +3060,47 @@ static void expect_block_close(Parser *p) {
     expect(p, T_RBRACE, "'}}' to close the block (a second closing brace is required)");
 }
 
+/* catch_error parse recovery: after a failed statement, skip to the
+ * next ';' at this block's depth (or the closing '}') so later
+ * statements still parse and report their own errors. */
+static void catch_sync_stmt_end(Parser *p) {
+    int depth = 0;
+    while (!check(p, T_EOF)) {
+        TokType ty = peek(p)->type;
+        if (ty == T_LBRACE || ty == T_LPAREN || ty == T_LBRACKET) depth++;
+        else if (ty == T_RBRACE) {
+            if (depth == 0) return;
+            depth--;
+        } else if (ty == T_RPAREN || ty == T_RBRACKET) {
+            if (depth > 0) depth--;
+        } else if (ty == T_SEMI && depth == 0) {
+            advance(p);
+            return;
+        }
+        advance(p);
+    }
+}
+
 static Stmt *parse_block(Parser *p) {
     Token *open = expect(p, T_LBRACE, "'{' to start a block");
     Stmt *block = new_stmt(ST_BLOCK, open);
     while (!check(p, T_RBRACE)) {
         if (check(p, T_EOF)) fail_at(open->line, "unterminated block (missing '}}')");
-        stmt_add(block, parse_stmt(p));
+        if (g_catch_parse) {
+            jmp_buf *save_trap = g_diag_trap;
+            jmp_buf rec;
+            g_diag_trap = &rec;
+            if (setjmp(rec) == 0) {
+                stmt_add(block, parse_stmt(p));
+            } else {
+                p->close_ctx = 0; p->in_esp = 0; p->in_gui = 0; p->last_pub = 0;
+                catch_sync_stmt_end(p);
+                stmt_add(block, new_stmt_at(ST_EMPTY, open->line, 0));
+            }
+            g_diag_trap = save_trap;
+        } else {
+            stmt_add(block, parse_stmt(p));
+        }
     }
     expect_block_close(p);
     return block;
@@ -6179,6 +6287,22 @@ static Stmt *parse_match_stmt(Parser *p, Token *kw) {
     return block;
 }
 
+/* catch_error(main); / end_catch(main); -- the catch_error import's
+ * markers (SPEC 10.29). Parsed in any program so the checker can give
+ * the "needs the catch_error import" error; placement is checked
+ * against stack->main() in catch_validate_markers. */
+static Stmt *parse_catch_marker_stmt(Parser *p, Token *t) {
+    int is_begin = strcmp(t->text, "catch_error") == 0;
+    advance(p); /* catch_error / end_catch */
+    expect(p, T_LPAREN, "'(main)' after the marker (write catch_error(main); first and end_catch(main); last in stack->main())");
+    Token *target = expect(p, T_IDENT, "'main' inside the parentheses (write catch_error(main); / end_catch(main);)");
+    expect(p, T_RPAREN, "')' after the marker target (write catch_error(main); / end_catch(main);)");
+    expect(p, T_SEMI, "';' after the marker (write catch_error(main); / end_catch(main);)");
+    Stmt *s = new_stmt(is_begin ? ST_CATCH_BEGIN : ST_CATCH_END, t);
+    s->name = target->text;
+    return s;
+}
+
 static Stmt *parse_stmt(Parser *p) {
     Token *t = peek(p);
     if (t->type == T_CODE_BLOCK) {
@@ -6294,6 +6418,9 @@ static Stmt *parse_stmt(Parser *p) {
                  strcmp(t->text, "ex_cmd_&_lang") == 0) &&
                 (n1->type == T_ASSIGN || n1->type == T_LPAREN))
                 return parse_ex_stmt(p, t);
+            if ((strcmp(t->text, "catch_error") == 0 || strcmp(t->text, "end_catch") == 0) &&
+                n1->type == T_LPAREN)
+                return parse_catch_marker_stmt(p, t);
             if (strcmp(t->text, "cli") == 0 &&
                 n1->type == T_STRING_LIT)
                 return parse_cli_stmt(p, t);
@@ -6857,9 +6984,10 @@ static void parse_import(Parser *p, Program *prog) {
         strcmp(what->text, "wifi") != 0 && strcmp(what->text, "blues") != 0 &&
         strcmp(what->text, "regex") != 0 && strcmp(what->text, "compress") != 0 &&
         strcmp(what->text, "http") != 0 && strcmp(what->text, "uuid") != 0 &&
-        strcmp(what->text, "map") != 0 &&
+        strcmp(what->text, "map") != 0 && strcmp(what->text, "catch_error") != 0 &&
+        strcmp(what->text, "catch_errors") != 0 &&
         !(strcmp(what->text, "thread") == 0 && peek(p)->type == T_SLASH))
-        fail_at(what->line, "unknown import '%s': RoLang has twenty-two imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid and map "
+        fail_at(what->line, "unknown import '%s': RoLang has twenty-three imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map and catch_error "
                             "(write: rolang::import::<quickprt>, rolang::import::<errors>, "
                             "rolang::import::<io>, rolang::import::<linux>, "
                             "rolang::import::<CLI>, rolang::import::<GUI>, "
@@ -6870,7 +6998,8 @@ static void parse_import(Parser *p, Program *prog) {
                             "rolang::import::<time>, rolang::import::<wifi>, "
                             "rolang::import::<blues>, rolang::import::<regex>, "
                             "rolang::import::<compress>, rolang::import::<http>, "
-                            "rolang::import::<uuid> and/or rolang::import::<map>)", what->text);
+                            "rolang::import::<uuid>, rolang::import::<map> and/or "
+                            "rolang::import::<catch_error>)", what->text);
     expect(p, T_GT, "'>' after the import name");
     (void)start;
     if (strcmp(what->text, "quickprt") == 0) prog->imported_quickprt = 1;
@@ -6897,6 +7026,10 @@ static void parse_import(Parser *p, Program *prog) {
     else if (strcmp(what->text, "http") == 0) prog->imported_http = 1;
     else if (strcmp(what->text, "uuid") == 0) prog->imported_uuid = 1;
     else if (strcmp(what->text, "map") == 0) prog->imported_map = 1;
+    else if (strcmp(what->text, "catch_error") == 0 || strcmp(what->text, "catch_errors") == 0) {
+        prog->imported_catch_error = 1;
+        if (g_catch_cli) { g_catch_parse = 1; g_ct_collect = 1; }
+    }
     else prog->imported_io = 1;
     match(p, T_SEMI); /* semicolon optional here */
 }
@@ -7290,6 +7423,29 @@ static void parse_roply(Parser *p, Program *prog) {
     p->cur_type_param_count = save_nparams;
 }
 
+/* catch_error parse recovery at the top level: after a failed item,
+ * skip to the next token that can start a top-level item. */
+static int catch_top_starter(Parser *p) {
+    Token *t = peek(p);
+    return t->type == KW_BUILD || t->type == KW_STACK || t->type == KW_CLASS ||
+           t->type == KW_ROPLY || t->type == KW_ENUM || t->type == KW_INTERFACE ||
+           t->type == KW_PUB || t->type == T_EOF ||
+           (t->type == T_IDENT && strcmp(t->text, "rolang") == 0 &&
+            peek_at(p, 1)->type == T_DCOLON);
+}
+
+static void catch_sync_top(Parser *p) {
+    int depth = 0;
+    int start = p->pos;
+    while (!check(p, T_EOF)) {
+        TokType ty = peek(p)->type;
+        if (ty == T_LBRACE) depth++;
+        else if (ty == T_RBRACE) { if (depth > 0) depth--; }
+        else if (depth == 0 && p->pos > start && catch_top_starter(p)) return;
+        advance(p);
+    }
+}
+
 static Program parse_program(Parser *p) {
     Program prog; memset(&prog, 0, sizeof prog);
     p->prog = &prog;
@@ -7332,6 +7488,19 @@ static Program parse_program(Parser *p) {
         }
     }
     while (!check(p, T_EOF)) {
+        int item_pos = p->pos;
+        jmp_buf *save_trap_top = g_diag_trap;
+        jmp_buf rec_top;
+        if (g_catch_parse) {
+            g_diag_trap = &rec_top;
+            if (setjmp(rec_top) != 0) {
+                g_diag_trap = save_trap_top;
+                p->close_ctx = 0; p->in_esp = 0; p->in_gui = 0; p->last_pub = 0;
+                if (p->pos <= item_pos) advance(p);
+                catch_sync_top(p);
+                continue;
+            }
+        }
         Token *t = peek(p);
         if (t->type == KW_PUB && peek_at(p, 1)->type == KW_BUILD) {
             advance(p); p->last_pub = 1;
@@ -7363,6 +7532,7 @@ static Program parse_program(Parser *p) {
         } else {
             prog_add_top(&prog, parse_stmt(p));
         }
+        g_diag_trap = save_trap_top;
     }
     return prog;
 }
@@ -13022,6 +13192,7 @@ typedef struct {
 
 static HashApi g_hashapi;
 static int g_hash_tried;
+static pthread_mutex_t g_hash_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static _Noreturn void hash_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "file") == 0 ? 2 : 10;
@@ -13031,6 +13202,8 @@ static _Noreturn void hash_die(const char *kind, const char *msg) {
 
 static void hash_load(void) {
     if (g_hash_tried) return;
+    pthread_mutex_lock(&g_hash_lock);
+    if (g_hash_tried) { pthread_mutex_unlock(&g_hash_lock); return; }
     g_hash_tried = 1;
     memset(&g_hashapi, 0, sizeof g_hashapi);
     g_hashapi.handle = dlopen("libcrypto.so.3", RTLD_NOW);
@@ -13058,6 +13231,7 @@ static void hash_load(void) {
     HASH_SYM(p_pbkdf2, "PKCS5_PBKDF2_HMAC");
     HASH_SYM(p_scrypt, "EVP_PBE_scrypt");
 #undef HASH_SYM
+    pthread_mutex_unlock(&g_hash_lock);
 }
 
 static const char *hash_openssl_name(const char *algo, int *shake_out) {
@@ -18249,6 +18423,12 @@ static int exec_stmt(Stmt *s, Frame *fr) {
     }
     switch (s->kind) {
         case ST_EMPTY: return FLOW_NORMAL;
+        case ST_CATCH_BEGIN:
+            if (g_prog && g_prog->imported_catch_error) rol_catch_begin();
+            return FLOW_NORMAL;
+        case ST_CATCH_END:
+            if (g_prog && g_prog->imported_catch_error) rol_catch_end();
+            return FLOW_NORMAL;
         case ST_BLOCK: {
             Scope *parent = fr->scope;
             fr->scope = scope_new(parent);
@@ -21903,6 +22083,11 @@ static char *ct_check_expr(Expr *e) {
         case EX_BINARY: {
             char *lt = ct_check_expr(e->left);
             char *rt = ct_check_expr(e->right);
+            if (g_catch_mode && (e->op == T_SLASH || e->op == T_PERCENT) &&
+                ((e->right->kind == EX_INT && e->right->int_val == 0) ||
+                 (e->right->kind == EX_FLOAT && e->right->float_val == 0.0)))
+                fail_at_code(3, e->line, "error[divzero]: division by zero (literal %s by zero)",
+                             e->op == T_SLASH ? "/" : "%");
             if (e->op == T_ANDAND || e->op == T_OROR) {
                 ct_check_truthy(lt, e->line);
                 ct_check_truthy(rt, e->line);
@@ -22624,6 +22809,27 @@ static char *ct_check_expr(Expr *e) {
         case EX_INDEX: {
             char *bt = ct_check_expr(e->left);
             char *it = ct_check_expr(e->right);
+            if (g_catch_mode) {
+                int64_t idx = 0;
+                int have_idx = 0;
+                if (e->right->kind == EX_INT) { idx = e->right->int_val; have_idx = 1; }
+                else if (e->right->kind == EX_UNARY && e->right->op == T_MINUS &&
+                         e->right->left && e->right->left->kind == EX_INT) {
+                    idx = -e->right->left->int_val; have_idx = 1;
+                }
+                if (have_idx && e->left->kind == EX_ARRAY && (idx < 0 || idx >= e->left->argc))
+                    fail_at_code(5, e->line, "error[range]: index %lld out of bounds for array literal of length %d",
+                                 (long long)idx, e->left->argc);
+                if (have_idx && e->left->kind == EX_STRING) {
+                    const unsigned char *sp = (const unsigned char *)(e->left->str_val ? e->left->str_val : "");
+                    int64_t n = 0;
+                    for (int64_t k = 0; sp[k]; k++)
+                        if ((sp[k] & 0xC0) != 0x80) n++;
+                    if (idx < 0 || idx >= n)
+                        fail_at_code(5, e->line, "error[range]: index %lld out of bounds for string literal of length %lld",
+                                     (long long)idx, (long long)n);
+                }
+            }
             if (strcmp(bt, "json") == 0) {
                 if (ct_is_unknown(it) || ct_is_int_type(it) || strcmp(it, "char") == 0 ||
                     strcmp(it, "string") == 0 || strcmp(it, "code") == 0)
@@ -23061,6 +23267,14 @@ static void ct_check_stmt(Stmt *s) {
     if (!s) return;
     switch (s->kind) {
         case ST_EMPTY: return;
+        case ST_CATCH_BEGIN:
+        case ST_CATCH_END:
+            if (!g_prog->imported_catch_error) {
+                const char *nm = s->kind == ST_CATCH_BEGIN ? "catch_error" : "end_catch";
+                fail_at(s->line, "'%s(%s);' needs rolang::import::<catch_error> (add it at the top of the file)",
+                        nm, s->name ? s->name : "main");
+            }
+            return;
         case ST_BLOCK: ct_check_block_body(s); return;
         case ST_CLI: {
             if (!g_prog->imported_cli)
@@ -24465,7 +24679,14 @@ static void pub_check_class(const char *name, const ClassDef *cd, int line) {
 static void type_check_program(Program *prog) {
     /* Generic entry point: instantiate stack->main<T> from
      * --main-types (run/check/compile only; REPL/LSP skip it). */
-    if (g_main_instantiate) {
+    int pre_done = 0;
+    jmp_buf *pre_save_trap = g_diag_trap;
+    jmp_buf pre_rec;
+    if (g_catch_mode && !g_diag_trap) {
+        g_diag_trap = &pre_rec;
+        if (setjmp(pre_rec) != 0) pre_done = 1;
+    }
+    if (!pre_done && g_main_instantiate) {
         FuncDef *tmpl = find_function("main");
         if (tmpl && tmpl->type_param_count > 0) {
             if (g_main_type_arg_count != tmpl->type_param_count)
@@ -24477,6 +24698,7 @@ static void type_check_program(Program *prog) {
             fail_at(tmpl->line, "'main' is not generic but --main-types was given");
         }
     }
+    g_diag_trap = pre_save_trap;
     /* Phase A: top-level statements build the global scope, in order.
      * Each statement is checked as if in its own file (provenance). */
     g_cglobal = cscope_new(NULL);
@@ -24546,7 +24768,28 @@ static void type_check_program(Program *prog) {
         }
         for (int j = 0; j < fn->param_count; j++)
             cdeclare(fn->param_names[j], fn->param_types[j], fn->param_mutable[j]);
-        for (int j = 0; j < fn_body->count; j++) ct_check_stmt(fn_body->stmts[j]);
+        for (int j = 0; j < fn_body->count; j++) {
+            if (g_catch_mode && g_ct_collect) {
+                CScope *save_scope = g_cscope;
+                jmp_buf *save_trap_s = g_diag_trap;
+                jmp_buf rec_s;
+                g_diag_trap = &rec_s;
+                if (setjmp(rec_s) == 0) {
+                    ct_check_stmt(fn_body->stmts[j]);
+                } else {
+                    g_cscope = save_scope;
+                    g_loop_depth = 0;
+                    g_in_gui_button = 0;
+                    g_socket_kind = 0;
+                    g_in_esp32 = 0;
+                    g_device_kind = 0;
+                    g_ct_expected = NULL;
+                }
+                g_diag_trap = save_trap_s;
+            } else {
+                ct_check_stmt(fn_body->stmts[j]);
+            }
+        }
         int is_void = (!fn_ret || strcmp(fn_ret, "void") == 0);
         if (!is_void && !ct_definitely_returns(fn_body))
             fail_at(fn_line, "function '%s' ended without returning a %s (missing 'return ...;')",
@@ -24614,12 +24857,318 @@ static void validate_interfaces(Program *prog) {
     }
 }
 
-static void validate_program(Program *prog) {
+/* ------------------------------------------------------------------ */
+/* catch_error markers: placement + pair validation (SPEC 10.29).     */
+/* catch_error(main); must be the first statement of stack->main()    */
+/* and end_catch(main); the last. In collection mode every problem    */
+/* is recorded and the scan continues; otherwise the first exits.     */
+/* ------------------------------------------------------------------ */
+static void catch_fail_atc(int code, int line, int col, const char *fmt, ...) {
+    char msg[4096];
+    va_list ap; va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    if (g_ct_collect) {
+        if (g_ct_diag_count < 256) {
+            CtDiag *d = &g_ct_diags[g_ct_diag_count++];
+            d->code = code; d->line = line; d->col = col;
+            snprintf(d->file, sizeof d->file, "%s", error_filename());
+            snprintf(d->msg, sizeof d->msg, "%s", msg);
+        } else {
+            g_ct_diag_overflow++;
+        }
+        return;
+    }
+    fail_atc_code(code, line, col, "%s", msg);
+}
+
+static void catch_walk(Stmt *s, const char *fn_name, int is_main, int direct) {
+    if (!s) return;
+    if (s->kind == ST_CATCH_BEGIN || s->kind == ST_CATCH_END) {
+        const char *nm = s->kind == ST_CATCH_BEGIN ? "catch_error" : "end_catch";
+        const char *tgt = s->name ? s->name : "main";
+        if (!g_prog->imported_catch_error)
+            catch_fail_atc(1, s->line, s->col,
+                "'%s(%s);' needs rolang::import::<catch_error> (add it at the top of the file, then write catch_error(main); first and end_catch(main); last in stack->main())",
+                nm, tgt);
+        else if (!is_main)
+            catch_fail_atc(1, s->line, s->col,
+                "'%s(%s);' is only allowed directly inside stack->main() (found in '%s')",
+                nm, tgt, fn_name ? fn_name : "?");
+        else if (!direct)
+            catch_fail_atc(1, s->line, s->col,
+                "'%s(%s);' must be a direct statement of stack->main(), not nested inside another block",
+                nm, tgt);
+        else if (strcmp(tgt, "main") != 0)
+            catch_fail_atc(1, s->line, s->col,
+                "'%s(%s);' only works on main (write %s(main);)", nm, tgt, nm);
+        return;
+    }
+    if (s->kind == ST_BLOCK) {
+        for (int i = 0; i < s->count; i++)
+            catch_walk(s->stmts[i], fn_name, is_main, 0);
+        return;
+    }
+    catch_walk(s->then_stmt, fn_name, is_main, 0);
+    catch_walk(s->else_stmt, fn_name, is_main, 0);
+    catch_walk(s->body, fn_name, is_main, 0);
+    catch_walk(s->init_stmt, fn_name, is_main, 0);
+    catch_walk(s->post_stmt, fn_name, is_main, 0);
+    for (int i = 0; i < s->arm_count; i++)
+        catch_walk(s->arm_bodies[i], fn_name, is_main, 0);
+    for (int i = 0; i < s->cli_cmd_count; i++)
+        catch_walk(s->cli_cmds[i].body, fn_name, is_main, 0);
+    for (int i = 0; i < s->gui_widget_count; i++)
+        catch_walk(s->gui_widgets[i].body, fn_name, is_main, 0);
+}
+
+static void catch_validate_markers(Program *prog) {
+    FuncDef *main_fn = NULL;
     for (int i = 0; i < prog->func_count; i++)
-        for (int j = i + 1; j < prog->func_count; j++)
-            if (strcmp(prog->funcs[i].name, prog->funcs[j].name) == 0)
-                fail_at(prog->funcs[j].line, "duplicate function '%s' (first defined on line %d)",
-                        prog->funcs[j].name, prog->funcs[i].line);
+        if (!prog->funcs[i].is_method && strcmp(prog->funcs[i].name, "main") == 0) {
+            main_fn = &prog->funcs[i];
+            break;
+        }
+    for (int i = 0; i < prog->top_count; i++) {
+        g_ccur_file = prog->top[i]->file;
+        catch_walk(prog->top[i], NULL, 0, 0);
+    }
+    for (int i = 0; i < prog->func_count; i++) {
+        FuncDef *fn = &prog->funcs[i];
+        if (!fn->body) continue;
+        if (fn != main_fn && main_fn && main_fn->body && fn->body == main_fn->body)
+            continue;   /* generic clone sharing main's body: walked once */
+        int is_main = (fn == main_fn);
+        g_ccur_file = fn->file;
+        if (is_main && fn->body->kind == ST_BLOCK) {
+            for (int j = 0; j < fn->body->count; j++)
+                catch_walk(fn->body->stmts[j], fn->name, 1, 1);
+        } else {
+            catch_walk(fn->body, fn->name, is_main, 0);
+        }
+    }
+    if (prog->imported_catch_error) {
+        if (!main_fn) {
+            g_ccur_file = NULL;
+            catch_fail_atc(1, 1, 0,
+                "rolang::import::<catch_error> but no stack->main() found "
+                "(every RoLang program needs: stack->main() { catch_error(main); ... end_catch(main); })");
+        } else if (main_fn->body && main_fn->body->kind == ST_BLOCK) {
+            Stmt *body = main_fn->body;
+            g_ccur_file = main_fn->file;
+            int first = -1, last = -1, nbegin = 0, nend = 0;
+            for (int i = 0; i < body->count; i++) {
+                if (body->stmts[i]->kind == ST_EMPTY) continue;
+                if (first < 0) first = i;
+                last = i;
+            }
+            for (int i = 0; i < body->count; i++) {
+                Stmt *s = body->stmts[i];
+                if (s->kind == ST_CATCH_BEGIN) {
+                    nbegin++;
+                    if (s->name && strcmp(s->name, "main") == 0 && i != first)
+                        catch_fail_atc(1, s->line, s->col,
+                            "catch_error(main); must be the first statement in stack->main() (before every other statement)");
+                    if (nbegin > 1)
+                        catch_fail_atc(1, s->line, s->col,
+                            "duplicate catch_error(main); (stack->main() gets exactly one, as its first statement)");
+                } else if (s->kind == ST_CATCH_END) {
+                    nend++;
+                    if (s->name && strcmp(s->name, "main") == 0 && i != last)
+                        catch_fail_atc(1, s->line, s->col,
+                            "end_catch(main); must be the last statement in stack->main() (after every other statement)");
+                    if (nend > 1)
+                        catch_fail_atc(1, s->line, s->col,
+                            "duplicate end_catch(main); (stack->main() gets exactly one, as its last statement)");
+                }
+            }
+            if (nbegin == 0)
+                catch_fail_atc(1, main_fn->line, 0,
+                    "catch_error is imported but stack->main() does not start with catch_error(main); "
+                    "(add it as the first statement in stack->main())");
+            if (nend == 0)
+                catch_fail_atc(1, main_fn->line, 0,
+                    "catch_error is imported but stack->main() does not end with end_catch(main); "
+                    "(add it as the last statement in stack->main())");
+        }
+    }
+    g_ccur_file = NULL;
+}
+
+/* Every error the compiler or runtime can produce, categorized for the
+ * catch_error report (SPEC 10.29): a tagged error[<kind>] prefix wins
+ * (the ERROR_KINDS runtime kinds and the checker's error[type] /
+ * error[divzero] / error[range] diagnostics); otherwise the message
+ * is classified syntax / import / name / arity / type / mutability /
+ * flow / value, with the diagnostic code as a backstop. */
+static void catch_categorize(char *out, size_t cap, int code, const char *msg) {
+    const char *b = strstr(msg, "error[");
+    if (b) {
+        const char *k = b + 6;
+        if (strncmp(k, "catch_error:", 12) == 0) k += 12;
+        size_t n = 0;
+        while (k[n] && k[n] != ']' && n + 1 < cap) { out[n] = k[n]; n++; }
+        out[n] = '\0';
+        if (n > 0) return;
+    }
+    if (strstr(msg, "division by zero") || strstr(msg, "modulo by zero")) {
+        snprintf(out, cap, "divzero"); return;
+    }
+    if (strstr(msg, "out of bounds") || strstr(msg, "out of range")) {
+        snprintf(out, cap, "range"); return;
+    }
+    if (strstr(msg, "unknown import") || strstr(msg, "unknown mod") ||
+        strstr(msg, "catch_error") || strstr(msg, "end_catch") ||
+        strstr(msg, "private to") ||
+        (strstr(msg, "import") && (strstr(msg, "needs") || strstr(msg, "need")))) {
+        snprintf(out, cap, "import"); return;
+    }
+    if (strstr(msg, "argument") && strstr(msg, "takes")) {
+        snprintf(out, cap, "arity"); return;
+    }
+    if (strstr(msg, "type mismatch")) { snprintf(out, cap, "type"); return; }
+    if (strstr(msg, "immutable")) { snprintf(out, cap, "mutability"); return; }
+    if (strstr(msg, "undefined") || strstr(msg, "unknown") ||
+        strstr(msg, "duplicate") || strstr(msg, "has no method") ||
+        strstr(msg, "has no field") || strstr(msg, "no entry point") ||
+        strstr(msg, "already defined") || strstr(msg, "redefined") ||
+        strstr(msg, "cannot be a variable") || strstr(msg, "cannot be")) {
+        snprintf(out, cap, "name"); return;
+    }
+    if (strstr(msg, "without returning") || strstr(msg, "outside a") ||
+        strstr(msg, "outside") || strstr(msg, "not exhaustive")) {
+        snprintf(out, cap, "flow"); return;
+    }
+    if (strstr(msg, "expected") || strstr(msg, "unterminated") ||
+        strstr(msg, "unexpected") || strstr(msg, "missing")) {
+        snprintf(out, cap, "syntax"); return;
+    }
+    if (code == 3) snprintf(out, cap, "divzero");
+    else if (code == 4) snprintf(out, cap, "type");
+    else if (code == 5) snprintf(out, cap, "range");
+    else if (code == 6) snprintf(out, cap, "parse");
+    else if (code == 2) snprintf(out, cap, "file");
+    else snprintf(out, cap, "error");
+}
+
+/* CLI finish for catch_error programs: if anything was collected
+ * (parse, validate or type-check), print every error, categorized,
+ * and exit 1 before anything runs. Called by run/check/compile/build
+ * after validate_program; a no-op for programs without the import. */
+static void catch_cli_finish(Program *prog, const char *path) {
+    if (!prog->imported_catch_error) {
+        g_ct_collect = 0;
+        g_catch_parse = 0;
+        return;
+    }
+    if (g_ct_diag_count == 0 && g_ct_diag_overflow == 0) {
+        g_ct_collect = 0;
+        g_catch_parse = 0;
+        return;
+    }
+    for (int i = 0; i < g_ct_diag_count; i++)
+        for (int j = i + 1; j < g_ct_diag_count; j++)
+            if (strcmp(g_ct_diags[j].file, g_ct_diags[i].file) < 0 ||
+                (strcmp(g_ct_diags[j].file, g_ct_diags[i].file) == 0 &&
+                 (g_ct_diags[j].line < g_ct_diags[i].line ||
+                  (g_ct_diags[j].line == g_ct_diags[i].line &&
+                   g_ct_diags[j].col < g_ct_diags[i].col)))) {
+                CtDiag tmp = g_ct_diags[i];
+                g_ct_diags[i] = g_ct_diags[j];
+                g_ct_diags[j] = tmp;
+            }
+    int shown = 0;
+    if (g_diag_json) {
+        for (int i = 0; i < g_ct_diag_count; i++) {
+            CtDiag *d = &g_ct_diags[i];
+            if (i > 0 && strcmp(d->file, g_ct_diags[i-1].file) == 0 &&
+                d->line == g_ct_diags[i-1].line && d->col == g_ct_diags[i-1].col &&
+                strcmp(d->msg, g_ct_diags[i-1].msg) == 0)
+                continue;
+            char cat[64];
+            catch_categorize(cat, sizeof cat, d->code, d->msg);
+            fputs("{\"file\":", stdout); json_escape(stdout, d->file[0] ? d->file : path);
+            fprintf(stdout, ",\"line\":%d,\"column\":%d,\"code\":%d,\"category\":\"%s\",\"message\":",
+                    d->line, d->col > 0 ? d->col : 1, d->code, cat);
+            json_escape(stdout, d->msg);
+            fputs("}\n", stdout);
+            shown++;
+        }
+        printf("{\"file\": \"%s\", \"ok\": false, \"errors\": %d}\n", path, shown);
+    } else {
+        fprintf(stderr, "catch_error: every error in %s (checked before anything runs):\n", path);
+        const char *prev_file = NULL;
+        int prev_line = -1, prev_col = -1;
+        const char *prev_msg = NULL;
+        for (int i = 0; i < g_ct_diag_count; i++) {
+            CtDiag *d = &g_ct_diags[i];
+            if (prev_file && strcmp(d->file, prev_file) == 0 &&
+                d->line == prev_line && d->col == prev_col &&
+                strcmp(d->msg, prev_msg) == 0)
+                continue;
+            char cat[64];
+            catch_categorize(cat, sizeof cat, d->code, d->msg);
+            const char *file = d->file[0] ? d->file : path;
+            const char *disp = d->msg;   /* don't repeat the error[<kind>] tag */
+            if (strncmp(disp, "error[", 6) == 0) {
+                const char *close = strchr(disp, ']');
+                if (close && close[1] == ':' && close[2] == ' ') disp = close + 3;
+                else if (close && close[1] == ':') disp = close + 2;
+            }
+            if (d->col > 0)
+                fprintf(stderr, "%s:%d:%d: error[catch_error:%s]: %s\n", file, d->line, d->col, cat, disp);
+            else
+                fprintf(stderr, "%s:%d: error[catch_error:%s]: %s\n", file, d->line, cat, disp);
+            const char *srcline = source_line(file, d->line);
+            if (srcline && d->col > 0) {
+                int boff = col_to_byte(srcline, d->col);
+                int span = 0;
+                const unsigned char *pp = (const unsigned char *)srcline + boff;
+                while (isalnum(pp[span]) || pp[span] == '_') span++;
+                if (span == 0) span = 1;
+                fprintf(stderr, "    %s\n", srcline);
+                fputs("    ", stderr);
+                for (int ci = 1; ci < d->col; ci++) fputc(' ', stderr);
+                for (int ci = 0; ci < span; ci++) fputc('^', stderr);
+                fputc('\n', stderr);
+            }
+            if (g_diag_suggestion)
+                fprintf(stderr, "    = help: did you mean '%s'?\n", g_diag_suggestion);
+            g_diag_suggestion = NULL;
+            prev_file = d->file; prev_line = d->line; prev_col = d->col; prev_msg = d->msg;
+            shown++;
+        }
+        if (g_ct_diag_overflow > 0)
+            fprintf(stderr, "catch_error: ... and %d more error(s) not shown (too many to list)\n",
+                    g_ct_diag_overflow);
+        fprintf(stderr, "catch_error: %d error(s) -- program not run\n", shown);
+    }
+    exit(1);
+}
+
+static void validate_program(Program *prog) {
+    int catch_mode = prog->imported_catch_error != 0;
+    int prev_collect = g_ct_collect;
+    int prev_catch_mode = g_catch_mode;
+    if (catch_mode) { g_ct_collect = 1; g_catch_mode = 1; }
+    catch_validate_markers(prog);
+    {
+        int done = 0;
+        jmp_buf *save_trap = g_diag_trap;
+        jmp_buf rec;
+        if (catch_mode && !g_diag_trap) {
+            g_diag_trap = &rec;
+            if (setjmp(rec) != 0) done = 1;
+        }
+        if (!done) {
+            for (int i = 0; i < prog->func_count; i++)
+                for (int j = i + 1; j < prog->func_count; j++)
+                    if (strcmp(prog->funcs[i].name, prog->funcs[j].name) == 0)
+                        fail_at(prog->funcs[j].line, "duplicate function '%s' (first defined on line %d)",
+                                prog->funcs[j].name, prog->funcs[i].line);
+        }
+        g_diag_trap = save_trap;
+    }
     for (int i = 0; i < prog->top_count; i++) {
         if (g_ct_collect) {
             jmp_buf *save_trap = g_diag_trap;
@@ -24634,12 +25183,37 @@ static void validate_program(Program *prog) {
             jmp_buf *save_trap = g_diag_trap;
             jmp_buf rec;
             g_diag_trap = &rec;
-            if (setjmp(rec) == 0) validate_stmt(prog->funcs[i].body);
+            if (setjmp(rec) == 0) {
+                if (g_catch_mode && prog->funcs[i].body) {
+                    for (int j = 0; j < prog->funcs[i].body->count; j++) {
+                        jmp_buf *save_trap2 = g_diag_trap;
+                        jmp_buf rec2;
+                        g_diag_trap = &rec2;
+                        if (setjmp(rec2) == 0)
+                            validate_stmt(prog->funcs[i].body->stmts[j]);
+                        g_diag_trap = save_trap2;
+                    }
+                } else {
+                    validate_stmt(prog->funcs[i].body);
+                }
+            }
             g_diag_trap = save_trap;
         } else validate_stmt(prog->funcs[i].body);
     }
-    validate_interfaces(prog);
+    {
+        int done = 0;
+        jmp_buf *save_trap = g_diag_trap;
+        jmp_buf rec;
+        if (catch_mode && !g_diag_trap) {
+            g_diag_trap = &rec;
+            if (setjmp(rec) != 0) done = 1;
+        }
+        if (!done) validate_interfaces(prog);
+        g_diag_trap = save_trap;
+    }
     type_check_program(prog);
+    g_ct_collect = prev_collect;
+    g_catch_mode = prev_catch_mode;
 }
 
 /* ------------------------------------------------------------------ */
@@ -24924,6 +25498,7 @@ static Program load_recursive(const char *path, const char *provenance, LoadSet 
         prog.imported_http |= sub.imported_http;
         prog.imported_uuid |= sub.imported_uuid;
         prog.imported_map |= sub.imported_map;
+        prog.imported_catch_error |= sub.imported_catch_error;
         prog.imported_flipper |= sub.imported_flipper;
         free(candidate);
     }
@@ -25195,6 +25770,7 @@ static int do_build(const char *target, const char *out_override, int to_stdout)
     Program *save_prog = g_prog;
     g_prog = &prog;
     validate_program(&prog);
+    catch_cli_finish(&prog, entry_path);
 
     if (out_override) snprintf(out_name, sizeof out_name, "%s", out_override);
     /* Find the entry's own source (for the bundle header comment). */
@@ -25966,7 +26542,7 @@ static int do_fmt(const char *path, int check_only, int to_stdout) {
 
 typedef struct {
     int funcs, classes, enums, ifaces, tops;
-    int qk, er, io, lx, ci, gu, so, esp, ard, rpi, fs, ai, sq, sy, co, ha, js, cc, tm, wf, bl, fl, rx, cz, ht, uu, mp;
+    int qk, er, io, lx, ci, gu, so, esp, ard, rpi, fs, ai, sq, sy, co, ha, js, cc, tm, wf, bl, fl, rx, cz, ht, uu, mp, ce;
 } ReplSnap;
 
 static ReplSnap g_repl_snap;
@@ -26004,6 +26580,7 @@ static void repl_snapshot(Program *p) {
     g_repl_snap.uu = p->imported_uuid;
     g_repl_snap.mp = p->imported_map;
     g_repl_snap.fl = p->imported_flipper;
+    g_repl_snap.ce = p->imported_catch_error;
 }
 
 static void repl_rollback(Program *p) {
@@ -26038,6 +26615,7 @@ static void repl_rollback(Program *p) {
     p->imported_http = g_repl_snap.ht;
     p->imported_uuid = g_repl_snap.uu;
     p->imported_map = g_repl_snap.mp;
+    p->imported_catch_error = g_repl_snap.ce;
     p->imported_flipper = g_repl_snap.fl;
 }
 
@@ -27440,6 +28018,7 @@ static void lsp_emit_completions(StrBuf *sb, const char *txt, int *first_io) {
         {"http", 3, {"http_get", "http_post", "http_status", NULL}},
         {"uuid", 3, {"make_uuid", NULL}},
         {"map", 3, {"make_map", "map_put", "map_get", "map_get_or", "map_has", "map_delete", "map_len", "map_keys", NULL}},
+        {"catch_error", 3, {"catch_error", "end_catch", NULL}},
         {"esp32", 14, {"pin", "led", "serial", "i2c", "spi", "wifi", "bluetooth", NULL}},
         {"arduino", 14, {"pin", "led", "serial", "i2c", "spi", "pwm", "adc", NULL}},
         {"raspberrypi", 14, {"pin", "led", "serial", "i2c", "spi", "gpio", NULL}},
@@ -27672,6 +28251,8 @@ static void lsp_emit_signature_help(StrBuf *sb, const char *txt, size_t cursor) 
         {"map_len", "map_len(m: map) -> i64", {"m: map", NULL}},
         {"map_keys", "map_keys(m: map) -> [string]", {"m: map", NULL}},
         {"sprint", "sprint(format: str, ...) -> string", {"format: str", "...", NULL}},
+        {"catch_error", "catch_error(main)", {"main", NULL}},
+        {"end_catch", "end_catch(main)", {"main", NULL}},
     };
     for (size_t k = 0; k < sizeof(known) / sizeof(known[0]); k++) {
         if (strcmp(callee, known[k].name) != 0) continue;
@@ -29865,7 +30446,8 @@ static void print_usage(FILE *out) {
         "    rolang::import::<compress>   enables compressed/decompressed (zlib, base64 text)\n"
         "    rolang::import::<http>       enables http_get/http_post/http_status (libcurl)\n"
         "    rolang::import::<uuid>       enables make_uuid()\n"
-        "    rolang::import::<map>        enables make_map/map_put/map_get/map_has/map_delete/map_len/map_keys\n",
+        "    rolang::import::<map>        enables make_map/map_put/map_get/map_has/map_delete/map_len/map_keys\n"
+        "    rolang::import::<catch_error> enables catch_error(main); ... end_catch(main); (report every error before anything runs)\n",
         ROLANG_VERSION);
 }
 
@@ -29995,6 +30577,14 @@ int main(int argc, char **argv) {
         return 2;
     }
     const char *cmd = argv[1];
+    /* catch_error collection may run for the file-running commands
+     * (never REPL/LSP, which own their diagnostics). */
+    g_catch_cli = strcmp(cmd, "repl") != 0 && strcmp(cmd, "lsp") != 0 &&
+                  strcmp(cmd, "new") != 0 && strcmp(cmd, "init") != 0 &&
+                  strcmp(cmd, "fmt") != 0 && strcmp(cmd, "--help") != 0 &&
+                  strcmp(cmd, "-h") != 0 && strcmp(cmd, "help") != 0 &&
+                  strcmp(cmd, "--version") != 0 && strcmp(cmd, "-V") != 0 &&
+                  strcmp(cmd, "version") != 0;
 
     if (strcmp(cmd, "--help") == 0 || strcmp(cmd, "-h") == 0 || strcmp(cmd, "help") == 0) {
         print_usage(stdout);
@@ -30092,6 +30682,7 @@ int main(int argc, char **argv) {
         Program prog = load_program(src);
         g_prog = &prog;
         validate_program(&prog);
+        catch_cli_finish(&prog, src);
         FuncDef *mfn = find_function("main");
         if (!mfn)
             fail_at(1, "no entry point found (every RoLang program needs: stack->main() { ... })");
@@ -30244,18 +30835,20 @@ int main(int argc, char **argv) {
     Program prog = load_program(path);
     g_prog = &prog;
     validate_program(&prog);
+    catch_cli_finish(&prog, path);
 
     if (!run_it) {
         if (g_diag_json) {
             printf("{\"file\": \"%s\", \"ok\": true}\n", path);
             return 0;
         }
-        printf("%s: ok (RoLang %s, %d function(s)%s%s%s%s)\n", path, ROLANG_VERSION,
+        printf("%s: ok (RoLang %s, %d function(s)%s%s%s%s%s)\n", path, ROLANG_VERSION,
                prog.func_count,
                prog.imported_quickprt ? ", quickprt imported" : "",
                prog.imported_errors ? ", errors imported" : "",
                prog.imported_io ? ", io imported" : "",
-               prog.imported_linux ? ", linux imported" : "");
+               prog.imported_linux ? ", linux imported" : "",
+               prog.imported_catch_error ? ", catch_error imported" : "");
         return 0;
     }
 

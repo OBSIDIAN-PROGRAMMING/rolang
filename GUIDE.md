@@ -1,6 +1,6 @@
 # ![RoLang icon](assets/rolang.svg) RoLang Crash Course
 
-Learn RoLang 1.3.0 by running tiny programs. Every snippet below is a
+Learn RoLang 1.3.1 by running tiny programs. Every snippet below is a
 complete file you can copy, check, and run as-is — one snippet in the
 mutability section (§3) is *intentionally* wrong and shows the real
 compiler error, and one in §9 exits at runtime on purpose, because seeing
@@ -28,7 +28,7 @@ RoLang mixes three languages you may know:
 | Rust | immutable `let`, `let mut`, `fn`-style typed signatures with `->`, ranges `0..10`, `{}` placeholders |
 | Go | `:=` short declarations, `defer`, `for init; cond; post`, the `string` type |
 | C | semicolons, `++`/`--`, `+=`, operator precedence, `main`'s return value as exit code |
-| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `roply` (Rust `impl`, renamed), exactly twenty-two imports |
+| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `roply` (Rust `impl`, renamed), exactly twenty-three imports |
 
 ### Your first program
 
@@ -53,7 +53,7 @@ Rules baked into those 5 lines:
 
 ---
 
-## 1. Imports — there are only twenty-two
+## 1. Imports — there are only twenty-three
 
 ```ro
 rolang::import::<quickprt>  // prt_, prt, eprt_, eprt
@@ -78,6 +78,7 @@ rolang::import::<compress>   // compressed/decompressed (§10.25)
 rolang::import::<http>       // http_get/http_post/http_status (§10.26)
 rolang::import::<uuid>       // make_uuid() (§10.27)
 rolang::import::<map>        // make_map/map_put/map_get/map_keys (§10.28)
+rolang::import::<catch_error> // catch_error(main); ... end_catch(main); — report EVERY error before running (§10.29)
 rolang::import::<./lib>     // a module file (§11)
 ```
 
@@ -85,6 +86,32 @@ Each import goes on its own line at the top. Using a feature without its
 import is a compile error that shows you the line to add. Importing
 anything else (e.g. `rolang::import::<fmt>`) is rejected. Source files
 are UTF-8; a leading BOM and CRLF line endings are accepted.
+
+### `catch_error` — every error before anything runs
+
+Separate from the `errors` import, `catch_error` brackets `main` so
+the compiler reports **all** errors (syntax, types, undefined names,
+literal division by zero, literal out-of-bounds indexes, ...) sorted
+and categorized, then refuses to run if there is even one:
+
+```ro
+rolang::import::<quickprt>
+rolang::import::<catch_error>
+
+stack->main() {
+    catch_error(main);
+    prt_("checked, then run");
+    end_catch(main);
+}}
+```
+
+`catch_error(main);` must be the first statement in `stack->main()`
+and `end_catch(main);` the last. Writing either without the import,
+or importing without both markers, is an error. Between the markers
+a signal guard also turns hard faults (division traps, null
+dereferences, aborts) into `error[catch_error:<kind>]` messages.
+Programs that don't import it behave exactly as before. Full rules:
+SPEC §10.29.
 
 ---
 

@@ -1,0 +1,99 @@
+{
+  "name": "rolang",
+  "displayName": "RoLang",
+  "description": "RoLang language support: syntax highlighting, snippets, run/check/format commands, and LSP (diagnostics, hover, definition, references, completion, rename).",
+  "version": "1.6.0",
+  "publisher": "rolang-programmimg",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Linters"
+  ],
+  "keywords": [
+    "rolang",
+    "programming language",
+    "lsp"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:rolang"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "rolang",
+        "aliases": [
+          "RoLang",
+          "rolang"
+        ],
+        "extensions": [
+          ".ro"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "rolang",
+        "scopeName": "source.rolang",
+        "path": "./syntaxes/rolang.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "rolang",
+        "path": "./snippets/rolang.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "rolang.runFile",
+        "title": "RoLang: Run Current File"
+      },
+      {
+        "command": "rolang.checkFile",
+        "title": "RoLang: Check Current File"
+      },
+      {
+        "command": "rolang.formatFile",
+        "title": "RoLang: Format Current File"
+      },
+      {
+        "command": "rolang.restartLsp",
+        "title": "RoLang: Restart Language Server"
+      }
+    ],
+    "configuration": {
+      "title": "RoLang",
+      "properties": {
+        "rolang.path": {
+          "type": "string",
+          "default": "rolang",
+          "description": "Path to the rolang binary (used for run/check/format and for the language server)."
+        },
+        "rolang.enableLsp": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start the rolang language server (rolang lsp) for diagnostics, hover, definition, completion, and rename."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.3.3"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^8.1.0"
+  }
+}

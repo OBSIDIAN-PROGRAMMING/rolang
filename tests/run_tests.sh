@@ -4663,6 +4663,42 @@ else
     cat "$TMP/init_out.txt" 2>/dev/null
 fi
 
+# --- editor files (F) ---------------------------------------------------------
+if command -v python3 >/dev/null 2>&1; then
+    if python3 - "$ROOT/editor/vscode" <<'PYEOF'
+import json, re, sys
+base = sys.argv[1]
+pkg = json.load(open(f"{base}/package.json"))
+grammar = json.load(open(f"{base}/syntaxes/rolang.tmLanguage.json"))
+json.load(open(f"{base}/language-configuration.json"))
+json.load(open(f"{base}/snippets/rolang.json"))
+assert pkg["contributes"]["grammars"][0]["scopeName"] == grammar["scopeName"]
+assert grammar["scopeName"] == "source.rolang"
+def walk(o):
+    if isinstance(o, dict):
+        for k, v in o.items():
+            if k in ("match", "begin", "end") and isinstance(v, str):
+                re.compile(v)
+            walk(v)
+    elif isinstance(o, list):
+        for x in o:
+            walk(x)
+walk(grammar)
+PYEOF
+    then
+        pass "F: VS Code extension JSON valid, grammar scope matches"
+    else
+        bad "F: VS Code extension JSON valid, grammar scope matches"
+    fi
+else
+    pass "F: VS Code extension JSON valid, grammar scope matches (skipped: no python3)"
+fi
+if sh -n "$ROOT/install.sh" >/dev/null 2>&1 && bash -n "$ROOT/packaging/PKGBUILD" >/dev/null 2>&1; then
+    pass "F: install.sh and PKGBUILD parse"
+else
+    bad "F: install.sh and PKGBUILD parse"
+fi
+
 # --- summary ------------------------------------------------------------------
 echo
 if [ "$failures" = 0 ]; then

@@ -1,0 +1,31 @@
+# Maintainer: RoLang contributors
+# Arch Linux package for RoLang, built from the tagged source tarball.
+# Copy to an AUR checkout or build locally with `makepkg -si`.
+pkgname=rolang
+pkgver=1.6.0
+pkgrel=1
+pkgdesc="A tiny programming language built in C, mixing C, Rust and Go syntax"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Rolang-Programmimg/rolang"
+license=('MIT')
+makedepends=('gcc' 'make')
+depends=('glibc' 'zlib')
+# Regenerate after tagging: sha256sum of the v${pkgver} source tarball.
+source=("$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cd "$srcdir/rolang-$pkgver"
+    make
+}
+
+check() {
+    cd "$srcdir/rolang-$pkgver"
+    make test
+}
+
+package() {
+    cd "$srcdir/rolang-$pkgver"
+    make DESTDIR="$pkgdir" PREFIX=/usr install
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

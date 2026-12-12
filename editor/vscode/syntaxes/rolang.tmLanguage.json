@@ -1,0 +1,151 @@
+{
+  "name": "RoLang",
+  "scopeName": "source.rolang",
+  "fileTypes": ["ro"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#imports" },
+    { "include": "#strings" },
+    { "include": "#chars" },
+    { "include": "#numbers" },
+    { "include": "#function-definitions" },
+    { "include": "#type-definitions" },
+    { "include": "#color-mod" },
+    { "include": "#enum-variant" },
+    { "include": "#color-vars" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#booleans" },
+    { "include": "#builtins" },
+    { "include": "#method-calls" },
+    { "include": "#class-names" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.rolang",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.rolang",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "imports": {
+      "name": "meta.import.rolang",
+      "begin": "\\b(rolang::(?:import|mod)::<<)",
+      "end": ">",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.import.rolang" }
+      },
+      "patterns": [
+        {
+          "name": "string.unquoted.rolang",
+          "match": "[A-Za-z0-9_./-]+"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.rolang",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.rolang",
+          "match": "\\\\."
+        },
+        {
+          "name": "constant.other.placeholder.rolang",
+          "match": "\\{\\{[^{}]*\\}\\}|\\{\\{|\\}\\}|\\{[^{}]*\\}"
+        }
+      ]
+    },
+    "chars": {
+      "name": "constant.character.rolang",
+      "match": "'(?:\\\\.|[^'\\\\])'"
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.rolang",
+          "match": "\\b[0-9][0-9_]*\\.[0-9_]+(?:[eE][+-]?[0-9]+)?\\b"
+        },
+        {
+          "name": "constant.numeric.hex.rolang",
+          "match": "\\b0[xX][0-9a-fA-F_]+\\b"
+        },
+        {
+          "name": "constant.numeric.integer.rolang",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "function-definitions": {
+      "match": "\\b(build->|stack->)\\s*([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.control.rolang" },
+        "2": { "name": "entity.name.function.rolang" }
+      }
+    },
+    "type-definitions": {
+      "match": "\\b(build->class|class|enum|interface)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.control.rolang" },
+        "2": { "name": "entity.name.type.rolang" }
+      }
+    },
+    "color-mod": {
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)::(mod)::<([A-Za-z_][A-Za-z0-9_]*)>",
+      "captures": {
+        "1": { "name": "support.constant.rolang" },
+        "2": { "name": "keyword.control.rolang" },
+        "3": { "name": "variable.language.rolang" }
+      }
+    },
+    "enum-variant": {
+      "match": "\\b([A-Z][A-Za-z0-9_]*)::([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "entity.name.type.rolang" },
+        "2": { "name": "constant.language.rolang" }
+      }
+    },
+    "color-vars": {
+      "name": "support.constant.rolang",
+      "match": "\\b(?:color|style)_[a-z_]*\\b"
+    },
+    "keywords": {
+      "name": "keyword.control.rolang",
+      "match": "\\b(?:build->class|build->|stack->|let|mut|class|pub|enum|consultate::|interface|super|return|if|else|while|for|in|break|continue|defer|const|match|go|cli|command|flag|option|argument|window|label|button|entry|checkbox|close|about|as|default|checked|set_client|set_server|udp|connect|accept|send|receive|timeout|probe|scan|spawn|setup|loop|every|pin|led|pwm|analog|touch|serial|i2c|spi|wifi|bluetooth|simulate|camera|display)\\b"
+    },
+    "types": {
+      "name": "storage.type.rolang",
+      "match": "\\b(?:i8|i16|i32|i64|u8|u16|u32|u64|isize|usize|f32|f64|bool|string|str|char|void|int|float)\\b"
+    },
+    "booleans": {
+      "name": "constant.language.rolang",
+      "match": "\\b(?:true|false)\\b"
+    },
+    "builtins": {
+      "name": "support.function.rolang",
+      "match": "\\b(?:eprt_[a-z][a-z0-9_]*|eprt_|eprt|prt_|prt|catch_error|end_catch|ex_cmd_|ex_cmd|ex_lang|readln|read_file|write_file|write_file_newline|file_exists|file_size|parse_i64|parse_f64|chr|ord|sprint|sqrt|pow|floor|ceil|abs|min|max|hostname|create_password|name_and_start_wifi|name_and_start_blues|start_wifi_hotspot|stop_wifi_hotspot|wifi_hotspot_active|set_bluetooth_discoverable|bluetooth_name|regex_match|regex_find|regex_groups|compressed|decompressed|http_get|http_post|http_status|make_uuid|make_map|map_put|map_get|map_get_or|map_has|map_delete|map_len|map_keys|byte_len|byte_at|find_byte|byte_slice|create_file|open_file|close_file|read_text|list_files|open_database|close_database|start_coding|end_code)\\??\\s*(?=\\()|\\b(?:ok|err_[a-z][a-z0-9_]*)\\s*(?=\\()"
+    },
+    "method-calls": {
+      "match": "(?<=\\.)\\b([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+      "captures": {
+        "1": { "name": "support.function.rolang" }
+      }
+    },
+    "class-names": {
+      "name": "entity.name.type.rolang",
+      "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+    },
+    "operators": {
+      "name": "keyword.operator.rolang",
+      "match": ":=|->|=>|::|\\+\\+|--|\\+=|-=|\\*=|/=|%=|==|!=|<=|>=|&&|\\|\\||<<|>>|\\.\\.=|\\.\\."
+    }
+  }
+}

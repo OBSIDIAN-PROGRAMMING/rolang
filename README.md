@@ -63,6 +63,8 @@ pi = 3.14
 ## Build and run
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/Rolang-Programmimg/rolang/main/install.sh | sh
+# ...or build from source:
 make                # builds ./rolang from src/rolang.c (C11, one file)
 make install        # installs to ~/.local/bin/rolang (no sudo needed)
 make test           # runs the test suite
@@ -659,6 +661,14 @@ RoLang comes with a little icon and full editor support in
   (`grammar.js` + highlight queries, validated against every example) —
   point `nvim-treesitter` at that directory for tree-sitter highlighting
   and folding. Regenerate the parser with `tree-sitter generate` there.
+- **VS Code extension** in [`editor/vscode/`](editor/vscode/) — TextMate
+  grammar, snippets, run/check/format commands, and an LSP client for
+  `rolang lsp` (diagnostics, hover, definition, completion, rename).
+  Build with `npm install && npm run compile` there, then F5 or
+  `vsce package`.
+
+Packaging templates live in [`packaging/`](packaging/): an Arch
+`PKGBUILD` and a Homebrew formula (checksums are filled in per release).
 
 On this machine they are already installed:
 

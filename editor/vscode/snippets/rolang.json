@@ -1,0 +1,79 @@
+{
+  "Main with quickprt": {
+    "prefix": "main",
+    "description": "rolang::import::<quickprt> + stack->main()",
+    "body": [
+      "rolang::import::<quickprt>",
+      "",
+      "stack->main() {",
+      "\t$0",
+      "  }",
+      "}"
+    ]
+  },
+  "Import quickprt": {
+    "prefix": "imp",
+    "description": "rolang::import::<quickprt>",
+    "body": ["rolang::import::<quickprt>"]
+  },
+  "Function": {
+    "prefix": "fn",
+    "description": "build-> name(...) -> type { ... }}",
+    "body": [
+      "build-> ${1:name}(${2:x}: ${3:i64}) -> ${4:i64} {",
+      "\t$0",
+      "  }",
+      "}"
+    ]
+  },
+  "Class": {
+    "prefix": "class",
+    "description": "class Name { field: type; }}",
+    "body": [
+      "class ${1:Name} {",
+      "\t${2:field}: ${3:i64};",
+      "  }",
+      "}"
+    ]
+  },
+  "Let mutable": {
+    "prefix": "letmut",
+    "description": "let mut name: type = value;",
+    "body": "let mut ${1:name}: ${2:i64} = ${3:0};"
+  },
+  "Short declaration": {
+    "prefix": "let",
+    "description": "name := value;",
+    "body": "let ${1:name} := ${2:0};"
+  },
+  "Print": {
+    "prefix": "prt",
+    "description": "prt_(\"...\", args);",
+    "body": "prt_(\"${1:message}\", ${2:args});"
+  },
+  "If": {
+    "prefix": "if",
+    "description": "if cond { ... }}",
+    "body": [
+      "if ${1:cond} {",
+      "\t$0",
+      "  }",
+      "}"
+    ]
+  },
+  "For range": {
+    "prefix": "for",
+    "description": "for i in 0..n { ... }}",
+    "body": [
+      "for ${1:i} in ${2:0}..${3:10} {",
+      "\t$0",
+      "  }",
+      "}"
+    ]
+  },
+  "Colored print": {
+    "prefix": "color",
+    "description": "colorgirl: print text in a color (needs rolang::mod::<colorgirl>)",
+    "body": "prt_(\"{}${1:text}{}\", ${2:color_red}, ${3:color_reset});"
+  }
+}

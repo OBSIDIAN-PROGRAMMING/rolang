@@ -72,7 +72,7 @@ class Box<T>: Getter<T> {
   }
 }
 
-build=class-> Box {
+build->class Box {
     build-> get(self) -> T { return self.value; }}
     build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
   }

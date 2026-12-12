@@ -90,7 +90,7 @@ rolang --version
 | `eprt_<kind>("...", args);`                   | RoLang | warning: `error[<kind>]: ...` to stderr, keeps going (needs `errors` import) |
 | `eprt_<kind>?("...", args);`                  | RoLang | fatal: same line, then exit with the kind's code |
 | `class Point { x: i64; ... }}`                 | RoLang | declares a class's fields (data)                |
-| `build=class-> Point { build-> m(self) { ... }} }}`     | RoLang | adds methods to a class (Rust `impl`, renamed)  |
+| `build->class Point { build-> m(self) { ... }} }}`     | RoLang | adds methods to a class (Rust `impl`, renamed)  |
 | `Point(3, 4)`, `Point.new(3, 4)`, `p.x`, `p.m()` | RoLang | construct, read a field, call a method          |
 | `[1, 2, 3]`, `xs[i]`, `xs.len`, `xs.push(v)`  | RoLang | dynamic arrays `[T]`; index, length, push/pop   |
 | `for x in xs { ... }}`, `s[i]`, `s.len`        | RoLang | iterate arrays/strings; string index → `char`   |
@@ -216,10 +216,10 @@ All the kinds (`eprt_<kind>`, exit code shown is for the `?` form):
 
 See [`examples/errors.ro`](examples/errors.ro) for a runnable tour.
 
-## classes & build=class-> — data and behavior
+## classes & build->class — data and behavior
 
 Like Rust, a class is declared in two parts: `class` holds the **fields**
-(the data), and `build=class->` — RoLang's word for Rust's `impl` — holds the
+(the data), and `build->class` — RoLang's word for Rust's `impl` — holds the
 **methods** (the behavior):
 
 ```ro
@@ -228,7 +228,7 @@ class Point {
     y: i64;
   }}
 
-build=class-> Point {
+build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }}
@@ -242,7 +242,7 @@ build=class-> Point {
   assigned (`p.x = 9;`, `p.x += 1;`, `p.x++;`); a plain field is immutable
   and assigning it is an error — unless the assignment happens in a
   `mut self` method, which may assign any field of its own object.
-- **Methods:** inside a `build=class->` block, `build-> name(self, ...)` — `self`
+- **Methods:** inside a `build->class` block, `build-> name(self, ...)` — `self`
   is the object the method was called on (write `mut self` for the
   mutating kind; `self` may also be omitted entirely, it is still there).
   Call with `p.dist2()`. Methods can call other methods (`self.other()`),
@@ -254,7 +254,7 @@ build=class-> Point {
   `==`/`!=` on objects compare identity. Inheritance (`class Dog : Animal`),
   `super` calls, and conformance-checked interfaces are part of 1.0.
 
-Methods in a `class` block, or fields in a `build=class->` block, are errors that
+Methods in a `class` block, or fields in a `build->class` block, are errors that
 point you to the right block. See [`examples/classes.ro`](examples/classes.ro).
 
 ## Arrays & strings
@@ -598,7 +598,7 @@ static type check), then transpiles the checked AST to C11
 (`src/emit.c`) and invokes your C compiler. Compiled programs match
 the interpreter exactly — same output, same `error[<kind>]` lines,
 same exit codes — which the test suite verifies for every example.
-Features map naturally: classes to structs, `build=class->` methods to
+Features map naturally: classes to structs, `build->class` methods to
 free functions taking `self`, arrays to heap structs, `Result`s to
 by-value structs, `defer` to heap defer contexts run at every exit
 path, and `?` propagation to a goto into the function's cleanup
@@ -688,7 +688,7 @@ source (.ro) → lexer → tokens → parser → AST → static type checker
 ```
 
 The language is defined by [`SPEC.md`](SPEC.md) (the 1.0 series): grammar,
-types, mutability, classes/`build=class->`, imports, error kinds/exit codes,
+types, mutability, classes/`build->class`, imports, error kinds/exit codes,
 and exactly what `rolang check` guarantees. Since 0.2 the checker runs
 before `run` too, so type/mutability/arity/field mistakes are compile
 errors (exit 4 for type errors) instead of runtime surprises. Since

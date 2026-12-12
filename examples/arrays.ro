@@ -9,7 +9,7 @@ class Point {
   }
 }
 
-build=class-> Point {
+build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }

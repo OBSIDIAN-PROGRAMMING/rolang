@@ -2771,10 +2771,6 @@
     "named": false
   },
   {
-    "type": "build=class->",
-    "named": false
-  },
-  {
     "type": "button",
     "named": false
   },

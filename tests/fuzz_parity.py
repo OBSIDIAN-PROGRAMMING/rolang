@@ -110,7 +110,7 @@ class Gen:
         lines.append("    mut first: i64;")
         lines.append("    second: i64;")
         lines.append("}}")
-        lines.append("build=class-> Pair {")
+        lines.append("build->class Pair {")
         lines.append("    build-> total(self) -> i64 { return self.first + self.second; }}")
         lines.append("    build-> bump(mut self, by: i64) { self.first += by; }}")
         lines.append("}}")

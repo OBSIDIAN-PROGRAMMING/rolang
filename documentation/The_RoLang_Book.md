@@ -2,7 +2,7 @@
 
 ### Learn RoLang by running it: core syntax, twenty-three imports, five mods, and one very large program
 
-*RoLang 1.5.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
+*RoLang 1.5.1 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
 ![RoLang at a glance: core, imports, mods](images/language-map.svg)
 
@@ -29,7 +29,7 @@ is one `rolang run` away.
 ```sh
 make -C ~/Projects/rolang        # builds ./rolang (single C11 file, src/rolang.c)
 make -C ~/Projects/rolang install # installs ~/.local/bin/rolang
-rolang --version                 # rolang 1.3.1
+rolang --version                 # rolang 1.5.1
 ```
 
 ---
@@ -224,7 +224,7 @@ prt_("arr={} point={}", [1, 2, 3], Point(3, 4));
 Every spec is in `examples/formats.ro`. A wrong placeholder count
 or spec is a *compile-time* error.
 
-### Classes and `build=class->`
+### Classes and `build->class`
 
 Data and behavior are declared separately, C++-style:
 
@@ -238,7 +238,7 @@ class Counter {
     mut value: i64;  // a `mut` field can be assigned later
   }
 }
-build=class-> Point {
+build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
@@ -250,7 +250,7 @@ prt_("dist2={}", p.dist2());
 ```
 
 `class` may extend (`class B: A`) and implement interfaces
-(`class C: Getter<i64>`); `build=class->` methods dispatch virtually.
+(`class C: Getter<i64>`); `build->class` methods dispatch virtually.
 Construction is `Point(3, 4)` or `Point.new(3, 4)`. See
 `examples/classes.ro` and the `Point` at the top of
 `examples/arrays.ro`.
@@ -1492,7 +1492,7 @@ class Point {
   }
 }
 
-build=class-> Point {
+build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
@@ -1630,7 +1630,7 @@ stack->main() {
 ```ro
 // classes.ro -- classes like Rust structs + impl, but RoLang style:
 //   class Point { ... }   declares the fields (the data)
-//   build=class-> Point { ... }   adds the methods (the behavior) -- Rust's `impl`, renamed
+//   build->class Point { ... }   adds the methods (the behavior) -- Rust's `impl`, renamed
 // Run it with: rolang run examples/classes.ro
 rolang::import::<quickprt>
 
@@ -1658,8 +1658,8 @@ class BankAccount {
   }
 }
 
-// --- the build=class-> block: methods only, `self` is the object ---
-build=class-> Point {
+// --- the build->class block: methods only, `self` is the object ---
+build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
@@ -1667,7 +1667,7 @@ build=class-> Point {
   }
 }
 
-build=class-> Line {
+build->class Line {
     build-> length2(self) -> i64 {
         let dx: i64 = self.b.x - self.a.x;
         let dy: i64 = self.b.y - self.a.y;
@@ -1677,7 +1677,7 @@ build=class-> Line {
   }
 }
 
-build=class-> Counter {
+build->class Counter {
     build-> inc(self) {
         self.value += 1;  // mut field: fine through a plain `self`
       }
@@ -1693,7 +1693,7 @@ build=class-> Counter {
   }
 }
 
-build=class-> BankAccount {
+build->class BankAccount {
     build-> deposit(mut self, amount: i64) {
         self.balance += amount;
       }
@@ -2243,7 +2243,7 @@ stack->main() {
 // Imports (all seventeen: quickprt, errors, io, linux, CLI, GUI,
 // socket, filesys, ai, sql, systemproc, hashit, json,
 // thread/multiproc/asyncio, time, wifi, blues) and mods (code, esp32,
-// arduino, raspberrypi, flipper); functions, classes + build=class->,
+// arduino, raspberrypi, flipper); functions, classes + build->class,
 // generics (interfaces, bounds, generic methods), closures, enums +
 // consultate::, arrays, strings, loops in all forms, defer,
 // Result + `?` propagation, io builtins, linux execution, CLI blocks,
@@ -2280,14 +2280,14 @@ rolang::mod::<flipper>
 let mut score: i64 = 0;               // Rust-style let mut global
 pub let app_name: string = "RoLang";  // pub global (visible to modules)
 
-// ---------- classes: `class` = fields, `build=class->` = methods (Rust impl, renamed) ----------
+// ---------- classes: `class` = fields, `build->class` = methods (Rust impl, renamed) ----------
 class Point {
     x: i64;
     y: i64;
   }
 }
 
-build=class-> Point {
+build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
@@ -2302,7 +2302,7 @@ class BankAccount {
   }
 }
 
-build=class-> BankAccount {
+build->class BankAccount {
     build-> deposit(mut self, amount: i64) {
         self.balance += amount;
         self.history.push(amount);
@@ -2332,7 +2332,7 @@ class Box<T>: Getter<T> {
   }
 }
 
-build=class-> Box {
+build->class Box {
     build-> get(self) -> T { return self.value; }}
     build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
   }
@@ -2861,7 +2861,7 @@ rolang::mod::<raspberrypi>
 build-> first<T>(xs: [T]) -> T { return xs[0]; }}
 
 class Box<T> { mut value: T; }}
-build=class-> Box { build-> get(self) -> T { return self.value; }} }}
+build->class Box { build-> get(self) -> T { return self.value; }} }}
 
 enum Option<T> { Some(T), None }}
 
@@ -3468,7 +3468,7 @@ interface Getter<T> { build-> get(self) -> T; }
 }
 class Box<T>: Getter<T> { mut value: T; }
 }
-build=class-> Box {
+build->class Box {
     build-> get(self) -> T { return self.value; }}
     build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
   }
@@ -4953,7 +4953,7 @@ class Box<T>: Getter<T> {
   }
 }
 
-build=class-> Box {
+build->class Box {
     build-> get(self) -> T { return self.value; }}
     build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
   }
@@ -5834,7 +5834,7 @@ rolang debug <file.ro>      run under the RoStudio debugger protocol
                              ROSTUDIO_DEBUG_BREAKPOINTS,
                              ROSTUDIO_DEBUG_STOP_ON_ENTRY=1,
                              ROSTUDIO_DEBUG_BREAK_ON_ERROR=1)
-rolang --version            print the version (1.3.1)
+rolang --version            print the version (1.5.1)
 rolang --help               the built-in help, including the import list
 ```
 

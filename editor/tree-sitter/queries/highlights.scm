@@ -5,7 +5,6 @@
   "build->"
   "stack->"
   "class"
-  "build=class->"
   "enum"
   "interface"
   "consultate::"

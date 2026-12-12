@@ -1,12 +1,12 @@
 # RoLang Language Specification
 
-**Version 1.3.1** — this document is the definition of the language.
+**Version 1.5.1** — this document is the definition of the language.
 The syntax frozen here is the 1.0 series syntax: changing it requires
 updating this file, the tests, and the examples together.
 
-1.3.1 is a bugfix release with no syntax or semantics changes:
+The 1.3.1 bugfix release made no syntax or semantics changes:
 lazy library initialization and string interning in generated
-code are now thread-safe (mutex-guarded), and compiled programs
+code are thread-safe (mutex-guarded), and compiled programs
 flush `stdout` before running subprocesses, reading lines, or
 emitting diagnostics, so combined output ordering matches the
 interpreter exactly.
@@ -26,7 +26,7 @@ is a lexer → parser → static type checker → tree-walking interpreter.
 - Identifiers: `[A-Za-z_][A-Za-z0-9_]*`.
 - Keywords (reserved, cannot be identifiers):
 
-  `let mut build stack class build=class-> pub enum interface consultate super
+  `let mut build stack class build->class pub enum interface consultate super
   return if else while for in break continue defer true false`
 
   (`fn` is **not** a keyword and using it as one is an error pointing
@@ -55,7 +55,7 @@ params       := [ param { "," param } [","] ]
 param        := ["mut"] name ":" type
 class_decl   := ["pub"] "class" name "{" { field } "}}"
 field        := ["mut"] name ":" type ";"
-build_class_block  := "build=class->" name "{" { method } "}}"
+build_class_block  := "build->class" name "{" { method } "}}"
 method       := "build->" name "(" method_params ")" ["->" type] block
 method_params:= [ ["mut"] "self" [":" type] ] [ "," params ]
 statement    := block
@@ -234,19 +234,19 @@ are compile errors; non-numeric arguments are `error[type]`
 - Using an unknown function, or calling with the wrong number of
   arguments, is a compile error.
 
-## 6. Classes and build=class->
+## 6. Classes and build->class
 
 ```ro
 class Point { x: i64; y: i64; }}            // fields (data)
-build=class-> Point { build-> dist2(self) -> i64 {  // methods (behavior)
+build->class Point { build-> dist2(self) -> i64 {  // methods (behavior)
         return self.x * self.x + self.y * self.y;
       }} }}
 ```
 
 - A `class` block declares fields only: `[mut] name: type;`.
-  A `build=class->` block adds methods to an **already declared** class
-  (multiple `build=class->` blocks for one class merge). Methods inside a
-  `class` block, or fields inside a `build=class->` block, are errors.
+  A `build->class` block adds methods to an **already declared** class
+  (multiple `build->class` blocks for one class merge). Methods inside a
+  `class` block, or fields inside a `build->class` block, are errors.
   Duplicate fields or methods are errors.
 - Construction is positional, in field-declaration order
   (`Point(3, 4)`), or Rust-style associated (`Point.new(3, 4)`).
@@ -329,30 +329,30 @@ build=class-> Point { build-> dist2(self) -> i64 {  // methods (behavior)
 
 ```ro
 class Animal { name: string; mut legs: i64; }}
-build=class-> Animal { build-> describe(self) -> string { return self.name + " has legs"; }} }}
+build->class Animal { build-> describe(self) -> string { return self.name + " has legs"; }} }}
 
 class Dog: Animal { good: bool; }}  // subclass: inherits fields + methods
-build=class-> Dog {
+build->class Dog {
     build-> describe(self) -> string { return super.describe() + " (good dog)"; }}
   }}
 
 interface Speaker { build-> speak(self) -> string; }}
 class Cat: Animal, Speaker { indoor: bool; }}
-build=class-> Cat { build-> speak(self) -> string { return "meow"; }} }}
+build->class Cat { build-> speak(self) -> string { return "meow"; }} }}
 ```
 
 - `class B : A` — B has A's fields first (constructor order), then
   its own. Method resolution is virtual: the most-derived
   definition wins, even through an `A`-typed variable.
   `super.m()` / `super.field` start lookup at the parent of the
-  defining class (the class whose `build=class->` block contains the code).
+  defining class (the class whose `build->class` block contains the code).
 - `interface I { build-> m(self, ...) -> T; ... }}` declares
   signatures only. `class C : A, I` (parent optional) must implement
   every interface method with a matching signature — checked
   statically. Interface-typed parameters dispatch virtually.
 - Substitutability: a subclass value is assignable to ancestor
   class types and to any implemented interface type.
-  `pub` methods in `build=class->` blocks are visible to importers;
+  `pub` methods in `build->class` blocks are visible to importers;
   otherwise methods follow their class's visibility.
 - Cycles in the parent chain and unknown parents/interfaces are
   compile errors.
@@ -408,13 +408,13 @@ build-> apply(f: (i64) -> i64, x: i64) -> i64 { return f(x); }}
 ```ro
 build-> first<T>(xs: [T]) -> T { return xs[0]; }}
 class Box<T> { mut value: T; }}
-build=class-> Box { build-> get(self) -> T { return self.value; }} }}
+build->class Box { build-> get(self) -> T { return self.value; }} }}
 enum Option<T> { Some(T), None }}
 ```
 
 - Generic functions (`build-> f<T, U>(...)`), generic methods
   (`build-> m<T>(...)`, called `obj.m<i64>(...)` or inferred),
-  classes (`class Box<T> { ... }}`, including `build=class->` methods and
+  classes (`class Box<T> { ... }}`, including `build->class` methods and
   generic superclasses `class Fancy<T> : Box<T>`), enums
   (`enum Option<T> { Some(T), None }}`), and interfaces
   (`interface Getter<T> { ... }}`, implemented as

@@ -726,7 +726,11 @@
       "members": [
         {
           "type": "STRING",
-          "value": "build=class->"
+          "value": "build->"
+        },
+        {
+          "type": "STRING",
+          "value": "class"
         },
         {
           "type": "FIELD",

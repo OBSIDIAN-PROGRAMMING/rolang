@@ -1,6 +1,6 @@
 // classes.ro -- classes like Rust structs + impl, but RoLang style:
 //   class Point { ... }   declares the fields (the data)
-//   build=class-> Point { ... }   adds the methods (the behavior) -- Rust's `impl`, renamed
+//   build->class Point { ... }   adds the methods (the behavior) -- Rust's `impl`, renamed
 // Run it with: rolang run examples/classes.ro
 rolang::import::<quickprt>
 
@@ -28,8 +28,8 @@ class BankAccount {
   }
 }
 
-// --- the build=class-> block: methods only, `self` is the object ---
-build=class-> Point {
+// --- the build->class block: methods only, `self` is the object ---
+build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
@@ -37,7 +37,7 @@ build=class-> Point {
   }
 }
 
-build=class-> Line {
+build->class Line {
     build-> length2(self) -> i64 {
         let dx: i64 = self.b.x - self.a.x;
         let dy: i64 = self.b.y - self.a.y;
@@ -47,7 +47,7 @@ build=class-> Line {
   }
 }
 
-build=class-> Counter {
+build->class Counter {
     build-> inc(self) {
         self.value += 1;  // mut field: fine through a plain `self`
       }
@@ -63,7 +63,7 @@ build=class-> Counter {
   }
 }
 
-build=class-> BankAccount {
+build->class BankAccount {
     build-> deposit(mut self, amount: i64) {
         self.balance += amount;
       }

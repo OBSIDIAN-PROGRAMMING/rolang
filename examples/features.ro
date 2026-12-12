@@ -23,7 +23,7 @@ rolang::mod::<raspberrypi>
 build-> first<T>(xs: [T]) -> T { return xs[0]; }}
 
 class Box<T> { mut value: T; }}
-build=class-> Box { build-> get(self) -> T { return self.value; }} }}
+build->class Box { build-> get(self) -> T { return self.value; }} }}
 
 enum Option<T> { Some(T), None }}
 

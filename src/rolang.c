@@ -316,7 +316,7 @@ static int win32_munmap(void *addr, size_t len) {
 #define munmap win32_munmap
 #endif
 
-#define ROLANG_VERSION "1.5.0"
+#define ROLANG_VERSION "1.5.1"
 
 /* REPL interrupt flag: SIGINT sets it; exec_stmt converts it into a
  * trapped "interrupted" error so the REPL can recover. */
@@ -1401,7 +1401,7 @@ typedef struct {
     Stmt *body;                 /* ST_BLOCK */
     int line;
     int col;
-    int is_method;              /* defined in a build=class-> block */
+    int is_method;              /* defined in a build->class block */
     char *class_name;           /* owning class when is_method */
     int mut_self;               /* method declared with `mut self` */
     int is_pub;                 /* declared with `pub` (usable from importers) */
@@ -1609,7 +1609,7 @@ typedef struct {
     int dev_kind;               /* innermost device block: 1 esp32, 2 arduino, 3 raspberrypi, 4 flipper, 5 flipper one */
     char **cur_type_params;     /* enclosing generic decl's <T,...> (B10) */
     int cur_type_param_count;
-    /* generic class name -> its type params (for build=class-> blocks that
+    /* generic class name -> its type params (for build->class blocks that
      * appear before/after the class decl) */
     char **gen_class_names;
     char ***gen_class_params;
@@ -6369,12 +6369,12 @@ static Stmt *parse_stmt(Parser *p) {
             fail_old_fn(t->line);
             return NULL;
         case KW_ROPLY:
-            fail_at(t->line, "'roply' was replaced: add methods to a class with build=class-> Point { build-> name(self) { ... } }");
+            fail_at(t->line, "'roply' was replaced: add methods to a class with build->class Point { build-> name(self) { ... } }");
             return NULL;
         case KW_BUILD:
         case KW_STACK:
         case KW_CLASS:
-            fail_at(t->line, "functions, classes and build=class-> blocks can only be defined at the top level, not inside another function");
+            fail_at(t->line, "functions, classes and build->class blocks can only be defined at the top level, not inside another function");
             return NULL;
         case KW_PUB:
             fail_at(t->line, "'pub' is only allowed before a top-level declaration "
@@ -7055,7 +7055,7 @@ static void prog_add_top(Program *prog, Stmt *s) {
 }
 
 /* ---- classes: `class X { fields }` declares data,
- *      `build=class-> X { build-> methods }` adds behavior (Rust impl, renamed) ---- */
+ *      `build->class X { build-> methods }` adds behavior (Rust impl, renamed) ---- */
 
 static ClassDef *prog_class_for(Program *prog, const char *name, int line) {
     for (int i = 0; i < prog->class_count; i++)
@@ -7298,7 +7298,7 @@ static void parse_class(Parser *p, Program *prog) {
         if (check(p, T_EOF)) fail_at(name->line, "unterminated class block (missing '}}')");
         if (check(p, KW_BUILD) || check(p, KW_STACK))
             fail_at(peek(p)->line, "methods do not go in a class block: put 'build-> ...' "
-                                   "in a build=class-> block (build=class-> %s { ... })", cd->name);
+                                   "in a build->class block (build->class %s { ... })", cd->name);
         int mut = match(p, KW_MUT);
         Token *field = expect(p, T_IDENT, "a field name like `x: i64;` (prefix with mut for a mutable field)");
         for (int i = 0; i < cd->field_count; i++)
@@ -7323,7 +7323,7 @@ static void parse_class(Parser *p, Program *prog) {
     p->cur_type_param_count = save_nparams;
 }
 
-/* A method inside a build=class-> block: build-> name([mut] self, params...) [-> type] { ... }
+/* A method inside a build->class block: build-> name([mut] self, params...) [-> type] { ... }
  * `self` is optional (implicit when omitted) and may carry a type: self: Point. */
 static FuncDef parse_class_method(Parser *p, const char *class_name) {
     Token *kw = advance(p); /* build */
@@ -7393,16 +7393,16 @@ static FuncDef parse_class_method(Parser *p, const char *class_name) {
     return f;
 }
 
-/* build=class-> Point { build-> methods } -- adds behavior to a
- * class (replaces the old `roply` keyword in 1.5.0). */
+/* build->class Point { build-> methods } -- adds behavior to a
+ * class (replaces the old `roply` keyword in 1.5.0; the brief
+ * 1.5.0 `build=class->` spelling is rejected with a hint). */
 static void parse_build_class_block(Parser *p, Program *prog) {
     advance(p); /* build */
-    expect(p, T_ASSIGN, "'=' after 'build' (methods for a class are written build=class-> Point { ... })");
-    expect(p, KW_CLASS, "'class' after 'build=' (write build=class-> Point { ... })");
-    expect(p, T_ARROW, "'->' after 'build=class' (write build=class-> Point { ... })");
-    Token *name = expect(p, T_IDENT, "a class name after 'build=class->' (build=class-> Point { build-> dist2(self) -> i64 { ... } })");
+    expect(p, T_ARROW, "'->' after 'build' (methods for a class are written build->class Point { ... })");
+    expect(p, KW_CLASS, "'class' after 'build->' (write build->class Point { ... })");
+    Token *name = expect(p, T_IDENT, "a class name after 'build->class' (build->class Point { build-> dist2(self) -> i64 { ... } })");
     if (!parser_knows_class(p, name->text))
-        fail_at(name->line, "build=class-> for unknown class '%s' (declare it first: class %s { ... })",
+        fail_at(name->line, "build->class for unknown class '%s' (declare it first: class %s { ... })",
                 name->text, name->text);
     (void)prog_class_for(prog, name->text, name->line);
     /* Methods of a generic class see its type parameters (B10). */
@@ -7414,12 +7414,12 @@ static void parse_build_class_block(Parser *p, Program *prog) {
             p->cur_type_param_count = p->gen_class_param_counts[gi];
         }
     }
-    expect(p, T_LBRACE, "'{' after the class name in a build=class-> block");
+    expect(p, T_LBRACE, "'{' after the class name in a build->class block");
     while (!check(p, T_RBRACE)) {
-        if (check(p, T_EOF)) fail_at(name->line, "unterminated build=class-> block (missing '}}')");
+        if (check(p, T_EOF)) fail_at(name->line, "unterminated build->class block (missing '}}')");
         int mpub = match(p, KW_PUB);
         if (!check(p, KW_BUILD))
-            fail_at(peek(p)->line, "expected a method in a build=class-> block: build-> name(...) { ... } "
+            fail_at(peek(p)->line, "expected a method in a build->class block: build-> name(...) { ... } "
                                    "(fields belong in the class block: class %s { ... })", name->text);
         FuncDef mf = parse_class_method(p, name->text);
         if (mpub) mf.is_pub = 1;
@@ -7456,7 +7456,7 @@ static void catch_sync_top(Parser *p) {
 static Program parse_program(Parser *p) {
     Program prog; memset(&prog, 0, sizeof prog);
     p->prog = &prog;
-    /* Prescan class names so class types and build=class-> blocks can be checked
+    /* Prescan class names so class types and build->class blocks can be checked
      * no matter where the class block appears in the file. */
     for (int i = 0; i + 1 < p->count; i++) {
         if (p->toks[i].type == KW_CLASS && p->toks[i+1].type == T_IDENT &&
@@ -7510,9 +7510,10 @@ static Program parse_program(Parser *p) {
         }
         Token *t = peek(p);
         if (t->type == KW_PUB && peek_at(p, 1)->type == KW_BUILD &&
-            peek_at(p, 2)->type == T_ASSIGN) {
-            fail_at(t->line, "'pub' goes on the methods inside a build=class-> block, not on the block itself "
-                             "(write: build=class-> Point { pub build-> name(self) { ... } })");
+            (peek_at(p, 2)->type == T_ASSIGN ||
+             (peek_at(p, 2)->type == T_ARROW && peek_at(p, 3)->type == KW_CLASS))) {
+            fail_at(t->line, "'pub' goes on the methods inside a build->class block, not on the block itself "
+                             "(write: build->class Point { pub build-> name(self) { ... } })");
         } else if (t->type == KW_PUB && peek_at(p, 1)->type == KW_BUILD) {
             advance(p); p->last_pub = 1;
             prog_add_func(&prog, parse_function(p));
@@ -7535,13 +7536,16 @@ static Program parse_program(Parser *p) {
         } else if (t->type == KW_FN) {
             fail_old_fn(t->line);
         } else if (t->type == KW_BUILD && peek_at(p, 1)->type == T_ASSIGN) {
+            fail_at(t->line, "'build=class->' was changed in RoLang 1.5.1: write build->class Point { build-> name(self) { ... } } instead");
+        } else if (t->type == KW_BUILD && peek_at(p, 1)->type == T_ARROW &&
+                   peek_at(p, 2)->type == KW_CLASS) {
             parse_build_class_block(p, &prog);
         } else if (t->type == KW_BUILD || t->type == KW_STACK) {
             prog_add_func(&prog, parse_function(p));
         } else if (t->type == KW_CLASS) {
             parse_class(p, &prog);
         } else if (t->type == KW_ROPLY) {
-            fail_at(t->line, "'roply' was replaced in RoLang 1.5.0: write build=class-> Point { build-> name(self) { ... } } instead");
+            fail_at(t->line, "'roply' was replaced in RoLang 1.5.0: write build->class Point { build-> name(self) { ... } } instead");
         } else {
             prog_add_top(&prog, parse_stmt(p));
         }
@@ -26078,7 +26082,7 @@ static int fmt_is_keyword(const char *s) {
     static const char *kws[] = {
         "let", "mut", "const", "match", "return", "if", "else", "while", "for", "in",
         "break", "continue", "defer", "pub", "class", "enum", "interface",
-        "build=class->", "consultate", "super", "true", "false",
+        "build->class", "consultate", "super", "true", "false",
     };
     for (size_t i = 0; i < sizeof(kws) / sizeof(kws[0]); i++)
         if (strcmp(s, kws[i]) == 0) return 1;
@@ -26362,15 +26366,9 @@ static char *fmt_format_source(const char *src, int *err_line, int *err_open) {
             else if (in_import) space = 0;
             else if (cur->kind == FT_OP && fmt_tok_is(cur, "->") &&
                      (fmt_tok_is(prev, "build") || fmt_tok_is(prev, "stack"))) space = 0;
-            else if (cur->kind == FT_OP && fmt_tok_is(cur, "=") &&
-                     fmt_tok_is(prev, "build") && i + 1 < n &&
-                     fmt_tok_is(&toks[i + 1], "class")) space = 0;
-            else if (prev->kind == FT_OP && fmt_tok_is(prev, "=") &&
+            else if (prev->kind == FT_OP && fmt_tok_is(prev, "->") &&
                      fmt_tok_is(cur, "class") && i >= 2 &&
                      fmt_tok_is(&toks[i - 2], "build")) space = 0;
-            else if (cur->kind == FT_OP && fmt_tok_is(cur, "->") &&
-                     fmt_tok_is(prev, "class") && i >= 2 &&
-                     fmt_tok_is(&toks[i - 2], "=")) space = 0;
             else if (prev->kind == FT_OP && fmt_tok_is(prev, "->") && i >= 2 &&
                      fmt_tok_is(&toks[i - 2], "stack")) space = 0;
             else if (cur->kind == FT_OP && fmt_tok_is(cur, "|") && bar_role[i] == 2) space = 0;
@@ -28000,7 +27998,7 @@ static void lsp_emit_completions(StrBuf *sb, const char *txt, int *first_io) {
     static const char *keywords[] = {
         "let", "mut", "const", "match", "return", "if", "else", "while", "for", "in",
         "break", "continue", "defer", "pub", "class", "enum", "interface",
-        "build=class->", "consultate", "super", "true", "false",
+        "build->class", "consultate", "super", "true", "false",
     };
     static const char *types[] = {
         "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize",
@@ -28654,7 +28652,7 @@ static void lsp_emit_code_actions(StrBuf *sb, const char *uri, const char *txt,
             static const char *skip_words[] = {
                 "let", "mut", "const", "match", "return", "if", "else", "while", "for", "in",
                 "break", "continue", "defer", "pub", "class", "enum", "interface",
-                "build=class->", "consultate", "super", "true", "false",
+                "build->class", "consultate", "super", "true", "false",
                 "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize",
                 "int", "f32", "f64", "float", "bool", "string", "str", "char",
                 "void", "unit", "Result", NULL,
@@ -28704,7 +28702,7 @@ static int lsp_is_keyword(const char *word) {
     static const char *kws[] = {
         "let", "mut", "const", "match", "return", "if", "else", "while", "for", "in",
         "break", "continue", "defer", "pub", "class", "enum", "interface",
-        "build=class->", "consultate", "super", "true", "false",
+        "build->class", "consultate", "super", "true", "false",
         "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize",
         "int", "f32", "f64", "float", "bool", "string", "str", "char",
         "void", "unit", "Result", NULL,

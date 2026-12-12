@@ -13,14 +13,14 @@ build-> lib_helper() {
   }
 }
 
-// ---- pub class + build=class-> methods ----
+// ---- pub class + build->class methods ----
 pub class Greeter {
     name: string;
     count: i64;
   }
 }
 
-build=class-> Greeter {
+build->class Greeter {
     build-> hello(self) -> string {
         return "hello, " + self.name + "!";
       }

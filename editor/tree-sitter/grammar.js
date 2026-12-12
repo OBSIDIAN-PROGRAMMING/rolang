@@ -191,7 +191,8 @@ module.exports = grammar({
     ),
 
     build_class_block: $ => seq(
-      'build=class->',
+      'build->',
+      'class',
       field('name', $.identifier),
       '{',
       repeat($.method_definition),

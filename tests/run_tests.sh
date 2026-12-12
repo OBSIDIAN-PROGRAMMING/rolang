@@ -404,7 +404,7 @@ EOF
 expect_error "unknown error kind is rejected with the kind list" "$TMP/badkind.ro" \
     "unknown error kind 'bogus'"
 
-# --- classes: class fields + build=class-> methods -----------------------------------
+# --- classes: class fields + build->class methods -----------------------------------
 cat > "$TMP/classes.expected" <<'EOF'
 p = (3, 4) dist2=25
 q = (6, 8) dist2=100
@@ -413,12 +413,12 @@ line length2=25
 counter = 16
 Ada balance = 150
 EOF
-expect_run "classes.ro output (class + build=class->)" "$ROOT/examples/classes.ro" "$TMP/classes.expected"
+expect_run "classes.ro output (class + build->class)" "$ROOT/examples/classes.ro" "$TMP/classes.expected"
 
 cat > "$TMP/mutself.ro" <<'EOF'
 rolang::import::<quickprt>
 class Box { v: i64; }}
-build=class-> Box {
+build->class Box {
     build-> set(mut self, n: i64) { self.v = n; }}
     build-> get(self) -> i64 { return self.v; }}
 }}
@@ -457,8 +457,8 @@ cat > "$TMP/methodinclass.ro" <<'EOF'
 class Point { build-> nope(self) {}} }}
 stack->main() {}}
 EOF
-expect_error "methods in a class block point at build=class->" "$TMP/methodinclass.ro" \
-    "build=class-> Point"
+expect_error "methods in a class block point at build->class" "$TMP/methodinclass.ro" \
+    "build->class Point"
 
 cat > "$TMP/oldroply.ro" <<'EOF'
 rolang::import::<quickprt>
@@ -468,13 +468,13 @@ roply Point {
 }}
 stack->main() { prt_("hi"); }}
 EOF
-expect_error "old roply keyword is rejected with the build=class-> hint" "$TMP/oldroply.ro" \
-    "'roply' was replaced in RoLang 1.5.0: write build=class-> Point"
+expect_error "old roply keyword is rejected with the build->class hint" "$TMP/oldroply.ro" \
+    "'roply' was replaced in RoLang 1.5.0: write build->class Point"
 
 cat > "$TMP/spacedbc.ro" <<'EOF'
 rolang::import::<quickprt>
 class Point { x: i64; }}
-build = class -> Point {
+build -> class Point {
     build-> get(self) -> i64 { return self.x; }}
 }}
 stack->main() {
@@ -482,7 +482,18 @@ stack->main() {
 }}
 EOF
 printf 'x=7\n' > "$TMP/spacedbc.expected"
-expect_run "build = class -> with spaces parses the same" "$TMP/spacedbc.ro" "$TMP/spacedbc.expected"
+expect_run "build -> class with spaces parses the same" "$TMP/spacedbc.ro" "$TMP/spacedbc.expected"
+
+cat > "$TMP/oldbuildclass.ro" <<'EOF'
+rolang::import::<quickprt>
+class Point { x: i64; }}
+build=class-> Point {
+    build-> get(self) -> i64 { return self.x; }}
+}}
+stack->main() { prt_("hi"); }}
+EOF
+expect_error "build=class-> spelling is rejected with the build->class hint" "$TMP/oldbuildclass.ro" \
+    "'build=class->' was changed in RoLang 1.5.1: write build->class Point"
 
 # --- arrays & strings ---------------------------------------------------------
 cat > "$TMP/arrays.expected" <<'EOF'
@@ -968,7 +979,7 @@ expect_error "A5 regression: [] needs a declared element type" "$TMP/emptyarr.ro
 cat > "$TMP/diag_method.ro" <<'EOF'
 rolang::import::<quickprt>
 class Point { x: i64; y: i64; }}
-build=class-> Point {
+build->class Point {
     build-> dist2(self) -> i64 { return self.x * self.x + self.y * self.y; }}
 }}
 stack->main() {
@@ -1251,14 +1262,14 @@ class Animal {
     name: string;
     mut legs: i64;
 }}
-build=class-> Animal {
+build->class Animal {
     build-> describe(self) -> string { return self.name + " has " + "legs"; }}
     build-> legs_now(self) -> i64 { return self.legs; }}
 }}
 class Dog : Animal {
     good: bool;
 }}
-build=class-> Dog {
+build->class Dog {
     build-> describe(self) -> string { return super.describe() + " (and is a good dog)"; }}
 }}
 interface Speaker {
@@ -1267,7 +1278,7 @@ interface Speaker {
 class Cat : Animal, Speaker {
     indoor: bool;
 }}
-build=class-> Cat {
+build->class Cat {
     build-> speak(self) -> string { return "meow from " + self.name; }}
 }}
 build-> announce(s: Speaker) -> string {
@@ -1466,7 +1477,7 @@ build-> first<T>(xs: [T]) -> T { return xs[0]; }}
 class Box<T> {
     mut value: T;
 }}
-build=class-> Box {
+build->class Box {
     build-> get(self) -> T { return self.value; }}
     build-> set(mut self, v: T) { self.value = v; }}
     build-> describe(self) -> string { return "box"; }}
@@ -1474,7 +1485,7 @@ build=class-> Box {
 class FancyBox<T> : Box<T> {
     label: string;
 }}
-build=class-> FancyBox {
+build->class FancyBox {
     build-> describe(self) -> string { return super.describe() + "+" + self.label; }}
 }}
 enum Option<T> {
@@ -1582,7 +1593,7 @@ interface Getter<T> {
 class Box<T> : Getter<T> {
     mut value: T;
 }}
-build=class-> Box {
+build->class Box {
     build-> get(self) -> T { return self.value; }}
 }}
 build-> unwrap_get<T>(g: Getter<T>) -> T { return g.get(); }}
@@ -1612,7 +1623,7 @@ rolang::import::<quickprt>
 class Box<T> {
     mut value: T;
 }}
-build=class-> Box {
+build->class Box {
     build-> get(self) -> T { return self.value; }}
     build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
     build-> first_or<U>(xs: [U], dflt: U) -> U {
@@ -1623,7 +1634,7 @@ build=class-> Box {
 class SubBox<T> : Box<T> {
     label: string;
 }}
-build=class-> SubBox {
+build->class SubBox {
     build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
 }}
 stack->main() {
@@ -1658,7 +1669,7 @@ cat > "$TMP/gen_bounds.ro" <<'EOF'
 rolang::import::<quickprt>
 interface Getter<T> { build-> get(self) -> T; }}
 class Box<T> : Getter<T> { mut value: T; }}
-build=class-> Box { build-> get(self) -> T { return self.value; }} }}
+build->class Box { build-> get(self) -> T { return self.value; }} }}
 class Loud { w: string; }}
 build-> unwrap_bound<T, G: Getter<T>>(g: G) -> T { return g.get(); }}
 class Hold<T: Getter<i64>> { mut v: T; }}
@@ -1695,7 +1706,7 @@ cat > "$TMP/gen_lambda.ro" <<'EOF'
 rolang::import::<quickprt>
 interface Getter<T> { build-> get(self) -> T; }}
 class Box<T> : Getter<T> { mut value: T; }}
-build=class-> Box {
+build->class Box {
     build-> get(self) -> T { return self.value; }}
     build-> typed(self) -> (T) -> T {
         let h := |x: T| -> T { return x; }};
@@ -1764,7 +1775,7 @@ fi
 cat > "$TMP/gen_main.ro" <<'EOF'
 rolang::import::<quickprt>
 class Box<T> { mut v: T; }}
-build=class-> Box { build-> get(self) -> T { return self.v; }} }}
+build->class Box { build-> get(self) -> T { return self.v; }} }}
 build-> show<T>(x: T) -> T { return x; }}
 stack->main<T>() {
     let b := Box(42);
@@ -4145,7 +4156,7 @@ else
     bad "D: REPL persistence/echo/recovery"
     cat "$TMP/repl.out" "$TMP/repl.err" 2>/dev/null
 fi
-printf 'class Box<T> {\n    mut value: T;\n}}\nbuild=class-> Box {\n    build-> get(self) -> T { return self.value; }}\n}}\nBox(42).get()\nlet mut count := 0;\nlet inc := || -> i64 { count += 1; return count; }};\ninc()\ninc()\n' \
+printf 'class Box<T> {\n    mut value: T;\n}}\nbuild->class Box {\n    build-> get(self) -> T { return self.value; }}\n}}\nBox(42).get()\nlet mut count := 0;\nlet inc := || -> i64 { count += 1; return count; }};\ninc()\ninc()\n' \
   | "$BIN" repl >"$TMP/repl2.out" 2>"$TMP/repl2.err"; repl2_rc=$?
 cat > "$TMP/repl2.expected" <<'EOF'
 42

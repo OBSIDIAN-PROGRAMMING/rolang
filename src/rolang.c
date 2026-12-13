@@ -29468,6 +29468,89 @@ static char *json_get_id_raw(const char *json) {
     return xstrndup(start, (size_t)(p - start));
 }
 
+
+/* Skip one JSON value (leading whitespace is skipped here).
+   Returns a pointer just past the value. */
+static const char *json_skip_value(const char *p) {
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    if (*p == '"') {
+        p++;
+        while (*p && *p != '"') { if (*p == '\\' && p[1]) p++; p++; }
+        return *p ? p + 1 : p;
+    }
+    if (*p == '{' || *p == '[') {
+        int depth = 0, in_str = 0, esc = 0;
+        for (; *p; p++) {
+            char c = *p;
+            if (in_str) {
+                if (esc) esc = 0;
+                else if (c == '\\') esc = 1;
+                else if (c == '"') in_str = 0;
+            } else if (c == '"') in_str = 1;
+            else if (c == '{' || c == '[') depth++;
+            else if (c == '}' || c == ']') { depth--; if (depth == 0) return p + 1; }
+        }
+        return p;
+    }
+    while (*p && *p != ',' && *p != '}' && *p != ']') p++;
+    return p;
+}
+
+/* Pointer to the value of a TOP-LEVEL key in a JSON object, or NULL.
+   Unlike json_get_string (plain substring search, right for unique param
+   keys), this only matches keys at depth 1, so a nested "id"/"method"
+   inside params can never shadow the real fields. Clients serialize
+   object keys in varying order, so substring search is not safe here. */
+static const char *json_top_value(const char *json, const char *key) {
+    const char *p = json;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    if (*p != '{') return NULL;
+    p++;
+    for (;;) {
+        while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+        if (*p == '}' || *p == '\0') return NULL;
+        if (*p != '"') return NULL;
+        const char *kstart = p + 1;
+        const char *q = kstart;
+        while (*q && *q != '"') { if (*q == '\\' && q[1]) q++; q++; }
+        if (*q != '"') return NULL;
+        size_t klen = (size_t)(q - kstart);
+        q++;
+        while (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r') q++;
+        if (*q != ':') return NULL;
+        q++;
+        while (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r') q++;
+        if (klen == strlen(key) && strncmp(kstart, key, klen) == 0) return q;
+        q = json_skip_value(q);
+        while (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r') q++;
+        if (*q == ',') { p = q + 1; continue; }
+        return NULL;
+    }
+}
+
+static char *json_top_get_string(const char *json, const char *key) {
+    const char *v = json_top_value(json, key);
+    if (!v || *v != '"') return NULL;
+    return json_decode_string_at(v);
+}
+
+static char *json_top_get_id_raw(const char *json) {
+    const char *p = json_top_value(json, "id");
+    if (!p) return NULL;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    if (*p == '"') {
+        const char *start = p;
+        p++;
+        while (*p && *p != '"') { if (*p == '\\' && p[1]) p++; p++; }
+        if (*p == '"') p++;
+        return xstrndup(start, (size_t)(p - start));
+    }
+    const char *start = p;
+    while (*p && (isdigit((unsigned char)*p) || *p == '-')) p++;
+    if (p == start) return NULL;
+    return xstrndup(start, (size_t)(p - start));
+}
+
 static char *lsp_read_message(FILE *in) {
     long content_length = -1;
     char line[1024];
@@ -31951,8 +32034,8 @@ static int do_lsp(void) {
     for (;;) {
         char *body = lsp_read_message(stdin);
         if (!body) break;
-        char *method = json_get_string(body, "method");
-        char *id = json_get_id_raw(body);
+        char *method = json_top_get_string(body, "method");
+        char *id = json_top_get_id_raw(body);
         if (method && strcmp(method, "initialize") == 0 && id) {
             char *root_uri = json_get_string(body, "rootUri");
             if (root_uri && strncmp(root_uri, "file://", 7) == 0) {

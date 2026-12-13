@@ -1,0 +1,52 @@
+name: Nightly IDE sweeps
+
+# The 100-per-import/mod corpus (tests/import_sweep.py generators)
+# through both editors: RoStudio (tests/ide_sweep_100.py) and Neovim
+# (tests/nvim_sweep_100.py). Too slow for every push, so it runs
+# nightly (and on demand). Arch container because the RoStudio
+# release binary is built against Arch's Qt 6.12.
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ide-sweeps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    container: archlinux:latest
+    steps:
+      - name: Install git for the checkout
+        run: pacman -Syu --noconfirm --needed git
+
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          pacman -S --noconfirm --needed \
+            base-devel python go neovim curl tar \
+            qt6-base qt6-declarative qt6-svg qt6-webengine
+
+      - name: Build rolang
+        run: make -j2
+
+      - name: Install RoStudio (release binary)
+        run: |
+          curl -fsSL "https://github.com/Rolang-Programmimg/rostudio/releases/download/v0.42.0/rostudio-0.42.0-linux-x86_64.tar.gz" -o /tmp/rostudio.tar.gz
+          tar -xzf /tmp/rostudio.tar.gz -C /tmp
+          install -d /usr/local/bin
+          install -m0755 /tmp/rostudio-0.42.0-linux-x86_64/bin/rostudio /usr/local/bin/rostudio
+          rostudio --version
+
+      - name: RoStudio sweep (100 per import/mod)
+        run: |
+          QT_QPA_PLATFORM=offscreen \
+            python3 tests/ide_sweep_100.py --rolang ./rolang --workers 2
+
+      - name: Neovim sweep (100 per import/mod)
+        run: |
+          python3 tests/nvim_sweep_100.py --rolang ./rolang --workers 2

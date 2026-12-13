@@ -6,7 +6,7 @@ class Rolang < Formula
   homepage "https://github.com/Rolang-Programmimg/rolang"
   url "https://github.com/Rolang-Programmimg/rolang/archive/refs/tags/v1.7.0.tar.gz"
   # Regenerate after tagging: shasum -a 256 of the v1.7.0 source tarball.
-  sha256 "d0979ba1946eef4d7f9ee97900d6073afecf8d3a33513049655ae337aa7b8f6a"
+  sha256 "815030e5f4956aaa76b20097887406febff510d3b1c84f6fbc5e8e951dff0512"
   license "MIT"
 
   depends_on "pkg-config" => :build

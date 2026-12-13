@@ -30,7 +30,7 @@ is one `rolang run` away.
 ```sh
 make -C ~/Projects/rolang        # builds ./rolang (single C11 file, src/rolang.c)
 make -C ~/Projects/rolang install # installs ~/.local/bin/rolang
-rolang --version                 # rolang 1.7.0
+rolang --version                 # rolang 1.8.0
 ```
 
 ---
@@ -3034,6 +3034,7 @@ stack->main() -> Result[i64, file] {
     eprt_state("state warning (continues)");
 
     // ----- return from main via Result -----
+    // (the tour score becomes the process exit code: expect exit 40)
     return ok(score);
   }
 }
@@ -3358,6 +3359,7 @@ rolang::import::<filesys>
 rolang::import::<quickprt>
 
 stack->main() {
+    make_folder("/tmp/opencode/filesys_demo");
     create_file("/tmp/opencode/filesys_demo/notes.txt");
     write_file("hello");
     write_file_newline(" world");
@@ -3710,9 +3712,10 @@ stack->main() {
 ```ro
 // grand_tour.ro -- every RoLang import and mod in one English-style program.
 //
-// Imports (24): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
+// Imports (25): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
 // ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time,
-// wifi, blues, regex, compress, http, uuid, map, backend, catch_error.
+// wifi, blues, regex, compress, http, uuid, map, backend, catch_error,
+// nmap.
 // Mods (7): esp32, arduino, raspberrypi, flipper, code, colorgirl, web_dev.
 //
 // Run it:  ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 rolang run examples/grand_tour.ro
@@ -3743,6 +3746,7 @@ rolang::import::<uuid>
 rolang::import::<map>
 rolang::import::<backend>
 rolang::import::<catch_error>
+rolang::import::<nmap>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
 rolang::mod::<raspberrypi>
@@ -3959,6 +3963,12 @@ stack->main() {
     wait for srv;
     scan "127.0.0.1" 24990..24996 as open_ports;
     prt_("scan found={}", open_ports.len);
+
+    prt_("== nmap ==");
+    map_string { "nmap", "-p", "22", "127.0.0.1" };
+    nmap = map_string;
+    let scan_out := nmap.output;
+    prt_("nmap scanned={} port22 listed={}", scan_out.len > 0, scan_out.contains("22/tcp"));
 
     prt_("== sql ==");
     open_database(":memory:");
@@ -6315,7 +6325,7 @@ rolang debug <file.ro>      run under the RoStudio debugger protocol
                              ROSTUDIO_DEBUG_BREAKPOINTS,
                              ROSTUDIO_DEBUG_STOP_ON_ENTRY=1,
                              ROSTUDIO_DEBUG_BREAK_ON_ERROR=1)
-rolang --version            print the version (1.7.0)
+rolang --version            print the version (1.8.0)
 rolang --help               the built-in help, including the import list
 ```
 

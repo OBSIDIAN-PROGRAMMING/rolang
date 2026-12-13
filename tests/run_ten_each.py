@@ -382,6 +382,39 @@ def sock_prog(server_body, client_body, udp=False, server_first=True):
             '  }\n}\n')
 
 
+# ---------------------------------------------------------------- nmap
+def nmp(body):
+    return qp(body, 'rolang::import::<nmap>\n')
+
+
+add("nmap", "scan-port22", nmp(
+    '    map_string { "nmap", "-p", "22", "127.0.0.1" };\n'
+    '    nmap = map_string;\n'
+    '    let out := nmap.output;\n'
+    '    prt_("scanned={} p22={}", out.len > 0, out.contains("22/tcp"));'),
+    tool="nmap")
+add("nmap", "scan-closed-port", nmp(
+    '    map_string { "nmap", "-p", "1", "127.0.0.1" };\n'
+    '    nmap = map_string;\n'
+    '    let out := nmap.output;\n'
+    '    prt_("p1={} closed={}", out.contains("1/tcp"), out.contains("closed"));'),
+    tool="nmap")
+add("nmap", "scan-two-ports", nmp(
+    '    map_string { "nmap", "-p", "22,80", "127.0.0.1" };\n'
+    '    nmap = map_string;\n'
+    '    let out := nmap.output;\n'
+    '    prt_("p22={} p80={}", out.contains("22/tcp"), out.contains("80/tcp"));'),
+    tool="nmap")
+add("nmap", "rebind-command", nmp(
+    '    map_string { "nmap", "-p", "22", "127.0.0.1" };\n'
+    '    nmap = map_string;\n'
+    '    let first := nmap.output;\n'
+    '    map_string { "nmap", "-p", "1", "127.0.0.1" };\n'
+    '    nmap = map_string;\n'
+    '    let second := nmap.output;\n'
+    '    prt_("first22={} second1={}", first.contains("22/tcp"), second.contains("1/tcp"));'),
+    tool="nmap")
+
 # ---------------------------------------------------------------- regex
 def rxp(body):
     return qp(body, 'rolang::import::<regex>\n')

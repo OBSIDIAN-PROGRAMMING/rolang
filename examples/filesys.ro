@@ -4,6 +4,7 @@ rolang::import::<filesys>
 rolang::import::<quickprt>
 
 stack->main() {
+    make_folder("/tmp/opencode/filesys_demo");
     create_file("/tmp/opencode/filesys_demo/notes.txt");
     write_file("hello");
     write_file_newline(" world");

@@ -1,8 +1,8 @@
 {
   "name": "rolang",
   "displayName": "RoLang",
-  "description": "RoLang language support: syntax highlighting, snippets, run/check/format commands, and LSP (diagnostics, hover, definition, references, completion, rename).",
-  "version": "1.7.0",
+  "description": "RoLang language support: syntax highlighting, snippets, run/check/format commands, document formatting, tasks with problem matching, a DAP debugger (breakpoints, stepping, stack, variables, eval), and LSP (diagnostics, hover, definition, references, completion, rename).",
+  "version": "1.8.0",
   "publisher": "rolang-programmimg",
   "license": "MIT",
   "engines": {
@@ -11,7 +11,8 @@
   "categories": [
     "Programming Languages",
     "Snippets",
-    "Linters"
+    "Linters",
+    "Debuggers"
   ],
   "keywords": [
     "rolang",
@@ -85,7 +86,105 @@
           "description": "Start the rolang language server (rolang lsp) for diagnostics, hover, definition, completion, and rename."
         }
       }
-    }
+    },
+    "debuggers": [
+      {
+        "type": "rolang",
+        "label": "RoLang Debug",
+        "program": "./out/debugAdapter.js",
+        "runtime": "node",
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Absolute path to the .ro file to debug.",
+                "default": "${file}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": true,
+                "description": "Pause at the first statement of main()."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory for the debuggee.",
+                "default": "${workspaceFolder}"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Extra environment variables for the debuggee."
+              },
+              "rolangPath": {
+                "type": "string",
+                "default": "rolang",
+                "description": "Path to the rolang binary."
+              },
+              "breakOnError": {
+                "type": "boolean",
+                "default": false,
+                "description": "Pause when the program raises an error."
+              }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "RoLang: Debug Current File",
+            "description": "Debug the current .ro file",
+            "body": {
+              "type": "rolang",
+              "request": "launch",
+              "name": "Debug ${fileBasename}",
+              "program": "${file}",
+              "stopOnEntry": true
+            },
+            "default": [
+              "debug"
+            ]
+          }
+        ]
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "rolang",
+        "label": "RoLang",
+        "owner": "rolang",
+        "fileLocation": [
+          "relative",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^\\s*(.+)\\:(\\d+)\\:\\s*(\\d+)\\:\\s*(error|warning)\\:\\s*(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "rolang",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "RoLang subcommand (run, check, build, compile)."
+          }
+        }
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",

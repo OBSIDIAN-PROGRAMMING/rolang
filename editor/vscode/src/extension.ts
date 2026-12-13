@@ -1,5 +1,7 @@
 import * as cp from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import {
     LanguageClient,
@@ -17,6 +19,14 @@ let previewBusy = false;
 
 function rolangPath(): string {
     return vscode.workspace.getConfiguration('rolang').get<string>('path', 'rolang');
+}
+
+function execFileText(command: string, args: string[]): Promise<string | null> {
+    return new Promise((resolve) => {
+        cp.execFile(command, args, { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+            resolve(error ? null : stdout);
+        });
+    });
 }
 
 function currentRoFile(): vscode.Uri | undefined {
@@ -162,6 +172,62 @@ export function activate(context: vscode.ExtensionContext): void {
         if (!previewPanel || !previewUri || e.document.uri.toString() !== previewUri.toString()) { return; }
         if (previewTimer) { clearTimeout(previewTimer); }
         previewTimer = setTimeout(() => { void refreshPreviewPanel(false); }, 600);
+    }));
+
+    // Document formatting (Shift+Alt+F, format-on-save): the language
+    // server does not advertise formatting, so format through
+    // `rolang fmt --stdout` on a temp copy of the buffer text -- the
+    // same approach RoStudio uses, applied only as a full-document edit.
+    context.subscriptions.push(vscode.languages.registerDocumentFormattingEditProvider('rolang', {
+        async provideDocumentFormattingEdits(document: vscode.TextDocument) {
+            const text = document.getText();
+            const tmp = path.join(os.tmpdir(), `rolang-fmt-${process.pid}-${Date.now()}.ro`);
+            try {
+                await fs.promises.writeFile(tmp, text, 'utf8');
+                const formatted = await execFileText(rolangPath(), ['fmt', '--stdout', tmp]);
+                if (formatted === null || formatted === text) { return []; }
+                const full = new vscode.Range(document.positionAt(0), document.positionAt(text.length));
+                return [vscode.TextEdit.replace(full, formatted)];
+            } catch {
+                return [];
+            } finally {
+                fs.promises.unlink(tmp).catch(() => undefined);
+            }
+        }
+    }));
+
+    // Tasks (Terminal -> Run Task): run/check/build/compile for the
+    // current file, with diagnostics matched by the $rolang problem
+    // matcher contributed in package.json.
+    context.subscriptions.push(vscode.tasks.registerTaskProvider('rolang', {
+        provideTasks() {
+            const mk = (name: string, args: string[], detail: string, group?: vscode.TaskGroup) => {
+                const def: vscode.TaskDefinition = { type: 'rolang', command: name };
+                const task = new vscode.Task(def, vscode.TaskScope.Workspace, name, 'rolang',
+                    new vscode.ProcessExecution(rolangPath(), args), '$rolang');
+                task.detail = detail;
+                if (group) { task.group = group; }
+                return task;
+            };
+            return [
+                mk('run', ['run', '${file}'], 'rolang run ${file}'),
+                mk('check', ['check', '${file}'], 'rolang check ${file}', vscode.TaskGroup.Build),
+                mk('build', ['build', '${file}'], 'rolang build ${file}', vscode.TaskGroup.Build),
+                mk('compile', ['compile', '${file}', '-o', '${workspaceFolder}/out/${fileBasenameNoExtension}'],
+                    'rolang compile ${file} to a native binary', vscode.TaskGroup.Build),
+            ];
+        },
+        resolveTask(task: vscode.Task) { return task; }
+    }));
+
+    // Debugger: VS Code speaks DAP; src/debugAdapter.ts bridges it to
+    // the `rolang debug` line protocol (breakpoints, stepping, stack,
+    // variables, eval, variable editing, logpoints, break-on-error).
+    context.subscriptions.push(vscode.debug.registerDebugAdapterDescriptorFactory('rolang', {
+        createDebugAdapterDescriptor() {
+            const adapterPath = path.join(context.extensionPath, 'out', 'debugAdapter.js');
+            return new vscode.DebugAdapterExecutable(process.execPath, [adapterPath]);
+        }
     }));
 
     if (!vscode.workspace.getConfiguration('rolang').get<boolean>('enableLsp', true)) {

@@ -28,6 +28,8 @@ rolang::import::<quickprt>
 rolang::import::<errors>
 rolang::import::<io>
 rolang::import::<./lib>
+rolang::mod::<code>
+rolang::mod::<web_dev>
 
 // ================= §2 globals =================
 let mut score: i64 = 0;               // mutable global
@@ -156,6 +158,29 @@ build-> parse_positive(s: string) -> Result[i64, parse] {
       }
     }
     return ok(n);
+  }
+}
+
+// ================= §13b web pages (web_dev mod) =================
+build-> study_html() -> code {
+    start_coding("html") {
+        <p id="study-title">study page</p>
+    }
+    end_code();
+  }
+}
+build-> study_css() -> code {
+    start_coding("css") {
+        #study-title { color: olive; }
+    }
+    end_code();
+  }
+}
+build-> study_js() -> code {
+    start_coding("javascript") {
+        console.log("study page");
+    }
+    end_code();
   }
 }
 
@@ -415,6 +440,11 @@ stack->main() -> Result[i64, file] {
         Maybe::None => { prt_("maybe none"); }}
       }
     }
+
+    // ---- §18b web_dev: bind html + css + javascript into one page ----
+    prt_("== web pages ==");
+    let study_page := build_web_page(study_html(), study_css(), study_js());
+    prt_("page styled={} scripted={} chars={}", study_page.contains("<style>"), study_page.contains("<script>"), study_page.len);
 
     // ---- §19 return from main via Result ----
     prt_("== done ==");

@@ -1,4 +1,5 @@
 import * as cp from 'child_process';
+import * as fs from 'fs';
 import * as vscode from 'vscode';
 import {
     LanguageClient,
@@ -76,6 +77,33 @@ export function activate(context: vscode.ExtensionContext): void {
                 } else {
                     void vscode.window.showErrorMessage(`RoLang: format failed (exit ${code}).`);
                 }
+            });
+        }),
+        vscode.commands.registerCommand('rolang.previewFile', async () => {
+            const file = currentRoFile();
+            if (!file) { return; }
+            const editor = vscode.window.activeTextEditor;
+            if (editor && editor.document.isDirty) {
+                await editor.document.save();
+            }
+            const htmlPath = file.fsPath.replace(/\.ro$/, '.html');
+            runTool(['preview', file.fsPath, '-o', htmlPath], (stdout, _stderr, code) => {
+                if (code !== 0) {
+                    void vscode.window.showErrorMessage(`RoLang: web preview failed (exit ${code}).`);
+                    return;
+                }
+                let html = '';
+                try {
+                    html = fs.readFileSync(htmlPath, 'utf8');
+                } catch {
+                    void vscode.window.showErrorMessage('RoLang: web preview produced no page.');
+                    return;
+                }
+                const panel = vscode.window.createWebviewPanel(
+                    'rolangWebPreview', 'RoLang Web Preview', vscode.ViewColumn.Beside,
+                    { enableScripts: true });
+                panel.webview.html = html;
+                void stdout;
             });
         }),
         vscode.commands.registerCommand('rolang.restartLsp', async () => {

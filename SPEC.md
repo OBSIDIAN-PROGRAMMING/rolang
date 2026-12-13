@@ -1,6 +1,6 @@
 # RoLang Language Specification
 
-**Version 1.6.0** — this document is the definition of the language.
+**Version 1.7.0** — this document is the definition of the language.
 The syntax frozen here is the 1.0 series syntax: changing it requires
 updating this file, the tests, and the examples together.
 
@@ -947,9 +947,10 @@ the CPU temperature (default 45.0); `camera capture "file";` /
 `display text <expr>;` writes a line to the display. WiFi and
 Bluetooth operations work as on ESP32.
 
-Mods are intentionally few: exactly three exist — `esp32`,
-`arduino`, `raspberrypi` — and more can be added later the same
-way. An unknown mod name is a checker error listing the three.
+Mods are intentionally few: seven exist — `esp32`, `arduino`,
+`raspberrypi`, `code`, `flipper`, `colorgirl`, `web_dev` — and more
+can be added later the same way. An unknown mod name is a checker
+error listing all seven.
 
 ### 10.12 Filesys — files and folders in English
 
@@ -1083,8 +1084,15 @@ the current `code` value. `end_code();` then returns that `code`
 value from the enclosing function when its return type is `code`
 (otherwise it is a no-op marker). Supported languages (aliases in
 parentheses): `python` (`py`), `c`, `c++` (`cpp`), `c#`
-(`cs`/`csharp`), `golang` (`go`), `rust` (`rs`) — anything else is
-an error naming the six. `code` is a string-backed type: it
+(`cs`/`csharp`), `golang` (`go`), `rust` (`rs`), `html` (`htm`),
+`css`, `javascript` (`js`) — anything else is an error naming them.
+The three web languages are **capture-only**: they have no toolchain
+to run, so the block is remembered as the current `code` value and
+nothing executes (see the web_dev mod, §10.32, which binds them into
+a page). Their capture is web-aware: in HTML/CSS a `#` (selector or
+hex color) and `//` (URLs) are plain text, HTML `<!-- ... -->`
+comments and JavaScript backtick template literals and regex
+literals carry their braces as text. `code` is a string-backed type: it
 assigns to/from `string`, supports `.len`/indexing/printing like
 a string, and a function may declare `-> code`.
 
@@ -1104,10 +1112,11 @@ Execution model (identical in the interpreter and compiled
 binaries): compiled languages (c, c++, rust, golang, c#) are built
 once per unique source and cached by content hash under
 `$TMPDIR/rolang_code_cache`, so repeat runs skip recompiling
-(shared between the interpreter and native binaries); the captured
-source is written to a temp file and run
-— `python3`, `cc`, `c++`, `rustc`, `go run`, or `dotnet run` on a
-generated project. Compile failures are `error[state]`
+(shared between the interpreter and native binaries) and exec
+the cached binary directly, with no shell layer; the captured
+source is written to a temp file and built
+— with `python3`, `cc`, `c++`, `rustc`, `go build`, or
+`dotnet build` on a generated project. Compile failures are `error[state]`
 `could not compile <lang> code`; a nonzero foreign exit is
 `error[state]` `<lang> code exited with <n>` (both exit 10).
 The foreign block's own braces are balanced as written; the
@@ -1761,6 +1770,183 @@ prt_("{}-> this text is yellow {}", color_yellow, color_reset);
 
 Codes are plain strings in both engines, so interpreted and
 compiled output are byte-identical.
+
+### 10.31 Backend — REST APIs and microservices in English
+
+Requires `rolang::import::<backend>`. A backend is an HTTP/1.1
+server (thread-per-connection, keep-alive, `Content-Length` and
+chunked request bodies) plus the client calls a microservice needs
+to talk to other services. Responses are byte-identical between
+the engines for the same program; in the interpreter handlers run
+one at a time (the tree-walking evaluator is serialized), while
+compiled handlers run concurrently on their connection threads.
+
+```ro
+rolang::import::<backend>
+rolang::import::<json>
+
+build-> get_user() -> void {
+    let id = request_param("id");
+    reply_json(200, json { "id": id, "name": "user-" + id });
+  }
+}
+stack->main() {
+    let app = create_backend();
+    on_get(app, "/users/:id", get_user);
+    add_health_check(app);
+    listen_on(app, 8080);
+  }
+}
+```
+
+- `create_backend() -> i64` — a new empty server (its handle).
+- `on_get/on_post/on_put/on_delete/on_patch(app, route, handler)`,
+  `on_route(app, method, route, handler)` — register a
+  `() -> void` handler (a named function or a lambda) for a route.
+  Routes match in registration order; a `:name` segment captures
+  one path segment (see `request_param`), a trailing `*` segment
+  captures the rest of the path. All return `bool`.
+- `on_not_found(app, handler)` — handler for unmatched requests
+  (default reply: `404 {"error":"not found"}`).
+- `add_health_check(app) -> bool` — serves `GET /health` as
+  `{"status":"ok"}`.
+- `serve_files(app, route_prefix, folder) -> bool` — serves static
+  files under a route prefix (`GET` only), by extension content
+  type; `..` path segments are rejected with 404.
+- `listen_on(app, port)` — serve forever. `serve_requests(app,
+  port, count)` — serve until `count` requests have been handled,
+  then return (finished servers for tests and workers).
+- Middleware, all opt-in and checked in this order:
+  `limit_requests(app, per_minute)` (fixed 60-second window per
+  client IP, then `429 {"error":"too many requests"}`),
+  `require_api_key(app, key)` (every request must carry a matching
+  `X-API-Key` header, else `401 {"error":"unauthorized"}`),
+  `allow_any_origin(app)` (CORS: `Access-Control-Allow-Origin: *`
+  on every reply and automatic `OPTIONS` preflight answers),
+  `limit_body(app, bytes)` (request bodies larger than this get
+  `413 {"error":"request body too large"}`; default 4 MiB),
+  `log_requests(app)` (one `METHOD path status` line per request
+  on stderr).
+
+Inside a handler, the current request is read with:
+
+- `request_method()`, `request_path()` (decoded, no query string),
+  `request_body()`, `request_ip()` — all `-> string`.
+- `request_param(name)`, `request_query(name)`,
+  `request_header(name)` — `-> string`, `""` when absent
+  (header names are case-insensitive).
+- `request_query_or(name, fallback) -> string`.
+
+and answered with (each sets the reply; the last reply call before
+the handler returns wins for status/body):
+
+- `reply_text(status, text)`, `reply_json(status, value)` (any
+  JSON-serializable value, serialized compactly;
+  `application/json`), `reply_error(status, message)` (body
+  `{"error":"<message>"}`), `reply_status(status)` (empty body for
+  204/304, otherwise the reason phrase),
+  `reply_header(name, value)`, `reply_redirect(location)` (302).
+  A handler that never replies gets `200` with an empty body.
+  Calling a `request_*`/`reply_*` builtin outside a handler is
+  `error[state]` (exit 10), identical in both engines.
+
+Service-to-service client calls reuse the http import's libcurl
+engine (backend implies http in compiled programs):
+`backend_get(url) -> string`, `backend_post(url, data) -> string`,
+`backend_status(url) -> i64`.
+
+Compiled-program limits: header/query/param/response-header
+tables hold at most 16 entries with keys up to 95 chars and values
+up to 1023 chars (longer input truncates); the interpreter has no
+such caps. Backend port range is 1–65535; listen failures are
+`error[network]` (exit 8).
+
+### 10.32 Web dev mod — live web pages from code blocks
+
+Requires **both** `rolang::mod::<code>` and `rolang::mod::<web_dev>`
+(the spellings `webdev`/`WebDev` are also accepted, as is
+`rolang::import::<web_dev>`). The code mod captures each language
+block (§10.16); the web_dev mod adds one builtin that binds the
+three captures into a single working page:
+
+- `build_web_page(html, css, javascript) -> code` — takes three
+  `code` values (plain strings are also accepted, `code` and
+  `string` being assignable) and returns the bound page as a `code`
+  value. Calling it without both mods is a compile error naming the
+  two lines to add. A third block may instead be any backend
+  language (`start_coding("python")`, …): such a function executes
+  as usual when called and returns its source; the page itself is
+  the html/css/javascript triple.
+
+```ro
+rolang::mod::<code>
+rolang::mod::<web_dev>
+rolang::import::<quickprt>
+
+build-> html() -> code {
+    start_coding("html") {
+        <h1 id="title">Hello</h1>
+        <button id="btn">Click</button>
+    }
+    end_code();
+  }
+}
+build-> css() -> code {
+    start_coding("css") {
+        #title { color: #e07a2f; }
+    }
+    end_code();
+  }
+}
+build-> javascript() -> code {
+    start_coding("javascript") {
+        document.getElementById("btn").onclick = () => { };
+    }
+    end_code();
+  }
+}
+stack->main() {
+    let page_html := html();
+    let page_css := css();
+    let page_js := javascript();
+    let page := build_web_page(page_html, page_css, page_js);
+    prt_("{}", page);
+  }
+}
+```
+
+Binding rules (identical in the interpreter and compiled binaries):
+
+- The CSS becomes a `<style>` block inserted before `</head>` (or
+  just after the `<body...>` tag, or at the start of the document);
+  the JavaScript becomes a `<script>` block inserted before
+  `</body>` (or at the end). A blank (all-whitespace) css or
+  javascript argument adds no block.
+- An html fragment (no `<html>` tag) is wrapped in a full document:
+  `<!DOCTYPE html>`, `<html>`, `<head>` with
+  `<meta charset="utf-8">` and the style block, `<body>` with the
+  fragment and the script block.
+- `</script` / `</style` inside the embedded source (any case) is
+  escaped to `<\/script` / `<\/style` so it cannot close its tag
+  early. The result always ends with a newline.
+
+The live view is tooling, not language semantics: `rolang preview
+<file.ro|project> [-o out.html | --stdout]` runs the program with
+the preview pointed at `out.html` (default: the source path with
+`.html`) and discards the program's own stdout; `build_web_page`
+writes the bound page there on every call. `--stdout` instead
+prints the last page built. A program that never calls
+`build_web_page` fails the preview (`did not build a page`, exit 1,
+no file written). The same write happens under `rolang run` (and in
+compiled binaries) whenever the environment variable
+`ROLANG_WEB_PREVIEW` names a path; a write failure is `error[file]`
+(exit 2). RoStudio's **Web Dev** button (Ctrl+Shift+W) is built on
+this: with both mods present it opens a live pane and re-runs
+`rolang preview` on a debounce while you type, so the rendered
+page follows the code as you write it; without both mods the button
+says which lines to add. The code mod alone may capture
+html/css/javascript blocks and return them as `code` values — only
+`build_web_page` (and the IDE button) require the pair.
 
 ## 11. Static checking (`rolang check`)
 

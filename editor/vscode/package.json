@@ -2,7 +2,7 @@
   "name": "rolang",
   "displayName": "RoLang",
   "description": "RoLang language support: syntax highlighting, snippets, run/check/format commands, and LSP (diagnostics, hover, definition, references, completion, rename).",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "publisher": "rolang-programmimg",
   "license": "MIT",
   "engines": {
@@ -61,6 +61,10 @@
       {
         "command": "rolang.formatFile",
         "title": "RoLang: Format Current File"
+      },
+      {
+        "command": "rolang.previewFile",
+        "title": "RoLang: Preview Web Page (web_dev)"
       },
       {
         "command": "rolang.restartLsp",

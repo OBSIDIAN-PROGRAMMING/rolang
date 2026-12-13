@@ -90,12 +90,13 @@ def language_map():
         ("code", "Python · C · Go…"),
         ("flipper", "radio · NFC · RFID"),
         ("colorgirl", "ANSI colors"),
+        ("web_dev", "live web pages"),
     ]
     x = 15
     for name, sub in mods:
-        box(p, x, 330, 155, 76, f"mod::{name}", sub, fill=AMBER_LT, stroke=AMBER)
-        arrow(p, x + 77, 286, x + 77, 326)
-        x += 168
+        box(p, x, 330, 140, 76, f"mod::{name}", sub, fill=AMBER_LT, stroke=AMBER)
+        arrow(p, x + 70, 286, x + 70, 326)
+        x += 148
     box(p, 180, 440, 700, 56, "One program, two engines",
         "rolang run  (interpreter)      rolang compile  (native C binary)",
         fill=WHITE, stroke=INK)

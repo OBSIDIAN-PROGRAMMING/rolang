@@ -66,6 +66,11 @@ typedef struct {
     int var_mark[128];
     int owned_marks[128];   /* owned_count at each var_mark push */
     int var_mark_depth;
+    /* ST_LET initializer context for EX_CLOSURE capture emission: the
+     * name being declared (its C slot is uninitialized/stale while its
+     * own initializer runs) and whether the lambda body references it. */
+    const char *let_name;
+    int let_self_patch;
 } Emitter;
 
 static Emitter *g_em;
@@ -822,13 +827,13 @@ static void em_emit_struct_for(const char *t) {
                   "    for (;;) {\n"
                   "        if (*p == '\\0') {\n"
                   "            if (a->count >= a->cap) { a->cap *= 2; a->elems = xrealloc(a->elems, (size_t)a->cap * sizeof(char *)); }\n"
-                  "            { RoStrHdr *hdr = xmalloc(sizeof(RoStrHdr) + (size_t)(p - start) + 1); hdr->refcount = 1; hdr->len = (int64_t)(p - start); memcpy(hdr->data, start, (size_t)(p - start)); hdr->data[p - start] = 0; a->elems[a->count++] = hdr->data; }\n"
+                  "            { RoStrHdr *hdr = xmalloc(sizeof(RoStrHdr) + (size_t)(p - start) + 1); hdr->refcount = 1; hdr->len = (int64_t)(p - start); hdr->cap = (int64_t)(p - start); hdr->cplen = -1; memcpy(hdr->data, start, (size_t)(p - start)); hdr->data[p - start] = 0; a->elems[a->count++] = hdr->data; }\n"
                   "            break;\n"
                   "        }\n"
                   "        size_t adv; int64_t cp = ro_utf8_decode(p, &adv);\n"
                   "        if (cp == sep) {\n"
                   "            if (a->count >= a->cap) { a->cap *= 2; a->elems = xrealloc(a->elems, (size_t)a->cap * sizeof(char *)); }\n"
-                  "            { RoStrHdr *hdr = xmalloc(sizeof(RoStrHdr) + (size_t)(p - start) + 1); hdr->refcount = 1; hdr->len = (int64_t)(p - start); memcpy(hdr->data, start, (size_t)(p - start)); hdr->data[p - start] = 0; a->elems[a->count++] = hdr->data; }\n"
+                  "            { RoStrHdr *hdr = xmalloc(sizeof(RoStrHdr) + (size_t)(p - start) + 1); hdr->refcount = 1; hdr->len = (int64_t)(p - start); hdr->cap = (int64_t)(p - start); hdr->cplen = -1; memcpy(hdr->data, start, (size_t)(p - start)); hdr->data[p - start] = 0; a->elems[a->count++] = hdr->data; }\n"
                   "            p += adv; start = p;\n"
                   "        } else p += adv;\n"
                   "    }\n"
@@ -1575,6 +1580,7 @@ static char *em_infer_call_type(Expr *e) {
     if (is_regex_builtin(e->name))
         return xstrdup(strcmp(e->name, "regex_match") == 0 ? "bool" : "[string]");
     if (is_uuid_builtin(e->name)) return xstrdup("string");
+    if (is_webdev_builtin(e->name)) return xstrdup("code");
     if (is_map_builtin(e->name)) {
         if (strcmp(e->name, "make_map") == 0) return xstrdup("map");
         if (strcmp(e->name, "map_keys") == 0) return xstrdup("[string]");
@@ -1586,6 +1592,22 @@ static char *em_infer_call_type(Expr *e) {
     if (is_compress_builtin(e->name)) return xstrdup("string");
     if (is_http_builtin(e->name))
         return xstrdup(strcmp(e->name, "http_status") == 0 ? "i64" : "string");
+    if (is_backend_builtin(e->name)) {
+        if (strcmp(e->name, "create_backend") == 0) return xstrdup("i64");
+        if (strcmp(e->name, "backend_status") == 0) return xstrdup("i64");
+        if (strcmp(e->name, "on_get") == 0 || strcmp(e->name, "on_post") == 0 ||
+            strcmp(e->name, "on_put") == 0 || strcmp(e->name, "on_delete") == 0 ||
+            strcmp(e->name, "on_patch") == 0 || strcmp(e->name, "on_route") == 0 ||
+            strcmp(e->name, "on_not_found") == 0 || strcmp(e->name, "add_health_check") == 0 ||
+            strcmp(e->name, "serve_files") == 0) return xstrdup("bool");
+        if (strcmp(e->name, "request_method") == 0 || strcmp(e->name, "request_path") == 0 ||
+            strcmp(e->name, "request_param") == 0 || strcmp(e->name, "request_query") == 0 ||
+            strcmp(e->name, "request_query_or") == 0 || strcmp(e->name, "request_header") == 0 ||
+            strcmp(e->name, "request_body") == 0 || strcmp(e->name, "request_ip") == 0 ||
+            strcmp(e->name, "backend_get") == 0 || strcmp(e->name, "backend_post") == 0)
+            return xstrdup("string");
+        return xstrdup("void");
+    }
     if (is_io_builtin(e->name)) {
         if (strcmp(e->name, "readln") == 0) return xstrdup("string");
         if (strcmp(e->name, "file_exists") == 0) return xstrdup("bool");
@@ -3467,7 +3489,7 @@ static void em_expr_raw(Expr *e, const char *expected) {
                     em_expr(e->left2, "i64");
                     if (e->inclusive) fputs(" + 1", g_em->out);
                 } else {
-                    fprintf(g_em->out, "ro_utf8_len(__s%d)", id);
+                    fprintf(g_em->out, "ro_str_cplen(__s%d)", id);
                 }
                 fprintf(g_em->out, "; ro_str_slice(__s%d, __a%d, __b%d); })", id, id, id);
                 return;
@@ -3575,7 +3597,7 @@ static void em_expr_raw(Expr *e, const char *expected) {
                     fprintf(g_em->out, "({ %s __recv%d = ", em_ctype(bt), id);
                     em_expr(e->left, bt);
                     if ((strcmp(bt, "string") == 0 || strcmp(bt, "code") == 0))
-                        fprintf(g_em->out, "; int64_t __n%d = ro_utf8_len(__recv%d); ", id, id);
+                        fprintf(g_em->out, "; int64_t __n%d = ro_str_cplen(__recv%d); ", id, id);
                     else
                         fprintf(g_em->out, "; int64_t __n%d = __recv%d->count; ", id, id);
                     snprintf(tb, sizeof tb, "__recv%d", id);
@@ -3584,7 +3606,7 @@ static void em_expr_raw(Expr *e, const char *expected) {
                     return;
                 }
                 if ((strcmp(bt, "string") == 0 || strcmp(bt, "code") == 0)) {
-                    fputs("ro_utf8_len(", g_em->out);
+                    fputs("ro_str_cplen(", g_em->out);
                     em_expr(e->left, "string");
                     fputc(')', g_em->out);
                 } else {
@@ -3705,7 +3727,7 @@ static void em_expr_raw(Expr *e, const char *expected) {
             if (strcmp(e->name, "len") == 0 &&
                 ((strcmp(bt, "string") == 0 || strcmp(bt, "code") == 0) || em_is_array_type(bt))) {
                 if ((strcmp(bt, "string") == 0 || strcmp(bt, "code") == 0)) {
-                    fputs("ro_utf8_len(", g_em->out);
+                    fputs("ro_str_cplen(", g_em->out);
                     em_expr(e->left, "string");
                     fputc(')', g_em->out);
                 } else {
@@ -3907,7 +3929,7 @@ static void em_expr_raw(Expr *e, const char *expected) {
                     else if (strcmp(mname, "starts_with") == 0)
                         fprintf(g_em->out, "; ro_str_contains_at(%s, %s, 0); })", sbuf, abuf);
                     else
-                        fprintf(g_em->out, "; ro_str_contains_at(%s, %s, ro_utf8_len(%s) - ro_utf8_len(%s)); })",
+                        fprintf(g_em->out, "; ro_str_contains_at(%s, %s, ro_str_cplen(%s) - ro_str_cplen(%s)); })",
                                 sbuf, abuf, sbuf, abuf);
                     return;
                 }
@@ -4113,6 +4135,16 @@ static void em_expr_raw(Expr *e, const char *expected) {
                                 sn, id, info->cap_names[i]);
                         free(sn);
                     }
+                } else if (g_em->let_name && !g_em->let_self_patch &&
+                           strcmp(info->cap_names[i], g_em->let_name) == 0) {
+                    /* The capture IS the variable this let's initializer
+                     * is producing: its C slot still holds the previous
+                     * iteration's (freed) value or garbage. The lambda
+                     * body never references it (not self_patch), so
+                     * capture NULL instead of reading the stale slot —
+                     * reading it was a use-after-free in loops. */
+                    fprintf(g_em->out, "__env%d->f_%s = NULL; ",
+                            id, info->cap_names[i]);
                 } else {
                     fprintf(g_em->out, "__env%d->f_%s = v_%s; ",
                             id, info->cap_names[i], info->cap_names[i]);
@@ -4394,6 +4426,15 @@ static void em_expr_raw(Expr *e, const char *expected) {
                 fputs("ro_make_uuid()", g_em->out);
                 return;
             }
+            if (is_webdev_builtin(e->name)) {
+                fputs("ro_web_build_page(", g_em->out);
+                for (int i = 0; i < e->argc; i++) {
+                    if (i) fputs(", ", g_em->out);
+                    em_expr(e->args[i], "code");
+                }
+                fputc(')', g_em->out);
+                return;
+            }
             if (is_map_builtin(e->name)) {
                 if (strcmp(e->name, "make_map") == 0) {
                     fputs("ro_make_map()", g_em->out);
@@ -4466,6 +4507,163 @@ static void em_expr_raw(Expr *e, const char *expected) {
                 }
                 fputc(')', g_em->out);
                 return;
+            }
+            if (is_backend_builtin(e->name)) {
+                const char *nm = e->name;
+                if (strcmp(nm, "create_backend") == 0) {
+                    fputs("ro_backend_create()", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "backend_get") == 0) {
+                    fputs("ro_http_get(", g_em->out);
+                    em_expr(e->args[0], "string");
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "backend_post") == 0) {
+                    fputs("ro_http_post(", g_em->out);
+                    em_expr(e->args[0], "string");
+                    fputs(", ", g_em->out);
+                    em_expr(e->args[1], "string");
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "backend_status") == 0) {
+                    fputs("ro_http_status(", g_em->out);
+                    em_expr(e->args[0], "string");
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "on_get") == 0 || strcmp(nm, "on_post") == 0 ||
+                    strcmp(nm, "on_put") == 0 || strcmp(nm, "on_delete") == 0 ||
+                    strcmp(nm, "on_patch") == 0) {
+                    const char *method =
+                        strcmp(nm, "on_get") == 0 ? "GET" :
+                        strcmp(nm, "on_post") == 0 ? "POST" :
+                        strcmp(nm, "on_put") == 0 ? "PUT" :
+                        strcmp(nm, "on_delete") == 0 ? "DELETE" : "PATCH";
+                    em_emit_struct_for("() -> void");
+                    fputs("ro_backend_on(ro_backend_from_i64(", g_em->out);
+                    em_expr(e->args[0], "i64");
+                    fprintf(g_em->out, "), \"%s\", ", method);
+                    em_expr(e->args[1], "string");
+                    fputs(", (void *)(", g_em->out);
+                    em_expr(e->args[2], "() -> void");
+                    fputs("))", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "on_route") == 0) {
+                    em_emit_struct_for("() -> void");
+                    fputs("ro_backend_on(ro_backend_from_i64(", g_em->out);
+                    em_expr(e->args[0], "i64");
+                    fputs("), ", g_em->out);
+                    em_expr(e->args[1], "string");
+                    fputs(", ", g_em->out);
+                    em_expr(e->args[2], "string");
+                    fputs(", (void *)(", g_em->out);
+                    em_expr(e->args[3], "() -> void");
+                    fputs("))", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "on_not_found") == 0) {
+                    em_emit_struct_for("() -> void");
+                    fputs("ro_backend_on_not_found(ro_backend_from_i64(", g_em->out);
+                    em_expr(e->args[0], "i64");
+                    fputs("), (void *)(", g_em->out);
+                    em_expr(e->args[1], "() -> void");
+                    fputs("))", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "reply_json") == 0) {
+                    /* Fast path: a json literal with plain keys is
+                     * serialized straight into a scratch buffer (string
+                     * values escaped in place) instead of building and
+                     * freeing a RoJson tree per reply. Anything else
+                     * takes the general tree path below. */
+                    Expr *jv = e->args[1];
+                    int fast = 0;
+                    if (jv->kind == EX_JSONLIT) {
+                        fast = 1;
+                        if (jv->op == T_LBRACE) {
+                            for (int i = 0; i < jv->argc && fast; i++) {
+                                const char *k = jv->json_keys ? jv->json_keys[i] : NULL;
+                                if (!k) { fast = 0; break; }
+                                for (const char *kp = k; *kp; kp++) {
+                                    unsigned char kc = (unsigned char)*kp;
+                                    if (!(isalnum(kc) || kc == '_' || kc == '-')) { fast = 0; break; }
+                                }
+                            }
+                        }
+                    }
+                    if (fast) {
+                        int id = em_tmp();
+                        int is_obj = (jv->op == T_LBRACE);
+                        fprintf(g_em->out, "({ StrBuf __jb%d = {0}; sb_puts(&__jb%d, \"%s\"); ",
+                                id, id, is_obj ? "{" : "[");
+                        for (int i = 0; i < jv->argc; i++) {
+                            if (i) fprintf(g_em->out, "sb_puts(&__jb%d, \",\"); ", id);
+                            if (is_obj) fprintf(g_em->out, "sb_puts(&__jb%d, \"\\\"%s\\\":\"); ", id, jv->json_keys[i]);
+                            {
+                                char *vt = em_infer_type(jv->args[i]);
+                                if (strcmp(vt, "string") == 0 || strcmp(vt, "code") == 0) {
+                                    fprintf(g_em->out, "ro_be_json_escape_into(&__jb%d, (", id);
+                                    em_expr(jv->args[i], "string");
+                                    fputs(")); ", g_em->out);
+                                } else {
+                                    fprintf(g_em->out, "{ RoJson *__jvT%d = (", id);
+                                    em_emit_json_tree_of(jv->args[i]);
+                                    fprintf(g_em->out, "); char *__jvS%d = ro_json_serialize(__jvT%d, 0); ro_json_release(__jvT%d); sb_puts(&__jb%d, __jvS%d); free(__jvS%d); } ", id, id, id, id, id, id);
+                                }
+                                free(vt);
+                            }
+                        }
+                        fprintf(g_em->out, "sb_puts(&__jb%d, \"%s\"); ro_backend_reply_json_text(", id, is_obj ? "}" : "]");
+                        em_expr(e->args[0], "i64");
+                        fprintf(g_em->out, ", __jb%d.buf ? __jb%d.buf : \"\"); free(__jb%d.buf); })", id, id, id);
+                        return;
+                    }
+                    int id = em_tmp();
+                    fprintf(g_em->out, "({ RoJson *__jt%d = (", id);
+                    em_emit_json_tree_of(e->args[1]);
+                    fprintf(g_em->out, "); char *__js%d = ro_json_serialize(__jt%d, 0); ro_json_release(__jt%d); ro_backend_reply_json_text(", id, id, id);
+                    em_expr(e->args[0], "i64");
+                    fprintf(g_em->out, ", __js%d); free(__js%d); })", id, id);
+                    return;
+                }
+                {
+                    /* Remaining builtins share the shape
+                     * ro_backend_<name>(app?, args...); the C helper
+                     * names mirror the RoLang names after that prefix,
+                     * except listen_on -> ro_backend_listen. */
+                    const char *cnm = nm;
+                    if (strcmp(nm, "listen_on") == 0) cnm = "listen";
+                    int takes_app = strcmp(nm, "add_health_check") == 0 ||
+                        strcmp(nm, "serve_files") == 0 || strcmp(nm, "allow_any_origin") == 0 ||
+                        strcmp(nm, "log_requests") == 0 || strcmp(nm, "require_api_key") == 0 ||
+                        strcmp(nm, "limit_requests") == 0 || strcmp(nm, "limit_body") == 0 ||
+                        strcmp(nm, "listen_on") == 0 || strcmp(nm, "serve_requests") == 0;
+                    fprintf(g_em->out, "ro_backend_%s(", cnm);
+                    for (int i = 0; i < e->argc; i++) {
+                        if (i) fputs(", ", g_em->out);
+                        if (takes_app && i == 0) {
+                            fputs("ro_backend_from_i64(", g_em->out);
+                            em_expr(e->args[i], "i64");
+                            fputc(')', g_em->out);
+                        } else if (strcmp(nm, "require_api_key") == 0 ||
+                                   strcmp(nm, "serve_files") == 0 ||
+                                   strcmp(nm, "reply_redirect") == 0 ||
+                                   strcmp(nm, "reply_header") == 0 ||
+                                   (i == 1 && (strcmp(nm, "reply_text") == 0 ||
+                                               strcmp(nm, "reply_error") == 0)) ||
+                                   strncmp(nm, "request_", 8) == 0) {
+                            em_expr(e->args[i], "string");
+                        } else {
+                            em_expr(e->args[i], "i64");
+                        }
+                    }
+                    fputc(')', g_em->out);
+                    return;
+                }
             }
             if (is_regex_builtin(e->name)) {
                 if (strcmp(e->name, "regex_match") == 0) {
@@ -5021,6 +5219,15 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
 
 static void em_stmt_inline(Stmt *s) {
     if (s->kind == ST_LET) {
+        const char *saved_let_name = g_em->let_name;
+        int saved_let_patch = g_em->let_self_patch;
+        g_em->let_name = s->name;
+        g_em->let_self_patch = 0;
+        if (s->expr && s->expr->kind == EX_CLOSURE) {
+            FuncDef *lf0 = find_function(s->expr->name);
+            if (lf0 && stmt_references_var(lf0->body, s->name, 0))
+                g_em->let_self_patch = 1;
+        }
         const char *decl = s->decl_type;
         char *inferred = NULL;
         if (!decl) { inferred = em_infer_type(s->expr); decl = inferred; }
@@ -5079,6 +5286,8 @@ static void em_stmt_inline(Stmt *s) {
             em_var_declare_mut(s->name, decl, s->is_mutable);
             if (gen_origin) em_var_set_gen_origin(s->name, gen_origin);
             if (inferred) free(inferred);
+            g_em->let_name = saved_let_name;
+            g_em->let_self_patch = saved_let_patch;
             return;
         }
         /* Recursive lambda (B9 finish): declare the name before the
@@ -5147,6 +5356,8 @@ static void em_stmt_inline(Stmt *s) {
             }
         }
         if (inferred) free(inferred);
+        g_em->let_name = saved_let_name;
+        g_em->let_self_patch = saved_let_patch;
         return;
     }
     if (s->kind == ST_EXPR) { em_expr(s->expr, NULL); return; }
@@ -7382,7 +7593,7 @@ static void em_stmt(Stmt *s) {
                         em_expr(s->expr, elem);
                         fputc(')', g_em->out);
                     } else if (strcmp(elem, "string") == 0 && s->op == T_PLUSEQ) {
-                        fprintf(g_em->out, "ro_strcat(__a%d->elems[__i%d], ", id, id);
+                        fprintf(g_em->out, "ro_str_append_owned(__a%d->elems[__i%d], ", id, id);
                         em_expr(s->expr, "string");
                         fputc(')', g_em->out);
                     } else {
@@ -7443,10 +7654,10 @@ static void em_stmt(Stmt *s) {
                     em_ind(g_em->indent);
                     fprintf(g_em->out, "({ %s __o%d = ", em_ctype(bt), id);
                     em_expr(s->target->left, bt);
-                    fprintf(g_em->out, "; char* __nv%d = ro_strcat(__o%d->f_%s, (", id, id, s->target->name);
+                    fprintf(g_em->out, "; char* __nv%d = ro_str_append_owned(__o%d->f_%s, (", id, id, s->target->name);
                     em_expr(s->expr, "string");
-                    fprintf(g_em->out, ")); ro_release_str(__o%d->f_%s); __o%d->f_%s = __nv%d; });\n",
-                            id, s->target->name, id, s->target->name, id);
+                    fprintf(g_em->out, ")); __o%d->f_%s = __nv%d; });\n",
+                            id, s->target->name, id);
                     return;
                 }
                 /* Field assignment of a ref-typed field: release old,
@@ -7553,9 +7764,9 @@ static void em_stmt(Stmt *s) {
             em_ind(g_em->indent);
             if (vt && strcmp(vt, "string") == 0 && s->op == T_PLUSEQ) {
                 int id = em_tmp();
-                fprintf(g_em->out, "({ char* __nv%d = ro_strcat(v_%s, (", id, s->name);
+                fprintf(g_em->out, "({ char* __nv%d = ro_str_append_owned(v_%s, (", id, s->name);
                 em_expr(s->expr, "string");
-                fprintf(g_em->out, ")); ro_release_str(v_%s); v_%s = __nv%d; });\n", s->name, s->name, id);
+                fprintf(g_em->out, ")); v_%s = __nv%d; });\n", s->name, id);
                 return;
             }
             if (s->op == T_SLASHEQ || s->op == T_PERCENTEQ) {
@@ -9501,8 +9712,8 @@ static const char *EM_PRELUDE_HEAD =
 " * at the data of a RoStrHdr (refcount immediately before it), so\n"
 " * literals and computed strings share one retain/release discipline.\n"
 " * Internal scratch buffers (format temps, StrBuf) stay raw. */\n"
-"typedef struct RoStrHdr { int64_t refcount; int64_t len; char data[]; } RoStrHdr;\n"
-"static char *ro_str_box(const char *s) { size_t n = s ? strlen(s) : 0; RoStrHdr *b = xmalloc(sizeof(RoStrHdr) + n + 1); b->refcount = 1; b->len = (int64_t)n; if (s) memcpy(b->data, s, n); b->data[n] = 0; return b->data; }\n"
+"typedef struct RoStrHdr { int64_t refcount; int64_t len; int64_t cap; int64_t cplen; char data[]; } RoStrHdr;\n"
+"static char *ro_str_box(const char *s) { size_t n = s ? strlen(s) : 0; RoStrHdr *b = xmalloc(sizeof(RoStrHdr) + n + 1); b->refcount = 1; b->len = (int64_t)n; b->cap = (int64_t)n; b->cplen = -1; if (s) memcpy(b->data, s, n); b->data[n] = 0; return b->data; }\n"
 "static char *ro_str_box_take(char *s) { char *r = ro_str_box(s); free(s); return r; }\n"
 "/* Interned literal boxes (refcount -1 = immortal): retain/release\n"
 " * are no-ops, so literals are safe in borrowed contexts. */\n"
@@ -11592,6 +11803,9 @@ static const char EM_CODE_PRELUDE[] =
 "static void ro_code_run(const char *lang, const char *code) {\n"
 "    free(ro_code_cur_plain);\n"
 "    ro_code_cur_plain = xstrdup2(code ? code : \"\");\n"
+"    /* Web languages are captured, never executed (web_dev mod). */\n"
+"    if (strcmp(lang, \"html\") == 0 || strcmp(lang, \"css\") == 0 ||\n"
+"        strcmp(lang, \"javascript\") == 0) return;\n"
 "    static int counter;\n"
 "    int id = counter++;\n"
 "    char base[128];\n"
@@ -11707,6 +11921,105 @@ static const char EM_CODE_PRELUDE[] =
 "        return;\n"
 "    }\n"
 "    ro_code_die_msg(\"unsupported code language\");\n"
+"}\n"
+"/* Web dev mod (SPEC 10.32): bind html + css + javascript into one\n"
+" * working page. Mirrors web_combine_page in rolang.c exactly. */\n"
+"static const char *ro_web_find_ci(const char *hay, const char *needle) {\n"
+"    if (!hay || !needle || !*needle) return NULL;\n"
+"    size_t nl = strlen(needle);\n"
+"    for (const char *p = hay; *p; p++) {\n"
+"        size_t i = 0;\n"
+"        while (i < nl && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) i++;\n"
+"        if (i == nl) return p;\n"
+"    }\n"
+"    return NULL;\n"
+"}\n"
+"static int ro_web_blank(const char *s) {\n"
+"    if (!s) return 1;\n"
+"    for (; *s; s++) if (!isspace((unsigned char)*s)) return 0;\n"
+"    return 1;\n"
+"}\n"
+"static void ro_web_buf_putn(char **buf, size_t *len, size_t *cap, const char *s, size_t n) {\n"
+"    if (*len + n + 1 > *cap) { size_t nc = *cap ? *cap : 64; while (*len + n + 1 > nc) nc *= 2; *buf = xrealloc(*buf, nc); *cap = nc; }\n"
+"    memcpy(*buf + *len, s, n); *len += n; (*buf)[*len] = 0;\n"
+"}\n"
+"static void ro_web_buf_puts(char **buf, size_t *len, size_t *cap, const char *s) { ro_web_buf_putn(buf, len, cap, s, strlen(s)); }\n"
+"static void ro_web_buf_putc(char **buf, size_t *len, size_t *cap, char c) { ro_web_buf_putn(buf, len, cap, &c, 1); }\n"
+"static char *ro_web_escape_close(const char *s, const char *close_tag) {\n"
+"    char *buf = NULL; size_t len = 0, cap = 0;\n"
+"    size_t tl = strlen(close_tag);\n"
+"    const char *p = s ? s : \"\";\n"
+"    while (*p) {\n"
+"        size_t i = 0;\n"
+"        while (i < tl && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)close_tag[i])) i++;\n"
+"        if (i == tl) { ro_web_buf_puts(&buf, &len, &cap, \"</\"); ro_web_buf_putc(&buf, &len, &cap, '\\\\'); ro_web_buf_puts(&buf, &len, &cap, p + 2); p += tl; }\n"
+"        else { ro_web_buf_putc(&buf, &len, &cap, *p); p++; }\n"
+"    }\n"
+"    if (!buf) return xstrdup2(\"\");\n"
+"    return buf;\n"
+"}\n"
+"static void ro_web_put_block(char **buf, size_t *len, size_t *cap, const char *open_tag, const char *body, const char *close_tag) {\n"
+"    ro_web_buf_puts(buf, len, cap, open_tag);\n"
+"    ro_web_buf_putc(buf, len, cap, '\\n');\n"
+"    ro_web_buf_puts(buf, len, cap, body);\n"
+"    size_t bl = strlen(body);\n"
+"    if (bl == 0 || body[bl - 1] != '\\n') ro_web_buf_putc(buf, len, cap, '\\n');\n"
+"    ro_web_buf_puts(buf, len, cap, close_tag);\n"
+"    ro_web_buf_putc(buf, len, cap, '\\n');\n"
+"}\n"
+"static char *ro_web_combine_page(const char *html_in, const char *css_in, const char *js_in) {\n"
+"    const char *html = html_in ? html_in : \"\";\n"
+"    char *css_esc = ro_web_escape_close(css_in ? css_in : \"\", \"</style\");\n"
+"    char *js_esc = ro_web_escape_close(js_in ? js_in : \"\", \"</script\");\n"
+"    int have_css = !ro_web_blank(css_esc);\n"
+"    int have_js = !ro_web_blank(js_esc);\n"
+"    char *out = NULL; size_t len = 0, cap = 0;\n"
+"    if (!ro_web_find_ci(html, \"<html\")) {\n"
+"        ro_web_buf_puts(&out, &len, &cap, \"<!DOCTYPE html>\\n<html>\\n<head>\\n<meta charset=\\\"utf-8\\\">\\n\");\n"
+"        if (have_css) ro_web_put_block(&out, &len, &cap, \"<style>\", css_esc, \"</style>\");\n"
+"        ro_web_buf_puts(&out, &len, &cap, \"</head>\\n<body>\\n\");\n"
+"        ro_web_buf_puts(&out, &len, &cap, html);\n"
+"        size_t hl = strlen(html);\n"
+"        if (hl && html[hl - 1] != '\\n') ro_web_buf_putc(&out, &len, &cap, '\\n');\n"
+"        if (have_js) ro_web_put_block(&out, &len, &cap, \"<script>\", js_esc, \"</script>\");\n"
+"        ro_web_buf_puts(&out, &len, &cap, \"</body>\\n</html>\\n\");\n"
+"    } else {\n"
+"        size_t hlen = strlen(html);\n"
+"        size_t style_off = 0;\n"
+"        const char *head_close = ro_web_find_ci(html, \"</head>\");\n"
+"        const char *body_open = ro_web_find_ci(html, \"<body\");\n"
+"        if (head_close) style_off = (size_t)(head_close - html);\n"
+"        else if (body_open) { const char *gt = strchr(body_open, '>'); style_off = gt ? (size_t)(gt - html) + 1 : hlen; }\n"
+"        const char *body_close = ro_web_find_ci(html, \"</body>\");\n"
+"        size_t script_off = body_close ? (size_t)(body_close - html) : hlen;\n"
+"        struct { size_t off; int is_script; } ins[2];\n"
+"        int nins = 0;\n"
+"        if (have_css) { ins[nins].off = style_off; ins[nins].is_script = 0; nins++; }\n"
+"        if (have_js) { ins[nins].off = script_off; ins[nins].is_script = 1; nins++; }\n"
+"        if (nins == 2 && ins[1].off < ins[0].off) { size_t toff = ins[0].off; int tsc = ins[0].is_script; ins[0] = ins[1]; ins[1].off = toff; ins[1].is_script = tsc; }\n"
+"        size_t pos = 0;\n"
+"        for (int i = 0; i < nins; i++) {\n"
+"            if (ins[i].off > pos) { ro_web_buf_putn(&out, &len, &cap, html + pos, ins[i].off - pos); pos = ins[i].off; }\n"
+"            if (len > 0 && out[len - 1] != '\\n') ro_web_buf_putc(&out, &len, &cap, '\\n');\n"
+"            if (ins[i].is_script) ro_web_put_block(&out, &len, &cap, \"<script>\", js_esc, \"</script>\");\n"
+"            else ro_web_put_block(&out, &len, &cap, \"<style>\", css_esc, \"</style>\");\n"
+"        }\n"
+"        if (pos < hlen) ro_web_buf_putn(&out, &len, &cap, html + pos, hlen - pos);\n"
+"    }\n"
+"    if (len == 0 || out[len - 1] != '\\n') ro_web_buf_putc(&out, &len, &cap, '\\n');\n"
+"    free(css_esc); free(js_esc);\n"
+"    return out;\n"
+"}\n"
+"static char *ro_web_build_page(const char *html, const char *css, const char *js) {\n"
+"    char *page = ro_web_combine_page(html, css, js);\n"
+"    const char *path = getenv(\"ROLANG_WEB_PREVIEW\");\n"
+"    if (path && *path) {\n"
+"        FILE *f = fopen(path, \"wb\");\n"
+"        if (!f) { fprintf(stderr, \"error[file]: could not write web preview file '%s': %s\\n\", path, strerror(errno)); exit(2); }\n"
+"        fputs(page, f);\n"
+"        fclose(f);\n"
+"    }\n"
+"    return ro_str_box_take(page);\n"
 "}\n"
 ;
 
@@ -14435,6 +14748,851 @@ static const char EM_HTTP_PRELUDE[] =
 "}\n"
 "\n";
 
+static const char EM_BACKEND_PRELUDE[] =
+"/* Backend import (REST APIs + microservices), optimized compiled\n"
+" * twin of the interpreter runtime in rolang.c: identical on the\n"
+" * wire, but the hot path is allocation-free. Header/param/query/\n"
+" * response-header entries live in fixed inline tables, request\n"
+" * lines and headers are parsed into stack buffers, body and reply\n"
+" * buffers are reused per connection, and each response is a single\n"
+" * writev. Handlers arrive as void* closure boxes\n"
+" * (Closure_fn____void layout: refcount, env, release_env, call)\n"
+" * built by the emitter for \"() -> void\". */\n"
+"#include <arpa/inet.h>\n"
+"#include <netdb.h>\n"
+"#include <netinet/in.h>\n"
+"#include <netinet/tcp.h>\n"
+"#include <sys/socket.h>\n"
+"#include <sys/time.h>\n"
+"#include <sys/uio.h>\n"
+"#include <poll.h>\n"
+"#include <strings.h>\n"
+"#ifndef MSG_NOSIGNAL\n"
+"#define MSG_NOSIGNAL 0\n"
+"#endif\n"
+"static _Noreturn void ro_backend_die(const char *kind, const char *msg) {\n"
+"    int code = strcmp(kind, \"network\") == 0 ? 8 : 10;\n"
+"    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
+"    exit(code);\n"
+"}\n"
+"/* Fixed-size key/value tables: no heap traffic per request. Keys\n"
+" * longer than 95 chars and values longer than 1023 chars truncate;\n"
+" * 16 entries per table is ample for params/query/headers. */\n"
+"#define RO_BE_KV_MAX 16\n"
+"typedef struct { char key[96]; char val[1024]; } RoBackendKV;\n"
+"typedef struct { RoBackendKV v[RO_BE_KV_MAX]; int n; } RoBackendKVs;\n"
+"static void ro_be_copy_str(char *dst, size_t cap, const char *src) {\n"
+"    size_t n = src ? strlen(src) : 0;\n"
+"    if (n >= cap) n = cap - 1;\n"
+"    if (n) memcpy(dst, src, n);\n"
+"    dst[n] = '\\0';\n"
+"}\n"
+"static void ro_be_copy_range(char *dst, size_t cap, const char *src, size_t n) {\n"
+"    if (n >= cap) n = cap - 1;\n"
+"    if (n) memcpy(dst, src, n);\n"
+"    dst[n] = '\\0';\n"
+"}\n"
+"static void ro_be_put_i64(StrBuf *sb, int64_t v) {\n"
+"    char tmp[24]; int n = 0; int neg = v < 0;\n"
+"    uint64_t u = neg ? (uint64_t)(-(v + 1)) + 1 : (uint64_t)v;\n"
+"    if (!u) { sb_putc(sb, '0'); return; }\n"
+"    while (u) { tmp[n++] = (char)('0' + (u % 10)); u /= 10; }\n"
+"    if (neg) sb_putc(sb, '-');\n"
+"    while (n) sb_putc(sb, tmp[--n]);\n"
+"}\n"
+"static void ro_be_kv_set(RoBackendKVs *k, const char *key, const char *val) {\n"
+"    for (int i = 0; i < k->n; i++) {\n"
+"        if (strcmp(k->v[i].key, key) == 0) {\n"
+"            ro_be_copy_str(k->v[i].val, sizeof k->v[i].val, val);\n"
+"            return;\n"
+"        }\n"
+"    }\n"
+"    if (k->n >= RO_BE_KV_MAX) return;\n"
+"    ro_be_copy_str(k->v[k->n].key, sizeof k->v[k->n].key, key);\n"
+"    ro_be_copy_str(k->v[k->n].val, sizeof k->v[k->n].val, val);\n"
+"    k->n++;\n"
+"}\n"
+"static const char *ro_be_kv_get_ci(const RoBackendKVs *k, const char *key) {\n"
+"    for (int i = 0; i < k->n; i++)\n"
+"        if (!strcasecmp(k->v[i].key, key)) return k->v[i].val;\n"
+"    return NULL;\n"
+"}\n"
+"typedef struct RoBackendClosure {\n"
+"    int64_t refcount;\n"
+"    void *env;\n"
+"    void (*release_env)(void *);\n"
+"    void (*call)(void *);\n"
+"} RoBackendClosure;\n"
+"typedef struct {\n"
+"    char *method;\n"
+"    char *pattern;\n"
+"    void *ctx;\n"
+"    int builtin_health;\n"
+"} RoBackendRoute;\n"
+"typedef struct { char *prefix; char *folder; } RoBackendStatic;\n"
+"typedef struct { char *ip; int64_t window_start; int64_t count; } RoBackendRate;\n"
+"typedef struct RoBackend {\n"
+"    RoBackendRoute *routes; int route_count, route_cap;\n"
+"    RoBackendStatic *statics; int stat_count, stat_cap;\n"
+"    void *not_found_ctx; int has_not_found;\n"
+"    char *api_key;\n"
+"    int cors, log_on;\n"
+"    int64_t rate_per_min;\n"
+"    int64_t body_limit;\n"
+"    RoBackendRate *rates; int rate_count, rate_cap;\n"
+"    pthread_mutex_t lock;\n"
+"    volatile int64_t served;\n"
+"} RoBackend;\n"
+"typedef struct RoBackendReq {\n"
+"    int active;\n"
+"    char method[32];\n"
+"    char path[4096];\n"
+"    RoBackendKVs params;\n"
+"    RoBackendKVs query;\n"
+"    RoBackendKVs headers;\n"
+"    const char *body; size_t body_len;\n"
+"    char ip[64];\n"
+"    int status;\n"
+"    int replied;\n"
+"    int force_close;\n"
+"    char content_type[128];\n"
+"    StrBuf body_out;\n"
+"    RoBackendKVs resp_headers;\n"
+"} RoBackendReq;\n"
+"static _Thread_local RoBackendReq *ro_be_cur;\n"
+"static void ro_be_url_decode(char *s, int plus_is_space) {\n"
+"    char *r = s, *w = s;\n"
+"    while (*r) {\n"
+"        if (*r == '%' && isxdigit((unsigned char)r[1]) && isxdigit((unsigned char)r[2])) {\n"
+"            int hi = isdigit((unsigned char)r[1]) ? r[1] - '0' : (tolower((unsigned char)r[1]) - 'a' + 10);\n"
+"            int lo = isdigit((unsigned char)r[2]) ? r[2] - '0' : (tolower((unsigned char)r[2]) - 'a' + 10);\n"
+"            *w++ = (char)(hi * 16 + lo);\n"
+"            r += 3;\n"
+"        } else if (*r == '+' && plus_is_space) {\n"
+"            *w++ = ' ';\n"
+"            r++;\n"
+"        } else {\n"
+"            *w++ = *r++;\n"
+"        }\n"
+"    }\n"
+"    *w = '\\0';\n"
+"}\n"
+"static const char *ro_be_reason(int status) {\n"
+"    switch (status) {\n"
+"        case 200: return \"OK\";\n"
+"        case 201: return \"Created\";\n"
+"        case 202: return \"Accepted\";\n"
+"        case 204: return \"No Content\";\n"
+"        case 301: return \"Moved Permanently\";\n"
+"        case 302: return \"Found\";\n"
+"        case 304: return \"Not Modified\";\n"
+"        case 400: return \"Bad Request\";\n"
+"        case 401: return \"Unauthorized\";\n"
+"        case 403: return \"Forbidden\";\n"
+"        case 404: return \"Not Found\";\n"
+"        case 405: return \"Method Not Allowed\";\n"
+"        case 409: return \"Conflict\";\n"
+"        case 413: return \"Payload Too Large\";\n"
+"        case 414: return \"URI Too Long\";\n"
+"        case 415: return \"Unsupported Media Type\";\n"
+"        case 422: return \"Unprocessable Entity\";\n"
+"        case 429: return \"Too Many Requests\";\n"
+"        case 500: return \"Internal Server Error\";\n"
+"        case 501: return \"Not Implemented\";\n"
+"        case 502: return \"Bad Gateway\";\n"
+"        case 503: return \"Service Unavailable\";\n"
+"        default: return \"Status\";\n"
+"    }\n"
+"}\n"
+"static void ro_be_reply_set(RoBackendReq *req, int status, const char *content_type,\n"
+"                            const char *body, size_t body_len) {\n"
+"    req->status = status;\n"
+"    req->replied = 1;\n"
+"    ro_be_copy_str(req->content_type, sizeof req->content_type, content_type ? content_type : \"text/plain\");\n"
+"    req->body_out.len = 0;\n"
+"    if (req->body_out.buf) req->body_out.buf[0] = '\\0';\n"
+"    if (body && body_len) sb_putn(&req->body_out, body, body_len);\n"
+"}\n"
+"static void ro_be_json_escape_into(StrBuf *sb, const char *s) {\n"
+"    sb_putc(sb, '\"');\n"
+"    for (const unsigned char *p = (const unsigned char *)(s ? s : \"\"); *p; p++) {\n"
+"        switch (*p) {\n"
+"            case '\"': sb_puts(sb, \"\\\\\\\"\"); break;\n"
+"            case '\\\\': sb_puts(sb, \"\\\\\\\\\"); break;\n"
+"            case '\\n': sb_puts(sb, \"\\\\n\"); break;\n"
+"            case '\\r': sb_puts(sb, \"\\\\r\"); break;\n"
+"            case '\\t': sb_puts(sb, \"\\\\t\"); break;\n"
+"            default:\n"
+"                if (*p < 0x20) {\n"
+"                    char tmp[8];\n"
+"                    snprintf(tmp, sizeof tmp, \"\\\\u%04x\", *p);\n"
+"                    sb_puts(sb, tmp);\n"
+"                } else sb_putc(sb, (char)*p);\n"
+"        }\n"
+"    }\n"
+"    sb_putc(sb, '\"');\n"
+"}\n"
+"static void ro_be_reply_error(RoBackendReq *req, int status, const char *msg) {\n"
+"    StrBuf sb = {0};\n"
+"    sb_puts(&sb, \"{\\\"error\\\":\");\n"
+"    ro_be_json_escape_into(&sb, msg ? msg : \"\");\n"
+"    sb_putc(&sb, '}');\n"
+"    ro_be_reply_set(req, status, \"application/json\", sb.buf ? sb.buf : \"{}\", sb.len);\n"
+"    free(sb.buf);\n"
+"}\n"
+"static int ro_be_pattern_match(const char *pat, const char *path, RoBackendKVs *params) {\n"
+"    const char *p = pat, *s = path;\n"
+"    for (;;) {\n"
+"        if (*p == '\\0') return *s == '\\0';\n"
+"        if (p[0] == '*' && (p[1] == '\\0' || p[1] == '/')) {\n"
+"            ro_be_kv_set(params, \"*\", s);\n"
+"            return 1;\n"
+"        }\n"
+"        if (*p == '/') {\n"
+"            if (*s != '/') return 0;\n"
+"            p++; s++;\n"
+"            continue;\n"
+"        }\n"
+"        if (*p == ':') {\n"
+"            const char *ps = p + 1, *pe = ps;\n"
+"            while (*pe && *pe != '/') pe++;\n"
+"            const char *ss = s;\n"
+"            while (*ss && *ss != '/') ss++;\n"
+"            if (ss == s) return 0;\n"
+"            char name[96], val[1024];\n"
+"            size_t nl = (size_t)(pe - ps), vl = (size_t)(ss - s);\n"
+"            if (nl >= sizeof name) nl = sizeof name - 1;\n"
+"            if (vl >= sizeof val) vl = sizeof val - 1;\n"
+"            memcpy(name, ps, nl); name[nl] = 0;\n"
+"            memcpy(val, s, vl); val[vl] = 0;\n"
+"            ro_be_kv_set(params, name, val);\n"
+"            p = pe; s = ss;\n"
+"            continue;\n"
+"        }\n"
+"        if (*p != *s) return 0;\n"
+"        p++; s++;\n"
+"    }\n"
+"}\n"
+"static void ro_backend_invoke(void *ctx) {\n"
+"    if (!ctx) return;\n"
+"    RoBackendClosure *cl = (RoBackendClosure *)ctx;\n"
+"    cl->call(cl->env);\n"
+"}\n"
+"static const char *ro_be_content_type_for(const char *path) {\n"
+"    size_t n = strlen(path);\n"
+"    struct { const char *ext; const char *ct; } types[] = {\n"
+"        {\".html\", \"text/html\"}, {\".htm\", \"text/html\"}, {\".css\", \"text/css\"},\n"
+"        {\".js\", \"application/javascript\"}, {\".json\", \"application/json\"},\n"
+"        {\".txt\", \"text/plain\"}, {\".png\", \"image/png\"}, {\".jpg\", \"image/jpeg\"},\n"
+"        {\".jpeg\", \"image/jpeg\"}, {\".gif\", \"image/gif\"}, {\".svg\", \"image/svg+xml\"},\n"
+"        {\".ico\", \"image/x-icon\"}, {\".pdf\", \"application/pdf\"}, {\".xml\", \"text/xml\"},\n"
+"        {NULL, NULL}\n"
+"    };\n"
+"    for (int i = 0; types[i].ext; i++) {\n"
+"        size_t el = strlen(types[i].ext);\n"
+"        if (n >= el && !strcasecmp(path + n - el, types[i].ext)) return types[i].ct;\n"
+"    }\n"
+"    return \"application/octet-stream\";\n"
+"}\n"
+"static void ro_backend_dispatch(RoBackend *be, RoBackendReq *req) {\n"
+"    if (be->rate_per_min > 0) {\n"
+"        int64_t now = (int64_t)time(NULL);\n"
+"        int limited = 0;\n"
+"        pthread_mutex_lock(&be->lock);\n"
+"        RoBackendRate *slot = NULL;\n"
+"        for (int i = 0; i < be->rate_count; i++)\n"
+"            if (strcmp(be->rates[i].ip, req->ip) == 0) { slot = &be->rates[i]; break; }\n"
+"        if (!slot) {\n"
+"            if (be->rate_count >= be->rate_cap) {\n"
+"                be->rate_cap = be->rate_cap ? be->rate_cap * 2 : 16;\n"
+"                be->rates = xrealloc(be->rates, sizeof(RoBackendRate) * (size_t)be->rate_cap);\n"
+"            }\n"
+"            slot = &be->rates[be->rate_count++];\n"
+"            slot->ip = xstrdup2(req->ip);\n"
+"            slot->window_start = now;\n"
+"            slot->count = 0;\n"
+"        }\n"
+"        if (now - slot->window_start >= 60) { slot->window_start = now; slot->count = 0; }\n"
+"        slot->count++;\n"
+"        limited = slot->count > be->rate_per_min;\n"
+"        pthread_mutex_unlock(&be->lock);\n"
+"        if (limited) { ro_be_reply_error(req, 429, \"too many requests\"); return; }\n"
+"    }\n"
+"    if (be->api_key) {\n"
+"        const char *key = ro_be_kv_get_ci(&req->headers, \"X-API-Key\");\n"
+"        if (!key || strcmp(key, be->api_key) != 0) {\n"
+"            ro_be_reply_error(req, 401, \"unauthorized\");\n"
+"            return;\n"
+"        }\n"
+"    }\n"
+"    if (be->cors && strcmp(req->method, \"OPTIONS\") == 0) {\n"
+"        req->status = 204;\n"
+"        req->replied = 1;\n"
+"        ro_be_kv_set(&req->resp_headers, \"Access-Control-Allow-Methods\",\n"
+"                     \"GET, POST, PUT, PATCH, DELETE, OPTIONS\");\n"
+"        ro_be_kv_set(&req->resp_headers, \"Access-Control-Allow-Headers\", \"*\");\n"
+"        return;\n"
+"    }\n"
+"    for (int i = 0; i < be->route_count; i++) {\n"
+"        RoBackendRoute *rt = &be->routes[i];\n"
+"        if (strcmp(rt->method, \"*\") != 0 && strcmp(rt->method, req->method) != 0) continue;\n"
+"        int saved_n = req->params.n;\n"
+"        if (!ro_be_pattern_match(rt->pattern, req->path, &req->params)) {\n"
+"            req->params.n = saved_n;\n"
+"            continue;\n"
+"        }\n"
+"        if (rt->builtin_health) {\n"
+"            ro_be_reply_set(req, 200, \"application/json\", \"{\\\"status\\\":\\\"ok\\\"}\",\n"
+"                            strlen(\"{\\\"status\\\":\\\"ok\\\"}\"));\n"
+"            return;\n"
+"        }\n"
+"        ro_backend_invoke(rt->ctx);\n"
+"        if (!req->replied) {\n"
+"            req->status = 200;\n"
+"            req->replied = 1;\n"
+"        }\n"
+"        return;\n"
+"    }\n"
+"    if (strcmp(req->method, \"GET\") == 0) {\n"
+"        for (int i = 0; i < be->stat_count; i++) {\n"
+"            const char *prefix = be->statics[i].prefix;\n"
+"            size_t plen = strlen(prefix);\n"
+"            const char *rest = NULL;\n"
+"            if (strcmp(prefix, \"/\") == 0) rest = req->path;\n"
+"            else if (strncmp(req->path, prefix, plen) == 0 && req->path[plen] == '/') rest = req->path + plen;\n"
+"            if (!rest) continue;\n"
+"            int bad = 0;\n"
+"            for (const char *s = rest; *s; s++)\n"
+"                if ((s == rest || s[-1] == '/') && s[0] == '.' && s[1] == '.' &&\n"
+"                    (s[2] == '/' || s[2] == '\\0')) { bad = 1; break; }\n"
+"            if (bad) { ro_be_reply_error(req, 404, \"not found\"); return; }\n"
+"            StrBuf path = {0};\n"
+"            sb_puts(&path, be->statics[i].folder);\n"
+"            if (rest[0] != '/') sb_putc(&path, '/');\n"
+"            sb_puts(&path, rest);\n"
+"            FILE *f = path.buf ? fopen(path.buf, \"rb\") : NULL;\n"
+"            if (!f) { free(path.buf); continue; }\n"
+"            StrBuf content = {0};\n"
+"            char chunk[8192];\n"
+"            size_t got;\n"
+"            while ((got = fread(chunk, 1, sizeof chunk, f)) > 0) sb_putn(&content, chunk, got);\n"
+"            fclose(f);\n"
+"            ro_be_reply_set(req, 200, ro_be_content_type_for(path.buf ? path.buf : \"\"),\n"
+"                            content.buf ? content.buf : \"\", content.len);\n"
+"            free(content.buf);\n"
+"            free(path.buf);\n"
+"            return;\n"
+"        }\n"
+"    }\n"
+"    if (be->has_not_found) {\n"
+"        ro_backend_invoke(be->not_found_ctx);\n"
+"        if (!req->replied) ro_be_reply_error(req, 404, \"not found\");\n"
+"        return;\n"
+"    }\n"
+"    ro_be_reply_error(req, 404, \"not found\");\n"
+"}\n"
+"typedef struct {\n"
+"    int fd;\n"
+"    char buf[16384]; size_t pos, len;\n"
+"    StrBuf body_acc, reply_acc, head_acc;\n"
+"} RoBackendConn;\n"
+"static int ro_be_conn_fill(RoBackendConn *c) {\n"
+"    if (c->pos > 0) {\n"
+"        memmove(c->buf, c->buf + c->pos, c->len - c->pos);\n"
+"        c->len -= c->pos;\n"
+"        c->pos = 0;\n"
+"    }\n"
+"    if (c->len >= sizeof c->buf) return -1;\n"
+"    ssize_t n = recv(c->fd, c->buf + c->len, sizeof c->buf - c->len, 0);\n"
+"    if (n == 0) return 0;\n"
+"    if (n < 0) return -1;\n"
+"    c->len += (size_t)n;\n"
+"    return 1;\n"
+"}\n"
+"static int ro_be_read_line(RoBackendConn *c, char *out, size_t cap) {\n"
+"    size_t outlen = 0;\n"
+"    for (;;) {\n"
+"        char *nl = memchr(c->buf + c->pos, '\\n', c->len - c->pos);\n"
+"        if (nl) {\n"
+"            size_t seg = (size_t)(nl - (c->buf + c->pos));\n"
+"            if (outlen + seg + 1 > cap) return -1;\n"
+"            memcpy(out + outlen, c->buf + c->pos, seg);\n"
+"            outlen += seg;\n"
+"            c->pos = (size_t)(nl - c->buf) + 1;\n"
+"            out[outlen] = '\\0';\n"
+"            if (outlen > 0 && out[outlen - 1] == '\\r') out[--outlen] = '\\0';\n"
+"            return 1;\n"
+"        }\n"
+"        size_t avail = c->len - c->pos;\n"
+"        if (outlen + avail + 1 > cap) return -1;\n"
+"        memcpy(out + outlen, c->buf + c->pos, avail);\n"
+"        outlen += avail;\n"
+"        c->pos = c->len;\n"
+"        int r = ro_be_conn_fill(c);\n"
+"        if (r == 0) return outlen ? -1 : 0;\n"
+"        if (r < 0) return -1;\n"
+"    }\n"
+"}\n"
+"static int ro_be_read_exact(RoBackendConn *c, StrBuf *out, size_t want) {\n"
+"    size_t done = 0;\n"
+"    while (done < want) {\n"
+"        if (c->pos >= c->len) {\n"
+"            int r = ro_be_conn_fill(c);\n"
+"            if (r <= 0) return -1;\n"
+"        }\n"
+"        size_t avail = c->len - c->pos;\n"
+"        size_t take = avail < want - done ? avail : want - done;\n"
+"        sb_putn(out, c->buf + c->pos, take);\n"
+"        c->pos += take;\n"
+"        done += take;\n"
+"    }\n"
+"    return 0;\n"
+"}\n"
+"static int ro_be_writev_all(int fd, StrBuf *head, StrBuf *body) {\n"
+"    struct iovec iov[2];\n"
+"    int niov = 0;\n"
+"    if (head->len) {\n"
+"        iov[niov].iov_base = head->buf;\n"
+"        iov[niov].iov_len = head->len;\n"
+"        niov++;\n"
+"    }\n"
+"    if (body->len) {\n"
+"        iov[niov].iov_base = body->buf;\n"
+"        iov[niov].iov_len = body->len;\n"
+"        niov++;\n"
+"    }\n"
+"    int done = 0;\n"
+"    while (done < niov) {\n"
+"        ssize_t n = writev(fd, iov + done, niov - done);\n"
+"        if (n < 0) {\n"
+"            if (errno == EINTR) continue;\n"
+"            return -1;\n"
+"        }\n"
+"        if (n == 0) return -1;\n"
+"        size_t left = (size_t)n;\n"
+"        while (left && done < niov) {\n"
+"            if (left < iov[done].iov_len) {\n"
+"                iov[done].iov_base = (char *)iov[done].iov_base + left;\n"
+"                iov[done].iov_len -= left;\n"
+"                left = 0;\n"
+"            } else {\n"
+"                left -= iov[done].iov_len;\n"
+"                iov[done].iov_len = 0;\n"
+"                done++;\n"
+"            }\n"
+"        }\n"
+"    }\n"
+"    return 0;\n"
+"}\n"
+"typedef struct { int fd; RoBackend *be; char ip[64]; } RoBackendConnArg;\n"
+"static void *ro_backend_conn_main(void *argp) {\n"
+"    RoBackendConnArg *arg = (RoBackendConnArg *)argp;\n"
+"    RoBackend *be = arg->be;\n"
+"    RoBackendConn conn;\n"
+"    memset(&conn, 0, sizeof conn);\n"
+"    conn.fd = arg->fd;\n"
+"    struct timeval tv;\n"
+"    tv.tv_sec = 30; tv.tv_usec = 0;\n"
+"    setsockopt(arg->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);\n"
+"    setsockopt(arg->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);\n"
+"    {\n"
+"        int one = 1;\n"
+"        setsockopt(arg->fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);\n"
+"    }\n"
+"    int dead = 0;\n"
+"    while (!dead) {\n"
+"        RoBackendReq req;\n"
+"        req.active = 1;\n"
+"        req.params.n = 0;\n"
+"        req.query.n = 0;\n"
+"        req.headers.n = 0;\n"
+"        req.resp_headers.n = 0;\n"
+"        req.body = \"\";\n"
+"        req.body_len = 0;\n"
+"        req.status = 200;\n"
+"        req.replied = 0;\n"
+"        req.force_close = 0;\n"
+"        ro_be_copy_str(req.content_type, sizeof req.content_type, \"text/plain\");\n"
+"        ro_be_copy_str(req.ip, sizeof req.ip, arg->ip);\n"
+"        req.body_out = conn.reply_acc;\n"
+"        req.body_out.len = 0;\n"
+"        if (req.body_out.buf) req.body_out.buf[0] = '\\0';\n"
+"        char line[8192];\n"
+"        int lr = ro_be_read_line(&conn, line, sizeof line);\n"
+"        if (lr <= 0) break;\n"
+"        char *sp1 = strchr(line, ' ');\n"
+"        char *sp2 = sp1 ? strchr(sp1 + 1, ' ') : NULL;\n"
+"        if (!sp1 || !sp2) {\n"
+"            ro_be_reply_error(&req, 400, \"bad request\");\n"
+"            req.force_close = 1;\n"
+"            goto respond;\n"
+"        }\n"
+"        ro_be_copy_range(req.method, sizeof req.method, line, (size_t)(sp1 - line));\n"
+"        char target[8192];\n"
+"        ro_be_copy_range(target, sizeof target, sp1 + 1, (size_t)(sp2 - (sp1 + 1)));\n"
+"        char version[32];\n"
+"        ro_be_copy_str(version, sizeof version, sp2 + 1);\n"
+"        int64_t content_length = 0;\n"
+"        int chunked = 0, expect_continue = 0;\n"
+"        for (;;) {\n"
+"            char hl[8192];\n"
+"            int hr = ro_be_read_line(&conn, hl, sizeof hl);\n"
+"            if (hr <= 0) { dead = 1; break; }\n"
+"            if (hl[0] == '\\0') break;\n"
+"            char *colon = strchr(hl, ':');\n"
+"            if (!colon) continue;\n"
+"            char hname[96];\n"
+"            ro_be_copy_range(hname, sizeof hname, hl, (size_t)(colon - hl));\n"
+"            char *hv = colon + 1;\n"
+"            while (*hv == ' ' || *hv == '\\t') hv++;\n"
+"            char *hend = hv + strlen(hv);\n"
+"            while (hend > hv && (hend[-1] == ' ' || hend[-1] == '\\t' || hend[-1] == '\\r')) *--hend = '\\0';\n"
+"            ro_be_kv_set(&req.headers, hname, hv);\n"
+"            if (!strcasecmp(hname, \"Content-Length\")) content_length = strtoll(hv, NULL, 10);\n"
+"            else if (!strcasecmp(hname, \"Transfer-Encoding\") &&\n"
+"                     strcasestr(hv, \"chunked\")) chunked = 1;\n"
+"            else if (!strcasecmp(hname, \"Expect\") &&\n"
+"                     strcasestr(hv, \"100-continue\")) expect_continue = 1;\n"
+"        }\n"
+"        if (dead) break;\n"
+"        if (expect_continue) {\n"
+"            const char *cont = \"HTTP/1.1 100 Continue\\r\\n\\r\\n\";\n"
+"            ssize_t w = write(arg->fd, cont, strlen(cont));\n"
+"            (void)w;\n"
+"        }\n"
+"        {\n"
+"            conn.body_acc.len = 0;\n"
+"            if (conn.body_acc.buf) conn.body_acc.buf[0] = '\\0';\n"
+"            int body_err = 0;\n"
+"            if (chunked) {\n"
+"                for (;;) {\n"
+"                    char szline[64];\n"
+"                    if (ro_be_read_line(&conn, szline, sizeof szline) <= 0) { body_err = 1; break; }\n"
+"                    long sz = strtol(szline, NULL, 16);\n"
+"                    if (sz < 0) { body_err = 1; break; }\n"
+"                    if ((int64_t)(conn.body_acc.len + (size_t)sz) > be->body_limit) { body_err = 2; break; }\n"
+"                    if (sz == 0) {\n"
+"                        char trail[256];\n"
+"                        for (;;) {\n"
+"                            int tr = ro_be_read_line(&conn, trail, sizeof trail);\n"
+"                            if (tr <= 0 || trail[0] == '\\0') break;\n"
+"                        }\n"
+"                        break;\n"
+"                    }\n"
+"                    if (ro_be_read_exact(&conn, &conn.body_acc, (size_t)sz) < 0) { body_err = 1; break; }\n"
+"                    {\n"
+"                        StrBuf scratch = {0};\n"
+"                        if (ro_be_read_exact(&conn, &scratch, 2) < 0) { free(scratch.buf); body_err = 1; break; }\n"
+"                        free(scratch.buf);\n"
+"                    }\n"
+"                }\n"
+"            } else if (content_length > 0) {\n"
+"                if (content_length > be->body_limit) body_err = 2;\n"
+"                else if (ro_be_read_exact(&conn, &conn.body_acc, (size_t)content_length) < 0) body_err = 1;\n"
+"            }\n"
+"            req.body = conn.body_acc.buf ? conn.body_acc.buf : \"\";\n"
+"            req.body_len = conn.body_acc.len;\n"
+"            if (body_err == 2) {\n"
+"                ro_be_reply_error(&req, 413, \"request body too large\");\n"
+"                req.force_close = 1;\n"
+"                goto respond;\n"
+"            }\n"
+"            if (body_err) { dead = 1; break; }\n"
+"        }\n"
+"        {\n"
+"            char *q = strchr(target, '?');\n"
+"            if (q) {\n"
+"                ro_be_copy_range(req.path, sizeof req.path, target, (size_t)(q - target));\n"
+"            } else {\n"
+"                ro_be_copy_str(req.path, sizeof req.path, target);\n"
+"            }\n"
+"            ro_be_url_decode(req.path, 0);\n"
+"            if (q) {\n"
+"                char *p = q + 1;\n"
+"                while (*p) {\n"
+"                    char *amp = strchr(p, '&');\n"
+"                    if (amp) *amp = '\\0';\n"
+"                    char *eq = strchr(p, '=');\n"
+"                    char *v;\n"
+"                    if (eq) { *eq = '\\0'; v = eq + 1; }\n"
+"                    else v = p + strlen(p);\n"
+"                    ro_be_url_decode(p, 1);\n"
+"                    ro_be_url_decode(v, 1);\n"
+"                    ro_be_kv_set(&req.query, p, v);\n"
+"                    if (!amp) break;\n"
+"                    p = amp + 1;\n"
+"                }\n"
+"            }\n"
+"        }\n"
+"        {\n"
+"            RoBackendReq *prev = ro_be_cur;\n"
+"            ro_be_cur = &req;\n"
+"            ro_backend_dispatch(be, &req);\n"
+"            ro_be_cur = prev;\n"
+"        }\n"
+"        {\n"
+"            const char *conn_hdr = ro_be_kv_get_ci(&req.headers, \"Connection\");\n"
+"            int http11 = strncmp(version, \"HTTP/1.1\", 8) == 0;\n"
+"            int ka = http11;\n"
+"            if (conn_hdr) {\n"
+"                if (strcasestr(conn_hdr, \"close\")) ka = 0;\n"
+"                else if (strcasestr(conn_hdr, \"keep-alive\")) ka = 1;\n"
+"            }\n"
+"            if (req.force_close) ka = 0;\n"
+"            conn.head_acc.len = 0;\n"
+"            if (conn.head_acc.buf) conn.head_acc.buf[0] = '\\0';\n"
+"            sb_puts(&conn.head_acc, \"HTTP/1.1 \");\n"
+"            ro_be_put_i64(&conn.head_acc, req.status);\n"
+"            sb_putc(&conn.head_acc, ' ');\n"
+"            sb_puts(&conn.head_acc, ro_be_reason(req.status));\n"
+"            sb_puts(&conn.head_acc, \"\\r\\nContent-Type: \");\n"
+"            { const char *ct = ro_be_kv_get_ci(&req.resp_headers, \"Content-Type\"); sb_puts(&conn.head_acc, ct ? ct : req.content_type); }\n"
+"            sb_puts(&conn.head_acc, \"\\r\\nContent-Length: \");\n"
+"            ro_be_put_i64(&conn.head_acc, (int64_t)req.body_out.len);\n"
+"            sb_puts(&conn.head_acc, \"\\r\\n\");\n"
+"            for (int i = 0; i < req.resp_headers.n; i++) {\n"
+"                if (!strcasecmp(req.resp_headers.v[i].key, \"Content-Type\")) continue;\n"
+"                sb_puts(&conn.head_acc, req.resp_headers.v[i].key);\n"
+"                sb_puts(&conn.head_acc, \": \");\n"
+"                sb_puts(&conn.head_acc, req.resp_headers.v[i].val);\n"
+"                sb_puts(&conn.head_acc, \"\\r\\n\");\n"
+"            }\n"
+"            if (be->cors)\n"
+"                sb_puts(&conn.head_acc, \"Access-Control-Allow-Origin: *\\r\\n\");\n"
+"            sb_puts(&conn.head_acc, ka ? \"Connection: keep-alive\\r\\n\" : \"Connection: close\\r\\n\");\n"
+"            sb_puts(&conn.head_acc, \"\\r\\n\");\n"
+"            ro_be_writev_all(arg->fd, &conn.head_acc, &req.body_out);\n"
+"            conn.reply_acc = req.body_out;\n"
+"            __sync_add_and_fetch(&be->served, 1);\n"
+"            if (be->log_on) {\n"
+"                fprintf(stderr, \"%s %s %d\\n\", req.method, req.path, req.status);\n"
+"                fflush(stderr);\n"
+"            }\n"
+"            if (!ka) break;\n"
+"            continue;\n"
+"        }\n"
+"    respond:;\n"
+"        {\n"
+"            conn.head_acc.len = 0;\n"
+"            if (conn.head_acc.buf) conn.head_acc.buf[0] = '\\0';\n"
+"            sb_puts(&conn.head_acc, \"HTTP/1.1 \");\n"
+"            ro_be_put_i64(&conn.head_acc, req.status);\n"
+"            sb_putc(&conn.head_acc, ' ');\n"
+"            sb_puts(&conn.head_acc, ro_be_reason(req.status));\n"
+"            sb_puts(&conn.head_acc, \"\\r\\nContent-Type: \");\n"
+"            sb_puts(&conn.head_acc, req.content_type[0] ? req.content_type : \"application/json\");\n"
+"            sb_puts(&conn.head_acc, \"\\r\\nContent-Length: \");\n"
+"            ro_be_put_i64(&conn.head_acc, (int64_t)req.body_out.len);\n"
+"            sb_puts(&conn.head_acc, \"\\r\\nConnection: close\\r\\n\\r\\n\");\n"
+"            ro_be_writev_all(arg->fd, &conn.head_acc, &req.body_out);\n"
+"            conn.reply_acc = req.body_out;\n"
+"            __sync_add_and_fetch(&be->served, 1);\n"
+"            if (be->log_on && req.method[0] && req.path[0])\n"
+"                fprintf(stderr, \"%s %s %d\\n\", req.method, req.path, req.status);\n"
+"            break;\n"
+"        }\n"
+"    }\n"
+"    free(conn.body_acc.buf);\n"
+"    free(conn.reply_acc.buf);\n"
+"    free(conn.head_acc.buf);\n"
+"    close(arg->fd);\n"
+"    free(arg);\n"
+"    return NULL;\n"
+"}\n"
+"static void ro_backend_serve(RoBackend *be, int64_t port, int64_t max_requests) {\n"
+"    if (port < 1 || port > 65535) ro_backend_die(\"state\", \"backend port must be between 1 and 65535\");\n"
+"    signal(SIGPIPE, SIG_IGN);\n"
+"    int fd = socket(AF_INET, SOCK_STREAM, 0);\n"
+"    if (fd < 0) ro_backend_die(\"network\", \"could not create a socket for the backend server\");\n"
+"    int one = 1;\n"
+"    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);\n"
+"    struct sockaddr_in addr;\n"
+"    memset(&addr, 0, sizeof addr);\n"
+"    addr.sin_family = AF_INET;\n"
+"    addr.sin_addr.s_addr = htonl(INADDR_ANY);\n"
+"    addr.sin_port = htons((unsigned short)port);\n"
+"    if (bind(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {\n"
+"        char msg[256];\n"
+"        snprintf(msg, sizeof msg, \"could not listen on port %lld: %s\",\n"
+"                 (long long)port, strerror(errno));\n"
+"        close(fd);\n"
+"        ro_backend_die(\"network\", msg);\n"
+"    }\n"
+"    if (listen(fd, 256) < 0) {\n"
+"        char msg[256];\n"
+"        snprintf(msg, sizeof msg, \"could not listen on port %lld: %s\",\n"
+"                 (long long)port, strerror(errno));\n"
+"        close(fd);\n"
+"        ro_backend_die(\"network\", msg);\n"
+"    }\n"
+"    int64_t start = be->served;\n"
+"    while (max_requests < 0 || be->served - start < max_requests) {\n"
+"        struct pollfd pfd;\n"
+"        pfd.fd = fd;\n"
+"        pfd.events = POLLIN;\n"
+"        pfd.revents = 0;\n"
+"        int pr = poll(&pfd, 1, 200);\n"
+"        if (pr < 0) {\n"
+"            if (errno == EINTR) continue;\n"
+"            break;\n"
+"        }\n"
+"        if (pr == 0) continue;\n"
+"        struct sockaddr_in peer;\n"
+"        socklen_t plen = sizeof peer;\n"
+"        int cfd = accept(fd, (struct sockaddr *)&peer, &plen);\n"
+"        if (cfd < 0) continue;\n"
+"        RoBackendConnArg *arg = xmalloc(sizeof *arg);\n"
+"        arg->fd = cfd;\n"
+"        arg->be = be;\n"
+"        inet_ntop(AF_INET, &peer.sin_addr, arg->ip, sizeof arg->ip);\n"
+"        pthread_t th;\n"
+"        if (pthread_create(&th, NULL, ro_backend_conn_main, arg) == 0) {\n"
+"            pthread_detach(th);\n"
+"        } else {\n"
+"            ro_backend_conn_main(arg);\n"
+"        }\n"
+"    }\n"
+"    close(fd);\n"
+"}\n"
+"static RoBackend *ro_registry[64];\n"
+"static int ro_registry_n;\n"
+"static RoBackend *ro_backend_from_i64(int64_t id) {\n"
+"    RoBackend *be = (RoBackend *)(intptr_t)id;\n"
+"    for (int i = 0; i < ro_registry_n; i++)\n"
+"        if (ro_registry[i] == be) return be;\n"
+"    ro_backend_die(\"state\", \"backend expects a backend made by create_backend()\");\n"
+"}\n"
+"static int64_t ro_backend_create(void) {\n"
+"    RoBackend *be = xmalloc(sizeof(RoBackend));\n"
+"    memset(be, 0, sizeof *be);\n"
+"    be->body_limit = 4 * 1024 * 1024;\n"
+"    pthread_mutex_init(&be->lock, NULL);\n"
+"    if (ro_registry_n < 64) ro_registry[ro_registry_n++] = be;\n"
+"    return (int64_t)(intptr_t)be;\n"
+"}\n"
+"static _Bool ro_backend_on(RoBackend *be, const char *method, const char *pattern, void *ctx) {\n"
+"    if (be->route_count >= be->route_cap) {\n"
+"        be->route_cap = be->route_cap ? be->route_cap * 2 : 8;\n"
+"        be->routes = xrealloc(be->routes, sizeof(RoBackendRoute) * (size_t)be->route_cap);\n"
+"    }\n"
+"    RoBackendRoute *rt = &be->routes[be->route_count++];\n"
+"    rt->method = xstrdup2(method);\n"
+"    rt->pattern = xstrdup2(pattern);\n"
+"    rt->ctx = ctx;\n"
+"    rt->builtin_health = 0;\n"
+"    return 1;\n"
+"}\n"
+"static _Bool ro_backend_on_not_found(RoBackend *be, void *ctx) {\n"
+"    be->not_found_ctx = ctx;\n"
+"    be->has_not_found = 1;\n"
+"    return 1;\n"
+"}\n"
+"static _Bool ro_backend_add_health_check(RoBackend *be) {\n"
+"    if (be->route_count >= be->route_cap) {\n"
+"        be->route_cap = be->route_cap ? be->route_cap * 2 : 8;\n"
+"        be->routes = xrealloc(be->routes, sizeof(RoBackendRoute) * (size_t)be->route_cap);\n"
+"    }\n"
+"    RoBackendRoute *rt = &be->routes[be->route_count++];\n"
+"    rt->method = xstrdup2(\"GET\");\n"
+"    rt->pattern = xstrdup2(\"/health\");\n"
+"    rt->ctx = NULL;\n"
+"    rt->builtin_health = 1;\n"
+"    return 1;\n"
+"}\n"
+"static _Bool ro_backend_serve_files(RoBackend *be, const char *prefix, const char *folder) {\n"
+"    if (be->stat_count >= be->stat_cap) {\n"
+"        be->stat_cap = be->stat_cap ? be->stat_cap * 2 : 4;\n"
+"        be->statics = xrealloc(be->statics, sizeof(RoBackendStatic) * (size_t)be->stat_cap);\n"
+"    }\n"
+"    char *pfx = xstrdup2(prefix);\n"
+"    size_t plen = strlen(pfx);\n"
+"    if (plen > 1 && pfx[plen - 1] == '/') pfx[plen - 1] = '\\0';\n"
+"    be->statics[be->stat_count].prefix = pfx;\n"
+"    be->statics[be->stat_count].folder = xstrdup2(folder);\n"
+"    be->stat_count++;\n"
+"    return 1;\n"
+"}\n"
+"static void ro_backend_allow_any_origin(RoBackend *be) { be->cors = 1; }\n"
+"static void ro_backend_log_requests(RoBackend *be) { be->log_on = 1; }\n"
+"static void ro_backend_require_api_key(RoBackend *be, const char *key) {\n"
+"    free(be->api_key);\n"
+"    be->api_key = xstrdup2(key);\n"
+"}\n"
+"static void ro_backend_limit_requests(RoBackend *be, int64_t n) { be->rate_per_min = n; }\n"
+"static void ro_backend_limit_body(RoBackend *be, int64_t n) { be->body_limit = n; }\n"
+"static void ro_backend_listen(RoBackend *be, int64_t port) { ro_backend_serve(be, port, -1); }\n"
+"static void ro_backend_serve_requests(RoBackend *be, int64_t port, int64_t count) {\n"
+"    ro_backend_serve(be, port, count);\n"
+"}\n"
+"static RoBackendReq *ro_be_current(const char *name) {\n"
+"    if (!ro_be_cur || !ro_be_cur->active) {\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"%s can only be used inside a backend handler\", name);\n"
+"        ro_backend_die(\"state\", msg);\n"
+"    }\n"
+"    return ro_be_cur;\n"
+"}\n"
+"static char *ro_backend_request_method(void) { return ro_str_box(ro_be_current(\"request_method\")->method); }\n"
+"static char *ro_backend_request_path(void) { return ro_str_box(ro_be_current(\"request_path\")->path); }\n"
+"static char *ro_backend_request_body(void) {\n"
+"    RoBackendReq *req = ro_be_current(\"request_body\");\n"
+"    char *s = xmalloc(req->body_len + 1);\n"
+"    if (req->body_len) memcpy(s, req->body ? req->body : \"\", req->body_len);\n"
+"    s[req->body_len] = 0;\n"
+"    return ro_str_box_take(s);\n"
+"}\n"
+"static char *ro_backend_request_ip(void) {\n"
+"    RoBackendReq *req = ro_be_current(\"request_ip\");\n"
+"    return ro_str_box(req->ip);\n"
+"}\n"
+"static char *ro_backend_request_param(const char *name) {\n"
+"    const char *v = ro_be_kv_get_ci(&ro_be_current(\"request_param\")->params, name);\n"
+"    return ro_str_box(v ? v : \"\");\n"
+"}\n"
+"static char *ro_backend_request_query(const char *name) {\n"
+"    const char *v = ro_be_kv_get_ci(&ro_be_current(\"request_query\")->query, name);\n"
+"    return ro_str_box(v ? v : \"\");\n"
+"}\n"
+"static char *ro_backend_request_query_or(const char *name, const char *fallback) {\n"
+"    const char *v = ro_be_kv_get_ci(&ro_be_current(\"request_query_or\")->query, name);\n"
+"    return ro_str_box(v ? v : (fallback ? fallback : \"\"));\n"
+"}\n"
+"static char *ro_backend_request_header(const char *name) {\n"
+"    const char *v = ro_be_kv_get_ci(&ro_be_current(\"request_header\")->headers, name);\n"
+"    return ro_str_box(v ? v : \"\");\n"
+"}\n"
+"static void ro_backend_reply_text(int64_t status, const char *text) {\n"
+"    ro_be_reply_set(ro_be_current(\"reply_text\"), (int)status, \"text/plain\",\n"
+"                    text, text ? strlen(text) : 0);\n"
+"}\n"
+"static void ro_backend_reply_json_text(int64_t status, const char *json_text) {\n"
+"    ro_be_reply_set(ro_be_current(\"reply_json\"), (int)status, \"application/json\",\n"
+"                    json_text, json_text ? strlen(json_text) : 0);\n"
+"}\n"
+"static void ro_backend_reply_error(int64_t status, const char *msg) {\n"
+"    ro_be_reply_error(ro_be_current(\"reply_error\"), (int)status, msg);\n"
+"}\n"
+"static void ro_backend_reply_status(int64_t status) {\n"
+"    const char *body = (status == 204 || status == 304) ? \"\" : ro_be_reason((int)status);\n"
+"    ro_be_reply_set(ro_be_current(\"reply_status\"), (int)status, \"text/plain\", body, strlen(body));\n"
+"}\n"
+"static void ro_backend_reply_header(const char *name, const char *value) {\n"
+"    ro_be_kv_set(&ro_be_current(\"reply_header\")->resp_headers, name, value);\n"
+"}\n"
+"static void ro_backend_reply_redirect(const char *location) {\n"
+"    RoBackendReq *req = ro_be_current(\"reply_redirect\");\n"
+"    ro_be_kv_set(&req->resp_headers, \"Location\", location);\n"
+"    ro_be_reply_set(req, 302, \"text/plain\", \"Found\", 5);\n"
+"}\n"
+"\n";
+
+
+
+
+
+
+
+
 static const char EM_MAP_PRELUDE[] =
 "/* Map import (string-keyed hash map, open addressing). */\n"
 "static char *ro_format_default(RoVal v);\n"
@@ -14587,7 +15745,8 @@ static void em_prelude(void) {
     if (g_em->prog && g_em->prog->imported_uuid) fputs(EM_UUID_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_catch_error) fputs(EM_CATCH_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_compress) fputs(EM_COMPRESS_PRELUDE, g_em->out);
-    if (g_em->prog && g_em->prog->imported_http) fputs(EM_HTTP_PRELUDE, g_em->out);
+    if (g_em->prog && (g_em->prog->imported_http || g_em->prog->imported_backend)) fputs(EM_HTTP_PRELUDE, g_em->out);
+    if (g_em->prog && g_em->prog->imported_backend) fputs(EM_BACKEND_PRELUDE, g_em->out);
     if (g_em->prog && (g_em->prog->imported_esp32 || g_em->prog->imported_flipper || g_em->prog->imported_arduino || g_em->prog->imported_raspberrypi)) fputs(EM_ESP_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_filesys) fputs(EM_FILESYS_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_ai) fputs(EM_AI_PRELUDE, g_em->out);
@@ -14612,7 +15771,7 @@ static void em_prelude(void) {
           "static _Noreturn void ro_fmt_die(const char *msg) { fprintf(stderr, \"prt_: %s\\n\", msg); exit(1); }\n"
           "static _Noreturn void ro_fmt_die_at(const char *file, int line, const char *msg) { fprintf(stderr, \"%s:%d: error: prt_: %s\\n\", file, line, msg); exit(1); }\n"
           "static char *ro_strcat(const char *a, const char *b) {\n"
-          "    size_t na = strlen(a), nb = strlen(b); RoStrHdr *h = xmalloc(sizeof(RoStrHdr) + na + nb + 1); h->refcount = 1; h->len = (int64_t)(na + nb);\n"
+          "    size_t na = strlen(a), nb = strlen(b); RoStrHdr *h = xmalloc(sizeof(RoStrHdr) + na + nb + 1); h->refcount = 1; h->len = (int64_t)(na + nb); h->cap = (int64_t)(na + nb); h->cplen = -1;\n"
           "    memcpy(h->data, a, na); memcpy(h->data + na, b, nb + 1); return h->data;\n"
           "}\n"
           "static int ro_utf8_decode(const char *s, size_t *adv) {\n"
@@ -14624,13 +15783,41 @@ static void em_prelude(void) {
           "    *adv = 1; return 0xFFFD;\n"
           "}\n"
           "static int64_t ro_utf8_len(const char *s) { if (!s) return 0; const unsigned char *p = (const unsigned char *)s; while (*p && *p < 0x80) p++; if (*p == 0) return (int64_t)(p - (const unsigned char *)s); int64_t n = (int64_t)(p - (const unsigned char *)s); while (*p) { size_t a; ro_utf8_decode((const char *)p, &a); p += a; n++; } return n; }\n"
+          "/* Cached codepoint length of a boxed string: computed once into\n"
+          " * the header, then O(1) — .len and index bounds stop rescanning. */\n"
+          "static int64_t ro_str_cplen(char *s) { if (!s) return 0; RoStrHdr *h = (RoStrHdr *)((char *)s - sizeof(RoStrHdr)); if (h->cplen >= 0) return h->cplen; h->cplen = ro_utf8_len(s); return h->cplen; }\n"
+          "/* `s += t` for compiled code: consume the caller's reference to s.\n"
+          " * Sole owner (refcount 1, or 2 when t aliases s itself): grow in\n"
+          " * place with doubling capacity — amortized O(1) per append instead\n"
+          " * of recopying the whole string every iteration. Otherwise fall\n"
+          " * back to a fresh concat. Mirrors the interpreter fast path. */\n"
+          "static char *ro_str_append_owned(char *s, const char *t) {\n"
+          "    if (!s) return ro_str_box(t);\n"
+          "    RoStrHdr *h = (RoStrHdr *)((char *)s - sizeof(RoStrHdr));\n"
+          "    int self_alias = (t == s);\n"
+          "    if (h->refcount - (self_alias ? 1 : 0) != 1) { char *r = ro_strcat(s, t); ro_release_str(s); return r; }\n"
+          "    size_t tl = t ? strlen(t) : 0;\n"
+          "    int64_t oc = ro_str_cplen(s);\n"
+          "    int64_t tc = self_alias ? oc : ro_str_cplen((char *)t);\n"
+          "    int64_t toff = self_alias ? h->len : -1;\n"
+          "    if (h->len + (int64_t)tl > h->cap) {\n"
+          "        int64_t ncap = (h->len + (int64_t)tl) * 2 + 16;\n"
+          "        h = xrealloc(h, sizeof(RoStrHdr) + (size_t)ncap + 1); h->cap = ncap;\n"
+          "    }\n"
+          "    memcpy(h->data + h->len, self_alias ? h->data + toff : t, tl);\n"
+          "    h->len += (int64_t)tl; h->cplen = oc + tc; h->data[h->len] = 0;\n"
+          "    return h->data;\n"
+          "}\n"
           "static size_t ro_utf8_prefix(const char *s, int64_t n) { size_t b = 0; int64_t i = 0; while (s[b] && i < n) { size_t a; ro_utf8_decode(s + b, &a); b += a; i++; } return b; }\n"
           "static int64_t ro_utf8_at(const char *s, int64_t idx) { const char *p = s; size_t a; int cp = 0xFFFD; for (int64_t i = 0; i <= idx && *p; i++) { cp = ro_utf8_decode(p, &a); p += a; } return cp; }\n"
           "static void ro_slice_err(int64_t a, int64_t b, int64_t n, const char *what) { fprintf(stderr, \"error[range]: slice %lld..%lld out of bounds for %s of length %lld\\n\", (long long)a, (long long)b, what, (long long)n); exit(5); }\n"
           "static char *ro_str_slice(const char *s, int64_t a, int64_t b) {\n"
-          "    int64_t n = ro_utf8_len(s);\n"
+          "    int64_t n = ro_str_cplen(s);\n"
           "    if (a < 0 || b < a || b > n) ro_slice_err(a, b, n, \"string\");\n"
-          "    size_t b0 = ro_utf8_prefix(s, a), b1 = ro_utf8_prefix(s, b);\n"
+          "    RoStrHdr *hh = (RoStrHdr *)((char *)s - sizeof(RoStrHdr));\n"
+          "    size_t b0, b1;\n"
+          "    if (hh->cplen == hh->len) { b0 = (size_t)a; b1 = (size_t)b; }\n"
+          "    else { b0 = ro_utf8_prefix(s, a); b1 = ro_utf8_prefix(s, b); }\n"
           "    char *o = xmalloc(b1 - b0 + 1); memcpy(o, s + b0, b1 - b0); o[b1 - b0] = 0; return ro_str_box_take(o);\n"
           "}\n"
           "static int64_t ro_byte_at(const char *s, int64_t idx) {\n"
@@ -14667,7 +15854,7 @@ static void em_prelude(void) {
 "        fprintf(stderr, \"error[range]: byte slice %lld..%lld out of bounds for string of byte length %lld\\n\", (long long)a, (long long)b, (long long)len);\n"
 "        exit(5);\n"
 "    }\n"
-"    RoStrHdr *oh = xmalloc(sizeof(RoStrHdr) + (size_t)(b - a) + 1); oh->refcount = 1; oh->len = b - a;\n"
+"    RoStrHdr *oh = xmalloc(sizeof(RoStrHdr) + (size_t)(b - a) + 1); oh->refcount = 1; oh->len = b - a; oh->cap = b - a; oh->cplen = -1;\n"
 "    memcpy(oh->data, s + a, (size_t)(b - a)); oh->data[b - a] = 0; return oh->data;\n"
 "}\n"
 "static char *ro_str_trim(const char *s, int mode) {\n"
@@ -14722,14 +15909,16 @@ static void em_prelude(void) {
           "    return ro_str_box_take(s);\n"
           "}\n"
           "static int64_t ro_str_index(char *s, int64_t idx) {\n"
-          "    int64_t total = ro_utf8_len(s);\n"
+          "    RoStrHdr *h = (RoStrHdr *)((char *)s - sizeof(RoStrHdr));\n"
+          "    int64_t total = ro_str_cplen(s);\n"
           "    if (idx < 0 || idx >= total) { fprintf(stderr, \"error[range]: index %lld out of bounds for string of length %lld\\n\", (long long)idx, (long long)total); exit(5); }\n"
+          "    if (h->cplen == h->len) return (unsigned char)s[idx];\n"
           "    const char *p = s; size_t adv; int cp = 0xFFFD;\n"
           "    for (int64_t i = 0; i <= idx; i++) { cp = ro_utf8_decode(p, &adv); p += adv; }\n"
           "    return cp;\n"
           "}\n"
           "static _Noreturn void ro_divzero(void) { ro_fatal(\"divzero\", \"division by zero\"); }\n"
-          "static int64_t ro_depth;\n"
+          "static _Thread_local int64_t ro_depth;\n"
           "static _Noreturn void ro_depth_die(const char *name) { fprintf(stderr, \"runtime error: call stack too deep (infinite recursion in '%s'?)\\n\", name); exit(1); }\n"
           "static void ro_depth_enter(const char *name) {\n"
           "    if (++ro_depth > 1000) ro_depth_die(name);\n"
@@ -14786,7 +15975,7 @@ static void em_prelude(void) {
           "    if (n < 0) { fprintf(stderr, \"error[range]: repeat count %lld is negative\\n\", (long long)n); exit(5); }\n"
           "    size_t len = ((RoStrHdr *)((char *)s - sizeof(RoStrHdr)))->len;\n"
           "    RoStrHdr *h = xmalloc(sizeof(RoStrHdr) + len * (size_t)n + 1);\n"
-          "    h->refcount = 1; h->len = (int64_t)(len * (size_t)n);\n"
+          "    h->refcount = 1; h->len = (int64_t)(len * (size_t)n); h->cap = (int64_t)(len * (size_t)n); h->cplen = -1;\n"
           "    for (int64_t i = 0; i < n; i++) memcpy(h->data + (size_t)i * len, s, len);\n"
           "    h->data[len * (size_t)n] = 0;\n"
           "    return h->data;\n"
@@ -14853,7 +16042,7 @@ static void em_prelude(void) {
           g_em->out);
     if (g_em->prog && g_em->prog->imported_sql) fputs(EM_SQL_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_hashit) fputs(EM_HASHIT_PRELUDE, g_em->out);
-    if (g_em->prog && (g_em->prog->imported_json || g_em->prog->imported_concurrency || g_em->prog->imported_time || em_prog_mentions_json())) fputs(EM_JSON_PRELUDE, g_em->out);
+    if (g_em->prog && (g_em->prog->imported_json || g_em->prog->imported_concurrency || g_em->prog->imported_time || g_em->prog->imported_backend || em_prog_mentions_json())) fputs(EM_JSON_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_map) fputs(EM_MAP_PRELUDE, g_em->out);
     if (g_em->prog && (g_em->prog->imported_concurrency || g_em->prog->imported_time || em_prog_mentions_conc())) fputs(EM_CONC_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_time) fputs(EM_TIME_PRELUDE, g_em->out);
@@ -15045,9 +16234,9 @@ static void em_io_definitions(void) {
           "    if (sz >= 0) {\n"
           "        RoStrHdr *h = xmalloc(sizeof(RoStrHdr) + (size_t)sz + 1);\n"
           "        h->refcount = 1; h->len = 0;\n"
-          "        size_t cap = (size_t)sz + 1, len = 0;\n"
+          "        size_t cap = (size_t)sz + 1, len = 0; h->cap = (int64_t)cap - 1; h->cplen = -1;\n"
           "        for (;;) {\n"
-          "            if (len == cap) { cap *= 2; h = xrealloc(h, sizeof(RoStrHdr) + cap); }\n"
+          "            if (len == cap) { cap *= 2; h = xrealloc(h, sizeof(RoStrHdr) + cap); h->cap = (int64_t)cap - 1; }\n"
           "            size_t got = fread(h->data + len, 1, cap - len, f);\n"
           "            if (got == 0) break;\n"
           "            len += got;\n"

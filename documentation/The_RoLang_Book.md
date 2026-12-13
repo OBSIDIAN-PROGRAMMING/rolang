@@ -1,8 +1,8 @@
 # The RoLang Book
 
-### Learn RoLang by running it: core syntax, twenty-three imports, six mods, and one very large program
+### Learn RoLang by running it: core syntax, twenty-four imports, seven mods, and one very large program
 
-*RoLang 1.6.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
+*RoLang 1.7.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
 ![RoLang at a glance: core, imports, mods](images/language-map.svg)
 
@@ -19,17 +19,18 @@ is one `rolang run` away.
 1. Work through Chapters 1–3 for the core language.
 2. Skim Chapter 4's import map, then read the sections for the
    imports you need — each one ends with a tiny program to try.
-3. Chapter 5 covers the six mods (devices, foreign code and colors).
+3. Chapter 5 covers the seven mods (devices, foreign code, colors and web pages).
 4. Chapter 6 walks the megaproject: one program using everything.
 5. Chapter 7 shows how RoLang stays fast and honest — the same
-   checker guards both engines, and 430+ programs verify they agree.
+   checker guards both engines, and 3,100+ generated checks (100 per
+   import and mod) verify they agree.
 
 **Prerequisites** — a terminal. Build RoLang and install it:
 
 ```sh
 make -C ~/Projects/rolang        # builds ./rolang (single C11 file, src/rolang.c)
 make -C ~/Projects/rolang install # installs ~/.local/bin/rolang
-rolang --version                 # rolang 1.6.0
+rolang --version                 # rolang 1.7.0
 ```
 
 ---
@@ -351,7 +352,7 @@ megaproject uses a `./report` module exactly like this.
 
 ---
 
-## Chapter 4 — The twenty-three imports
+## Chapter 4 — The twenty-four imports
 
 ![Core, imports and mods](images/language-map.svg)
 
@@ -887,10 +888,25 @@ exit messages, and `end_catch(main);` turns it off again. Programs
 without the import behave exactly as before. See SPEC §10.29 and
 `examples/catch_error.ro`.
 
-## Chapter 5 — The six mods
+### 4.24 `backend` — REST APIs and microservices in English
+
+`rolang::import::<backend>` builds real HTTP backends: register
+plain handler functions on routes (`on_get(app, "/users/:id", h)`),
+add middleware in one call each (`allow_any_origin(app)`,
+`require_api_key(app, "secret")`, `limit_requests(app, 100)`,
+`add_health_check(app)`), and `listen_on(app, 8080)` serves them
+forever. Inside a handler you read the request
+(`request_param("id")`, `request_body()`, `request_header("X")`)
+and reply (`reply_json(200, value)`, `reply_text(status, text)`,
+`reply_error(status, message)`); services call services with
+`backend_get`/`backend_post`. `serve_requests(app, port, count)`
+serves a fixed number of requests and returns — how the tests
+exercise it. See SPEC §10.31 and `examples/backend.ro`.
+
+## Chapter 5 — The seven mods
 
 Mods are broader than imports: `rolang::mod::<name>`. Exactly
-six exist.
+seven exist.
 
 ### 5.1 `esp32` — device blocks in English
 
@@ -1206,12 +1222,56 @@ prt_("{}-> warm text {}", color_yellow::mod::<neon>, color_reset);
 
 See `examples/colorgirl.ro` and SPEC §10.30.
 
+### 5.7 `web_dev` — live web pages from code blocks
+
+With `rolang::mod::<code>` and `rolang::mod::<web_dev>` together,
+each part of a web page is a function returning a `code` value
+captured from its own language — HTML, CSS, JavaScript (or any
+backend language for a third function that runs when called):
+
+```ro
+build-> html() -> code {
+    start_coding("html") {
+        <h1 id="title">Hello</h1>
+    }
+    end_code();
+  }
+}
+build-> css() -> code {
+    start_coding("css") {
+        #title { color: #e07a2f; }
+    }
+    end_code();
+  }
+}
+build-> javascript() -> code {
+    start_coding("javascript") {
+        console.log("hello");
+    }
+    end_code();
+  }
+}
+stack->main() {
+    let page := build_web_page(html(), css(), javascript());
+    prt_("{}", page);
+  }
+}
+```
+
+`build_web_page` binds the three: the CSS becomes a `<style>`
+block, the JS a `<script>` block, and an HTML fragment is wrapped
+in a full document, so the result is one working page.
+`rolang preview site.ro` writes it to `site.html` headlessly; in
+RoStudio the **Web Dev** button (Ctrl+Shift+W) opens a live pane
+that re-renders as you type. See `examples/web_dev.ro` and
+SPEC §10.32.
+
 ---
 
 ## Chapter 6 — The megaproject: everything at once
 
 [`examples/megaproject/main.ro`](../examples/megaproject/main.ro)
-is a large systems program that uses **twenty-two of the twenty-three imports, five of the six
+is a large systems program that uses **twenty-two of the twenty-four imports, five of the seven
 mods, and a local module** (`./report`) in one program:
 configuration from JSON, hashing, SQLite, a socket loopback
 between a worker thread and the main thread, threads/processes/
@@ -1318,6 +1378,7 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/ai_gui.ro`](../examples/ai_gui.ro) | ai_gui.ro -- an AI desktop window: ask the model from a button |
 | [`examples/arduino.ro`](../examples/arduino.ro) | arduino.ro -- an Arduino sketch (setup/loop) in English |
 | [`examples/arrays.ro`](../examples/arrays.ro) | arrays.ro -- arrays/slices and string operations |
+| [`examples/backend.ro`](../examples/backend.ro) | backend.ro -- a real REST backend in plain English (backend import) |
 | [`examples/catch_error.ro`](../examples/catch_error.ro) | catch_error.ro -- every error is reported before anything runs |
 | [`examples/classes.ro`](../examples/classes.ro) | classes.ro -- classes like Rust structs + impl, but RoLang style: |
 | [`examples/cli.ro`](../examples/cli.ro) | cli.ro -- build a command-line tool with English-like syntax (CLI import) |
@@ -1364,6 +1425,7 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/strings.ro`](../examples/strings.ro) | strings.ro -- string methods, slicing and Unicode codepoints |
 | [`examples/systemproc.ro`](../examples/systemproc.ro) | systemproc.ro -- Python's os/sys/platform, in English (one import) |
 | [`examples/time.ro`](../examples/time.ro) | time.ro -- telling time in English (Python's time library) |
+| [`examples/web_dev.ro`](../examples/web_dev.ro) | web_dev.ro -- build a web page in RoLang (web_dev mod, SPEC 10.32) |
 | [`examples/wifi_blues.ro`](../examples/wifi_blues.ro) | wifi_blues.ro -- your own Wi-Fi hotspot and Bluetooth identity, in English |
 
 ## Appendix B — The full example gallery
@@ -1604,6 +1666,45 @@ stack->main() {
     }
     prt_("vowels in {} = {}", word, vowels);
     prt_("len() call form = {} / {}", scores.len(), word.len());
+  }
+}
+```
+</details>
+
+<details><summary><code>examples/backend.ro</code> — backend.ro -- a real REST backend in plain English (backend import)</summary>
+
+```ro
+// backend.ro -- a real REST backend in plain English (backend import).
+// Run it with: rolang run examples/backend.ro
+// It serves exactly 3 requests (serve_requests), curls itself in the
+// background, prints "backend handled 3 requests and stopped", and
+// exits. For a forever server, swap serve_requests(app, 18080, 3) for
+// listen_on(app, 18080) and curl it from another terminal.
+rolang::import::<backend>
+rolang::import::<json>
+rolang::import::<linux>
+rolang::import::<quickprt>
+
+build-> get_user() -> void {
+    let id = request_param("id");
+    let greeting = request_query("greeting");
+    reply_json(200, json { "id": id, "name": "user-" + id, "greeting": greeting });
+  }
+}
+build-> echo() -> void {
+    reply_header("Content-Type", "application/json");
+    reply_text(201, request_body());
+  }
+}
+stack->main() {
+    let app = create_backend();
+    on_get(app, "/users/:id", get_user);
+    on_post(app, "/echo", echo);
+    add_health_check(app);
+    allow_any_origin(app);
+    ex_cmd = ["sh", "-c", "(sleep 0.5; curl -s http://127.0.0.1:18080/health; echo; curl -s http://127.0.0.1:18080/users/42?greeting=hi; echo; curl -s -X POST -H 'Content-Type: application/json' -d '{\"name\":\"Ada\"}' http://127.0.0.1:18080/echo) &"];
+    serve_requests(app, 18080, 3);
+    prt_("\nbackend handled 3 requests and stopped");
   }
 }
 ```
@@ -2294,10 +2395,11 @@ stack->main() {
 ```ro
 // everything.ro -- EVERYTHING RoLang can do, in one program.
 //
-// Imports (all seventeen: quickprt, errors, io, linux, CLI, GUI,
+// Imports (all twenty-four: quickprt, errors, io, linux, CLI, GUI,
 // socket, filesys, ai, sql, systemproc, hashit, json,
-// thread/multiproc/asyncio, time, wifi, blues) and mods (code, esp32,
-// arduino, raspberrypi, flipper); functions, classes + build->class,
+// thread/multiproc/asyncio, time, wifi, blues, regex, compress, http,
+// uuid, map, backend, catch_error) and mods (code, esp32, arduino,
+// raspberrypi, flipper, colorgirl, web_dev); functions, classes + build->class,
 // generics (interfaces, bounds, generic methods), closures, enums +
 // consultate::, arrays, strings, loops in all forms, defer,
 // Result + `?` propagation, io builtins, linux execution, CLI blocks,
@@ -2329,6 +2431,7 @@ rolang::mod::<esp32>
 rolang::mod::<arduino>
 rolang::mod::<raspberrypi>
 rolang::mod::<flipper>
+rolang::mod::<web_dev>
 
 // ---------- globals ----------
 let mut score: i64 = 0;               // Rust-style let mut global
@@ -2656,6 +2759,36 @@ build-> time_demo() {
 build-> code_demo() -> code {
     start_coding("python") {
         print("hello from python")
+    }
+    end_code();
+  }
+}
+
+// Web dev demo (defined, not called: runnable version is web_dev.ro).
+build-> web_demo() -> code {
+    let page_html := web_demo_html();
+    let page_css := web_demo_css();
+    let page_js := web_demo_js();
+    return build_web_page(page_html, page_css, page_js);
+  }
+}
+build-> web_demo_html() -> code {
+    start_coding("html") {
+        <p>hello from everything.ro</p>
+    }
+    end_code();
+  }
+}
+build-> web_demo_css() -> code {
+    start_coding("css") {
+        p { color: navy; }
+    }
+    end_code();
+  }
+}
+build-> web_demo_js() -> code {
+    start_coding("javascript") {
+        console.log("everything web demo");
     }
     end_code();
   }
@@ -3557,10 +3690,10 @@ stack->main() {
 ```ro
 // grand_tour.ro -- every RoLang import and mod in one English-style program.
 //
-// Imports (23): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
+// Imports (24): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
 // ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time,
-// wifi, blues, regex, compress, http, uuid, map, catch_error.
-// Mods (6): esp32, arduino, raspberrypi, flipper, code, colorgirl.
+// wifi, blues, regex, compress, http, uuid, map, backend, catch_error.
+// Mods (7): esp32, arduino, raspberrypi, flipper, code, colorgirl, web_dev.
 //
 // Run it:  ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 rolang run examples/grand_tour.ro
 // (GUI/AI sections need the flags above — or a display + a local Ollama.)
@@ -3588,6 +3721,7 @@ rolang::import::<compress>
 rolang::import::<http>
 rolang::import::<uuid>
 rolang::import::<map>
+rolang::import::<backend>
 rolang::import::<catch_error>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
@@ -3595,6 +3729,7 @@ rolang::mod::<raspberrypi>
 rolang::mod::<flipper>
 rolang::mod::<code>
 rolang::mod::<colorgirl>
+rolang::mod::<web_dev>
 
 make event tour_listening;
 let mut tour_blinks: i64 = 0;
@@ -3690,6 +3825,28 @@ build-> device_flipper() {
 build-> foreign_python() -> code {
     start_coding("python") {
         print("hello from python", 20 + 22)
+    }
+    end_code();
+  }
+}
+
+build-> tour_html() -> code {
+    start_coding("html") {
+        <p id="tour-title">tour page</p>
+    }
+    end_code();
+  }
+}
+build-> tour_css() -> code {
+    start_coding("css") {
+        #tour-title { color: teal; }
+    }
+    end_code();
+  }
+}
+build-> tour_js() -> code {
+    start_coding("javascript") {
+        console.log("tour page ready");
     }
     end_code();
   }
@@ -3880,6 +4037,10 @@ stack->main() {
     device_flipper();
     let src: code = foreign_python();
     prt_("foreign python source chars={}", src.len);
+
+    prt_("== web_dev ==");
+    let tour_page := build_web_page(tour_html(), tour_css(), tour_js());
+    prt_("web page chars={} styled={} scripted={}", tour_page.len, tour_page.contains("<style>"), tour_page.contains("<script>"));
 
     cli "grand-tour" about "every import and mod in one program" {
         command "status" about "report completion" {
@@ -5982,6 +6143,58 @@ stack->main() {
 ```
 </details>
 
+<details><summary><code>examples/web_dev.ro</code> — web_dev.ro -- build a web page in RoLang (web_dev mod, SPEC 10.32)</summary>
+
+```ro
+// web_dev.ro -- build a web page in RoLang (web_dev mod, SPEC 10.32).
+// Run it with: rolang run examples/web_dev.ro
+// Build the page file with: rolang preview examples/web_dev.ro
+// In RoStudio, the Web Dev button (or Ctrl+Shift+W) opens the live
+// preview pane and re-renders this page as you type.
+//
+// Both mods are required for the live preview: the code mod captures
+// each language block, and web_dev binds them into one working page.
+rolang::mod::<code>
+rolang::mod::<web_dev>
+rolang::import::<quickprt>
+
+build-> html() -> code {
+    start_coding("html") {
+        <h1 id="title">Hello from RoLang</h1>
+        <button id="btn">Click me</button>
+        <p id="msg">not clicked yet</p>
+    }
+    end_code();
+  }
+}
+build-> css() -> code {
+    start_coding("css") {
+        #title { color: #e07a2f; }
+        #btn { background: #2f7de0; color: #fff; }
+    }
+    end_code();
+  }
+}
+build-> javascript() -> code {
+    start_coding("javascript") {
+        document.getElementById("btn").addEventListener("click", () => {
+            document.getElementById("msg").textContent = "clicked!";
+        });
+    }
+    end_code();
+  }
+}
+stack->main() {
+    let page_html := html();
+    let page_css := css();
+    let page_js := javascript();
+    let page := build_web_page(page_html, page_css, page_js);
+    prt_("{}", page);
+  }
+}
+```
+</details>
+
 <details><summary><code>examples/wifi_blues.ro</code> — wifi_blues.ro -- your own Wi-Fi hotspot and Bluetooth identity, in English</summary>
 
 ```ro
@@ -6020,6 +6233,9 @@ rolang compile <file.ro> --emit-c <file.c>
 rolang fmt [--check|--stdout] <file.ro>
                             format (4-space indent, }} block closes)
 rolang build [target]       bundle a project/file into one runnable .ro
+rolang preview <file.ro> [-o out.html | --stdout]
+                            build a web_dev page to HTML (RoStudio's
+                            Web Dev live preview, headless)
 rolang new <name>           scaffold a project (rolang.toml + src/)
 rolang init <name>          create <name>.ro (hello world)
 rolang repl                 interactive REPL with persistent state
@@ -6029,7 +6245,7 @@ rolang debug <file.ro>      run under the RoStudio debugger protocol
                              ROSTUDIO_DEBUG_BREAKPOINTS,
                              ROSTUDIO_DEBUG_STOP_ON_ENTRY=1,
                              ROSTUDIO_DEBUG_BREAK_ON_ERROR=1)
-rolang --version            print the version (1.6.0)
+rolang --version            print the version (1.7.0)
 rolang --help               the built-in help, including the import list
 ```
 
@@ -6038,6 +6254,7 @@ Environment variables that change behavior (same in both engines):
 ```
 ROLANG_GUI_HEADLESS=1   GUI import prints a transcript instead of opening a window
 ROLANG_AI_SIM=1         AI import uses the built-in simulated model (no server)
+ROLANG_WEB_PREVIEW=path build_web_page also writes the page to path (run/preview)
 ```
 
 Exit codes: `0` success; compile-time type errors `4`, other

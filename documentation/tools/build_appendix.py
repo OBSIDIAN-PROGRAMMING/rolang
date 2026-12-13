@@ -68,6 +68,9 @@ rolang compile <file.ro> --emit-c <file.c>
 rolang fmt [--check|--stdout] <file.ro>
                             format (4-space indent, }} block closes)
 rolang build [target]       bundle a project/file into one runnable .ro
+rolang preview <file.ro> [-o out.html | --stdout]
+                            build a web_dev page to HTML (RoStudio's
+                            Web Dev live preview, headless)
 rolang new <name>           scaffold a project (rolang.toml + src/)
 rolang init <name>          create <name>.ro (hello world)
 rolang repl                 interactive REPL with persistent state
@@ -77,7 +80,7 @@ rolang debug <file.ro>      run under the RoStudio debugger protocol
                              ROSTUDIO_DEBUG_BREAKPOINTS,
                              ROSTUDIO_DEBUG_STOP_ON_ENTRY=1,
                              ROSTUDIO_DEBUG_BREAK_ON_ERROR=1)
-rolang --version            print the version (1.6.0)
+rolang --version            print the version (1.7.0)
 rolang --help               the built-in help, including the import list
 ```
 
@@ -86,6 +89,7 @@ Environment variables that change behavior (same in both engines):
 ```
 ROLANG_GUI_HEADLESS=1   GUI import prints a transcript instead of opening a window
 ROLANG_AI_SIM=1         AI import uses the built-in simulated model (no server)
+ROLANG_WEB_PREVIEW=path build_web_page also writes the page to path (run/preview)
 ```
 
 Exit codes: `0` success; compile-time type errors `4`, other

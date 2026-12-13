@@ -1408,6 +1408,99 @@ add("colorgirl", "concat-var", cgp(
     '    let label := color_green + "go" + color_reset;\n'
     '    prt_("label={}", label);'))
 
+# ---------------------------------------------------------------- web_dev mod
+def webfn(name, lang, body):
+    return (f'build-> {name}() -> code {{\n'
+            f'    start_coding("{lang}") {{\n        {body}\n    }}\n'
+            f'    end_code();\n  }}\n}}\n')
+
+
+_WEB_HEAD = ('rolang::mod::<code>\nrolang::mod::<web_dev>\n'
+             + webfn("wh", "html", "<p>ten each page</p>")
+             + webfn("wc", "css", "p { color: teal; }")
+             + webfn("wj", "javascript", "console.log(1);"))
+
+add("web_dev", "bound-page", qp(
+    '    let page := build_web_page(wh(), wc(), wj());\n'
+    '    prt_("{}", page);', _WEB_HEAD))
+add("web_dev", "styled-and-scripted", qp(
+    '    let page := build_web_page(wh(), wc(), wj());\n'
+    '    prt_("styled={} scripted={}", page.contains("<style>"), page.contains("<script>"));',
+    _WEB_HEAD))
+add("web_dev", "vars-then-bind", qp(
+    '    let page_html := wh();\n    let page_css := wc();\n    let page_js := wj();\n'
+    '    let page := build_web_page(page_html, page_css, page_js);\n'
+    '    prt_("len={}", page.len);', _WEB_HEAD))
+add("web_dev", "blank-css-js", qp(
+    '    let page := build_web_page(wh(), "", "");\n'
+    '    prt_("plain={}", page.contains("<style>") || page.contains("<script>"));',
+    _WEB_HEAD))
+add("web_dev", "capture-only-code-mod", qp(
+    '    prt_("len={}", wh().len);',
+    'rolang::mod::<code>\n' + webfn("wh", "html", "<p>captured</p>")))
+add("web_dev", "full-document", qp(
+    '    prt_("{}", build_web_page(fh(), wc(), wj()));',
+    'rolang::mod::<code>\nrolang::mod::<web_dev>\n'
+    + webfn("fh", "html", "<html><head><title>T</title></head><body><p>x</p></body></html>")
+    + webfn("wc", "css", "p { margin: 0; }")
+    + webfn("wj", "javascript", "console.log(2);")))
+
+# ---------------------------------------------------------------- backend import
+_BE_HEAD = ('rolang::import::<backend>\nrolang::import::<quickprt>\n'
+            'build-> be_pong() -> void {\n'
+            '    reply_text(200, "pong-" + request_param("id"));\n'
+            '  }\n}\n')
+add("backend", "register-all", qp(
+    '    let app = create_backend();\n'
+    '    prt_("{} {} {} {} {} {}", on_get(app, "/a", be_pong), on_post(app, "/b", be_pong), '
+    'on_put(app, "/c", be_pong), on_delete(app, "/d", be_pong), on_patch(app, "/e", be_pong), '
+    'on_route(app, "GET", "/f", be_pong));',
+    _BE_HEAD))
+add("backend", "middleware-and-health", qp(
+    '    let app = create_backend();\n'
+    '    prt_("{} {} {}", on_not_found(app, be_pong), add_health_check(app), serve_files(app, "/s", "/tmp"));\n'
+    '    allow_any_origin(app);\n'
+    '    log_requests(app);\n'
+    '    limit_requests(app, 100);\n'
+    '    limit_body(app, 4096);\n'
+    '    require_api_key(app, "secret");\n'
+    '    prt_("ready");',
+    _BE_HEAD))
+add("backend", "live-loopback", (
+    'rolang::import::<backend>\n'
+    'rolang::import::<socket>\n'
+    'rolang::import::<thread/multiproc/asyncio>\n'
+    'rolang::import::<time>\n'
+    'rolang::import::<quickprt>\n'
+    'build-> be_pong() -> void {\n'
+    '    reply_text(200, "pong-" + request_param("id"));\n'
+    '  }\n}\n'
+    'build-> be_serve(app: i64, port: i64) -> i64 {\n'
+    '    serve_requests(app, port, 1);\n'
+    '    return 0;\n'
+    '  }\n}\n'
+    'stack->main() {\n'
+    '    let app = create_backend();\n'
+    '    on_get(app, "/ping/:id", be_pong);\n'
+    '    start thread be_serve(app, __PORT__) as job;\n'
+    '    let mut up: bool = false;\n'
+    '    for i in 0..50 {\n'
+    '        probe "127.0.0.1:__PORT__" as up_now;\n'
+    '        if up_now { up = true; break; }}\n'
+    '        sleep for 100 milliseconds;\n'
+    '      }\n'
+    '    }\n'
+    '    prt_("up={} body={}", up, backend_get("http://127.0.0.1:__PORT__/ping/7"));\n'
+    '    wait for job;\n'
+    '    prt_("done");\n'
+    '  }\n}\n'))
+add("backend", "bad-handle", qp(
+    '    prt_("{}", on_get(9999, "/x", be_pong));',
+    _BE_HEAD))
+add("backend", "outside-handler", qp(
+    '    prt_("{}", request_method());',
+    'rolang::import::<backend>\n'))
+
 # ---------------------------------------------------------------- wifi imports
 def wifip(body):
     return qp(body, 'rolang::import::<wifi>\n')

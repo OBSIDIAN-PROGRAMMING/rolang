@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Import/mod sweep: 100 checks per import and mod.
 
-For every RoLang import (23) and mod (6), generate 100 small
+For every RoLang import (24) and mod (7), generate 100 small
 deterministic programs exercising that unit's documented surface,
 run them interpreted, and compare stdout/stderr/exit code against
 the expected result. The first 10 checks of each unit also run
@@ -729,6 +729,118 @@ def unit_http(u):
         check(u, f"post{i}", src, f"posted:data{i}\n")
 
 
+def unit_backend(u):
+    # Registration/middleware surface (deterministic, no live server);
+    # live HTTP behaviour is covered by the probe section in
+    # tests/run_tests.sh. First 10 checks also compile-compare.
+    for i in range(25):
+        src = P(
+            "let app = create_backend();\n"
+            '    let h := || -> void { reply_text(200, "x"); }};\n'
+            f'    prt_("{{}} {{}} {{}} {{}} {{}} {{}}", on_get(app, "/a{i}", h), on_post(app, "/b{i}", h), on_put(app, "/c{i}", h), on_delete(app, "/d{i}", h), on_patch(app, "/e{i}", h), on_route(app, "GET", "/f{i}", h));\n'
+            f'    prt_("{{}} {{}} {{}}", on_not_found(app, h), add_health_check(app), serve_files(app, "/s{i}", "/tmp"));\n'
+            "    allow_any_origin(app);\n"
+            "    log_requests(app);\n"
+            "    limit_requests(app, 100);\n"
+            "    limit_body(app, 4096);\n"
+            '    require_api_key(app, "k");\n'
+            '    prt_("ready");',
+            ["backend", "quickprt"])
+        check(u, f"reg{i}", src,
+              "true true true true true true\ntrue true true\nready\n",
+              parity=(i < 10))
+    # request accessors outside a handler are a state error (exit 10)
+    src = P('prt_("{}", request_method());', ["backend", "quickprt"])
+    check(u, "outside_handler", src, None, expect_err="can only be used inside a backend handler",
+          expect_exit=10, parity=True)
+    # nonsense port is a state error before any socket is opened
+    src = P("let app = create_backend();\n    listen_on(app, 99999);",
+            ["backend", "quickprt"])
+    check(u, "bad_port", src, None, expect_err="backend port must be between 1 and 65535",
+          expect_exit=10, parity=True)
+    # a bogus handle is a state error
+    src = ('rolang::import::<backend>\nrolang::import::<quickprt>\n'
+           'build-> health() -> void { reply_text(200, "ok"); }}\n'
+           'stack->main() {\n    prt_("{}", on_get(9999, "/x", health));\n}}')
+    check(u, "bad_handle", src, None, expect_err="expects a backend made by create_backend()",
+          expect_exit=10, parity=True)
+    # handler arguments must be () -> void functions (checker, exit 4)
+    src = P('let app = create_backend();\n    prt_("{}", on_get(app, "/x", 42));',
+            ["backend", "quickprt"])
+    check(u, "bad_handler", src, None, expect_err="expected () -> void but got i64",
+          expect_exit=4)
+    # middleware registration combinations (deterministic, no server)
+    for i in range(21):
+        src = P(
+            "let app = create_backend();\n"
+            '    let h := || -> void { reply_status(204); }};\n'
+            f'    prt_("{{}}", on_get(app, "/m{i}", h));\n'
+            f'    limit_requests(app, {10 + i});\n'
+            f'    limit_body(app, {1024 * (i + 1)});\n'
+            f'    require_api_key(app, "key{i}");\n'
+            '    allow_any_origin(app);\n'
+            '    prt_("mw-ready");',
+            ["backend", "quickprt"])
+        check(u, f"mw{i}", src, "true\nmw-ready\n")
+    # live loopback: serve_requests on a thread, client in the same
+    # program (probe waits for the listener, so no startup race).
+    def live_src(port, handler_body, client_expr, extra_head=""):
+        return (
+            'rolang::import::<backend>\nrolang::import::<socket>\n'
+            'rolang::import::<thread/multiproc/asyncio>\n'
+            'rolang::import::<time>\nrolang::import::<quickprt>\n'
+            + extra_head +
+            'build-> h() -> void {\n'
+            f'    {handler_body}\n'
+            '  }\n}\n'
+            'build-> serve(app: i64, port: i64) -> i64 {\n'
+            '    serve_requests(app, port, 1);\n'
+            '    return 0;\n'
+            '  }\n}\n'
+            'stack->main() {\n'
+            '    let app = create_backend();\n'
+            f'    on_get(app, "/ping/:id", h);\n'
+            f'    on_post(app, "/ping/:id", h);\n'
+            f'    start thread serve(app, {port}) as job;\n'
+            '    let mut up: bool = false;\n'
+            '    for i in 0..50 {\n'
+            f'        probe "127.0.0.1:{port}" as up_now;\n'
+            '        if up_now { up = true; break; }}\n'
+            '        sleep for 100 milliseconds;\n'
+            '      }\n'
+            '    }\n'
+            f'    prt_("up={{}} body={{}}", up, {client_expr});\n'
+            '    wait for job;\n'
+            '  }\n}\n')
+
+    for i in range(10):
+        port = 18300 + i
+        src = live_src(port, 'reply_text(200, "pong-" + request_param("id"));',
+                       f'backend_get("http://127.0.0.1:{port}/ping/{i}")')
+        check(u, f"live_param{i}", src, f"up=true body=pong-{i}\n")
+    for i in range(10):
+        port = 18320 + i
+        src = live_src(port, 'reply_text(200, "q=" + request_query_or("q", "none"));',
+                       f'backend_get("http://127.0.0.1:{port}/ping/x?q=v{i}")')
+        check(u, f"live_query{i}", src, f"up=true body=q=v{i}\n")
+    for i in range(10):
+        port = 18340 + i
+        src = live_src(port, 'reply_text(201, "echo:" + request_body());',
+                       f'backend_post("http://127.0.0.1:{port}/ping/x", "data{i}")')
+        check(u, f"live_post{i}", src, f"up=true body=echo:data{i}\n")
+    for i in range(10):
+        port = 18360 + i
+        src = live_src(port, 'reply_json(200, json { "id": request_param("id"), "n": 7 });',
+                       f'backend_get("http://127.0.0.1:{port}/ping/{i}")',
+                       extra_head='rolang::import::<json>\n')
+        check(u, f"live_json{i}", src, f'up=true body={{"id":"{i}","n":7}}\n')
+    for i in range(10):
+        port = 18380 + i
+        src = live_src(port, 'reply_error(404, "missing-" + request_param("id"));',
+                       f'backend_status("http://127.0.0.1:{port}/ping/{i}")')
+        check(u, f"live_err{i}", src, "up=true body=404\n")
+
+
 def _fake_wifi_env(u):
     import os as _os
     d = _os.path.join(WORK, u + "_fakebin")
@@ -785,7 +897,6 @@ def unit_code(u):
         src = P(f'start_coding("python") {{\n'
                 f'        print("py{i}")\n'
                 '      }\n'
-                '    }\n'
                 '    prt_("done");', ["quickprt"], mod="code")
         check(u, f"py{i}", src, f"py{i}\ndone\n", parity=(i < 10))
     for i in range(33):
@@ -793,7 +904,6 @@ def unit_code(u):
                 '        #include <stdio.h>\n'
                 f'        int main(void) {{ printf("c{i}\\n"); return 0; }}\n'
                 '      }\n'
-                '    }\n'
                 '    prt_("done");', ["quickprt"], mod="code")
         check(u, f"c{i}", src, f"c{i}\ndone\n")
     for i in range(33):
@@ -802,7 +912,6 @@ def unit_code(u):
                 '        import "fmt"\n'
                 f'        func main() {{ fmt.Println("go{i}") }}\n'
                 '      }\n'
-                '    }\n'
                 '    prt_("done");', ["quickprt"], mod="code")
         check(u, f"go{i}", src, f"go{i}\ndone\n")
 
@@ -1079,6 +1188,76 @@ def unit_colorgirl(u):
     check(u, "baddefmod", src, "", "unknown colorgirl mod 'ultra'", 1)
 
 
+def unit_web_dev(u):
+    def prog(html, css, js, mods=("code", "web_dev")):
+        head = "".join(f"rolang::mod::<{m}>\n" for m in mods)
+        head += 'rolang::import::<quickprt>\n'
+        def fn(name, lang, body):
+            return (f'build-> {name}() -> code {{\n'
+                    f'    start_coding("{lang}") {{\n        {body}\n    }}\n'
+                    f'    end_code();\n  }}\n}}\n')
+        return (head + fn("h", "html", html) + fn("c", "css", css) +
+                fn("j", "javascript", js) +
+                'stack->main() {\n    let page := build_web_page(h(), c(), j());\n'
+                '    prt_("{}", page);\n  }\n}\n')
+
+    def frag_expected(html, css, js):
+        out = '<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n'
+        if css.strip():
+            out += f"<style>\n{css}\n</style>\n"
+        out += f"</head>\n<body>\n{html}\n"
+        if js.strip():
+            out += f"<script>\n{js}\n</script>\n"
+        out += "</body>\n</html>\n"
+        return out + "\n"  # prt_ adds its newline
+
+    def full_expected(html, css, js):
+        h = html + "\n"
+        soff = h.index("</head>")
+        joff = h.index("</body>")
+        out = h[:soff]
+        if css.strip():
+            if out and not out.endswith("\n"):
+                out += "\n"
+            out += f"<style>\n{css}\n</style>\n"
+        out += h[soff:joff]
+        if js.strip():
+            if out and not out.endswith("\n"):
+                out += "\n"
+            out += f"<script>\n{js}\n</script>\n"
+        out += h[joff:]
+        if not out.endswith("\n"):
+            out += "\n"
+        return out + "\n"
+
+    for i in range(60):
+        html = f'<p id="t{i}">page {i}</p>'
+        css = "" if i % 5 == 4 else f"#t{i} {{ color: c{i}; }}"
+        js = "" if i % 7 == 6 else f"console.log({i});"
+        check(u, f"frag{i}", prog(html, css, js),
+              frag_expected(html, css, js), parity=(i < 10))
+    for i in range(20):
+        html = (f"<html><head><title>t{i}</title></head>"
+                f"<body><p>full {i}</p></body></html>")
+        css = f"p {{ margin: {i}px; }}"
+        js = f"console.log(\"full{i}\");"
+        check(u, f"full{i}", prog(html, css, js),
+              full_expected(html, css, js), parity=(i < 5))
+    for i in range(10):
+        body = f"<p>cap{i}</p>"
+        src = ('rolang::mod::<code>\nrolang::import::<quickprt>\n'
+               'build-> h() -> code {\n    start_coding("html") {\n'
+               f'        {body}\n    }}\n    end_code();\n  }}\n}}\n'
+               'stack->main() {\n    prt_("len={}", h().len);\n  }\n}\n')
+        check(u, f"cap{i}", src, f"len={len(body) + 1}\n", parity=(i < 3))
+    for i in range(5):
+        check(u, f"noweb{i}", prog("<p>x</p>", "p{}", "x;", mods=("code",)),
+              "", "rolang::mod::<web_dev>", 1)
+    for i in range(5):
+        check(u, f"nocode{i}", prog("<p>x</p>", "p{}", "x;", mods=("web_dev",)),
+              "", "rolang::mod::<code>", 1)
+
+
 UNITS = [
     ("quickprt", unit_quickprt), ("errors", unit_errors), ("io", unit_io),
     ("linux", unit_linux), ("CLI", unit_CLI), ("GUI", unit_GUI),
@@ -1087,10 +1266,12 @@ UNITS = [
     ("json", unit_json), ("thread/multiproc/asyncio", unit_thread),
     ("time", unit_time), ("wifi", unit_wifi), ("blues", unit_blues),
     ("regex", unit_regex), ("compress", unit_compress), ("http", unit_http),
+    ("backend", unit_backend),
     ("uuid", unit_uuid), ("map", unit_map), ("catch_error", unit_catch_error),
     ("esp32", unit_esp32), ("arduino", unit_arduino),
     ("raspberrypi", unit_raspberrypi), ("code", unit_code),
     ("flipper", unit_flipper), ("colorgirl", unit_colorgirl),
+    ("web_dev", unit_web_dev),
 ]
 
 

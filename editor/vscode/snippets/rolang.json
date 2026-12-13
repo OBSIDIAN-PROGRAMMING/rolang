@@ -71,6 +71,42 @@
       "}"
     ]
   },
+  "Web page (web_dev)": {
+    "prefix": "webdev",
+    "description": "code + web_dev mods: html/css/javascript functions bound by build_web_page (live preview in RoStudio)",
+    "body": [
+      "rolang::mod::<code>",
+      "rolang::mod::<web_dev>",
+      "rolang::import::<quickprt>",
+      "",
+      "build-> html() -> code {",
+      "\tstart_coding(\"html\") {",
+      "\t\t$1",
+      "\t}",
+      "\tend_code();",
+      "  }",
+      "}",
+      "build-> css() -> code {",
+      "\tstart_coding(\"css\") {",
+      "\t\t$2",
+      "\t}",
+      "\tend_code();",
+      "  }",
+      "}",
+      "build-> javascript() -> code {",
+      "\tstart_coding(\"javascript\") {",
+      "\t\t$3",
+      "\t}",
+      "\tend_code();",
+      "  }",
+      "}",
+      "stack->main() {",
+      "\tlet page := build_web_page(html(), css(), javascript());",
+      "\tprt_(\"{}\", page);",
+      "  }",
+      "}"
+    ]
+  },
   "Colored print": {
     "prefix": "color",
     "description": "colorgirl: print text in a color (needs rolang::mod::<colorgirl>)",

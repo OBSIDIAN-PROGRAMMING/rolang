@@ -1,9 +1,10 @@
 // everything.ro -- EVERYTHING RoLang can do, in one program.
 //
-// Imports (all seventeen: quickprt, errors, io, linux, CLI, GUI,
+// Imports (all twenty-four: quickprt, errors, io, linux, CLI, GUI,
 // socket, filesys, ai, sql, systemproc, hashit, json,
-// thread/multiproc/asyncio, time, wifi, blues) and mods (code, esp32,
-// arduino, raspberrypi, flipper); functions, classes + build->class,
+// thread/multiproc/asyncio, time, wifi, blues, regex, compress, http,
+// uuid, map, backend, catch_error) and mods (code, esp32, arduino,
+// raspberrypi, flipper, colorgirl, web_dev); functions, classes + build->class,
 // generics (interfaces, bounds, generic methods), closures, enums +
 // consultate::, arrays, strings, loops in all forms, defer,
 // Result + `?` propagation, io builtins, linux execution, CLI blocks,
@@ -35,6 +36,7 @@ rolang::mod::<esp32>
 rolang::mod::<arduino>
 rolang::mod::<raspberrypi>
 rolang::mod::<flipper>
+rolang::mod::<web_dev>
 
 // ---------- globals ----------
 let mut score: i64 = 0;               // Rust-style let mut global
@@ -362,6 +364,36 @@ build-> time_demo() {
 build-> code_demo() -> code {
     start_coding("python") {
         print("hello from python")
+    }
+    end_code();
+  }
+}
+
+// Web dev demo (defined, not called: runnable version is web_dev.ro).
+build-> web_demo() -> code {
+    let page_html := web_demo_html();
+    let page_css := web_demo_css();
+    let page_js := web_demo_js();
+    return build_web_page(page_html, page_css, page_js);
+  }
+}
+build-> web_demo_html() -> code {
+    start_coding("html") {
+        <p>hello from everything.ro</p>
+    }
+    end_code();
+  }
+}
+build-> web_demo_css() -> code {
+    start_coding("css") {
+        p { color: navy; }
+    }
+    end_code();
+  }
+}
+build-> web_demo_js() -> code {
+    start_coding("javascript") {
+        console.log("everything web demo");
     }
     end_code();
   }

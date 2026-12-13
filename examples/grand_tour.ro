@@ -1,9 +1,9 @@
 // grand_tour.ro -- every RoLang import and mod in one English-style program.
 //
-// Imports (23): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
+// Imports (24): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
 // ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time,
-// wifi, blues, regex, compress, http, uuid, map, catch_error.
-// Mods (6): esp32, arduino, raspberrypi, flipper, code, colorgirl.
+// wifi, blues, regex, compress, http, uuid, map, backend, catch_error.
+// Mods (7): esp32, arduino, raspberrypi, flipper, code, colorgirl, web_dev.
 //
 // Run it:  ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 rolang run examples/grand_tour.ro
 // (GUI/AI sections need the flags above — or a display + a local Ollama.)
@@ -31,6 +31,7 @@ rolang::import::<compress>
 rolang::import::<http>
 rolang::import::<uuid>
 rolang::import::<map>
+rolang::import::<backend>
 rolang::import::<catch_error>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
@@ -38,6 +39,7 @@ rolang::mod::<raspberrypi>
 rolang::mod::<flipper>
 rolang::mod::<code>
 rolang::mod::<colorgirl>
+rolang::mod::<web_dev>
 
 make event tour_listening;
 let mut tour_blinks: i64 = 0;
@@ -133,6 +135,28 @@ build-> device_flipper() {
 build-> foreign_python() -> code {
     start_coding("python") {
         print("hello from python", 20 + 22)
+    }
+    end_code();
+  }
+}
+
+build-> tour_html() -> code {
+    start_coding("html") {
+        <p id="tour-title">tour page</p>
+    }
+    end_code();
+  }
+}
+build-> tour_css() -> code {
+    start_coding("css") {
+        #tour-title { color: teal; }
+    }
+    end_code();
+  }
+}
+build-> tour_js() -> code {
+    start_coding("javascript") {
+        console.log("tour page ready");
     }
     end_code();
   }
@@ -323,6 +347,10 @@ stack->main() {
     device_flipper();
     let src: code = foreign_python();
     prt_("foreign python source chars={}", src.len);
+
+    prt_("== web_dev ==");
+    let tour_page := build_web_page(tour_html(), tour_css(), tour_js());
+    prt_("web page chars={} styled={} scripted={}", tour_page.len, tour_page.contains("<style>"), tour_page.contains("<script>"));
 
     cli "grand-tour" about "every import and mod in one program" {
         command "status" about "report completion" {

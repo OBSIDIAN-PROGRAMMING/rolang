@@ -1,7 +1,7 @@
 # ![RoLang icon](assets/rolang.svg) RoLang
 
 A tiny programming language **built in C**, mixing the best syntax of
-**C, Rust and Go** — with just **twenty-three imports** in the whole language:
+**C, Rust and Go** — with just **twenty-four imports** in the whole language:
 
 ```ro
 rolang::import::<quickprt>  // enables prt_ printing
@@ -26,6 +26,7 @@ rolang::import::<compress>   // enables compressed/decompressed (zlib, base64 te
 rolang::import::<http>       // enables http_get/http_post/http_status (libcurl)
 rolang::import::<uuid>       // enables make_uuid()
 rolang::import::<map>        // enables make_map/map_put/map_get/map_keys and friends
+rolang::import::<backend>    // enables REST servers + microservice clients: create_backend/on_get/listen_on/request_*/reply_*
 rolang::import::<catch_error> // enables catch_error(main); ... end_catch(main); (report every error before running)
 ```
 
@@ -74,6 +75,7 @@ rolang hello.ro     # shorthand
 rolang check hello.ro     # parse + static type check (nothing runs)
 rolang debug hello.ro     # run under the RoStudio debugger adapter
 rolang fmt hello.ro       # re-indent (see Formatting below)
+rolang preview site.ro    # build a web_dev page file (site.html)
 rolang init myapp   # create myapp.ro with a hello-world program
 rolang --version
 ```
@@ -408,8 +410,8 @@ device blocks for programming those boards in English — pins, PWM,
 analog/touch/temperature sensors, serial, I2C/SPI, WiFi, Bluetooth,
 timers, deep sleep — and `rolang::mod::<code>` lets you embed real
 Python, C, C++, C#, Go or Rust code inside a RoLang function with
-`start_coding("python") { … }` / `end_code();` (exactly six mods
-exist now) — see
+`start_coding("python") { … }` / `end_code();` (exactly seven mods
+exist now; the code mod also captures html/css/javascript blocks) — see
 [`examples/esp32.ro`](examples/esp32.ro),
 [`examples/arduino.ro`](examples/arduino.ro) and
 [`examples/raspberrypi.ro`](examples/raspberrypi.ro).
@@ -427,6 +429,17 @@ And `rolang::mod::<colorgirl>` brings ready-made ANSI colors and
 text styles as string variables — `color_red`, `color_bg_blue`,
 `style_bold`, `color_reset`, and the neon form
 `color_red::mod::<neon>` — see [`examples/colorgirl.ro`](examples/colorgirl.ro).
+
+And `rolang::mod::<web_dev>` (with `rolang::mod::<code>`) builds web
+pages from language blocks: one function per part —
+`build-> html() -> code { start_coding("html") { … } end_code(); }`,
+likewise `css()` and `javascript()` — bound in `main` by
+`build_web_page(html(), css(), javascript())`, which injects the CSS
+into a `<style>` block and the JS into `<script>` (wrapping fragments
+in a full document) and returns one working page.
+`rolang preview site.ro` writes that page to `site.html`; in the
+RoStudio IDE the **Web Dev** button opens a live pane that re-renders
+the page as you type — see [`examples/web_dev.ro`](examples/web_dev.ro).
 
 ## Downloading RoLang
 
@@ -630,7 +643,7 @@ $ cat bad.ro
 rolang::import::<fmt>
 stack->main() {}
 $ rolang run bad.ro
-bad.ro:1: error: unknown import 'fmt': RoLang has twenty-three imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map and catch_error (write: rolang::import::<quickprt>, rolang::import::<errors>, rolang::import::<io>, rolang::import::<linux>, rolang::import::<CLI>, rolang::import::<GUI>, rolang::import::<socket>, rolang::import::<filesys>, rolang::import::<ai>, rolang::import::<sql>, rolang::import::<systemproc>, rolang::import::<hashit>, rolang::import::<json>, rolang::import::<thread/multiproc/asyncio>, rolang::import::<time>, rolang::import::<wifi>, rolang::import::<blues>, rolang::import::<regex>, rolang::import::<compress>, rolang::import::<http>, rolang::import::<uuid>, rolang::import::<map> and/or rolang::import::<catch_error>)
+bad.ro:1: error: unknown import 'fmt': RoLang has twenty-four imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map, backend and catch_error (write: rolang::import::<quickprt>, rolang::import::<errors>, rolang::import::<io>, rolang::import::<linux>, rolang::import::<CLI>, rolang::import::<GUI>, rolang::import::<socket>, rolang::import::<filesys>, rolang::import::<ai>, rolang::import::<sql>, rolang::import::<systemproc>, rolang::import::<hashit>, rolang::import::<json>, rolang::import::<thread/multiproc/asyncio>, rolang::import::<time>, rolang::import::<wifi>, rolang::import::<blues>, rolang::import::<regex>, rolang::import::<compress>, rolang::import::<http>, rolang::import::<uuid>, rolang::import::<map>, rolang::import::<backend> and/or rolang::import::<catch_error>)
 ```
 
 ## Neovim support
@@ -741,7 +754,10 @@ dispatch are part of the language. Since 0.9 the suite also runs a seeded parity
 (`tests/fuzz_parity.py`) that generates random programs and requires
 interpreter, `check`, and compiled output to agree exactly, and
 diagnostics carry columns, source carets, did-you-mean suggestions,
-and a `--json` mode on `rolang check`.
+and a `--json` mode on `rolang check`. Every import and mod also has
+100 generated checks in `tests/import_sweep.py`, and the whole case
+set runs through the RoStudio IDE (`tests/run_rostudio_projects.py
+--all`): format, check, and run must match a direct `rolang run`.
 Since 0.6, objects and arrays are reference counted in both engines
 (cycles leak until exit — see `SPEC.md` §12), and compiled programs
 carry the same recursion-depth guard as the interpreter.
@@ -773,7 +789,7 @@ carry the same recursion-depth guard as the interpreter.
 - Smaller tooling polish next: incremental LSP sync, REPL ergonomics
 - ~~A native code generator (compile `.ro` to a standalone binary instead
   of interpreting)~~ (done in 0.5.0 — `rolang compile`, via C transpilation)
-~~More imports~~ (done — twenty-three imports and six mods now, each small
+~~More imports~~ (done — twenty-four imports and seven mods now, each small
   and focused; see above)
 - More imports — maybe, later: each new import stays small and focused.
   prt_ may grow more formatting helpers instead.

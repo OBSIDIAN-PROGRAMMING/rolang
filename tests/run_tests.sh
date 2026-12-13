@@ -134,8 +134,8 @@ cat > "$TMP/badimport.ro" <<'EOF'
 rolang::import::<fmt>
 stack->main() {}}
 EOF
-expect_error "unknown import is rejected (only quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map and catch_error exist)" "$TMP/badimport.ro" \
-    "twenty-three imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map and catch_error"
+expect_error "unknown import is rejected (only quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map, backend and catch_error exist)" "$TMP/badimport.ro" \
+    "twenty-four imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map, backend and catch_error"
 
 # --- wifi/blues imports: name and start this machine's radios -------
 # The fake-tool tests stub nmcli/bluetoothctl, i.e. the Linux backends;
@@ -760,7 +760,7 @@ else
 fi
 
 # --- native compilation (rolang compile) parity ------------------------------
-for ex in hello fib features showcase classes errors arrays modules everything linux cli gui esp32 arduino raspberrypi core strings control formats closures enums generics errors_io catch_error colorgirl filesys ai ai_cli ai_gui sql systemproc code hashit json concurrency time flipper_zero flipper_one; do
+for ex in hello fib features showcase classes errors arrays modules everything linux cli gui esp32 arduino raspberrypi core strings control formats closures enums generics errors_io catch_error colorgirl filesys ai ai_cli ai_gui sql systemproc code hashit json concurrency time flipper_zero flipper_one web_dev; do
     ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 "$BIN" run "$ROOT/examples/$ex.ro" >"$TMP/$ex.interp.out" 2>"$TMP/$ex.interp.err"
     iexit=$?
     if ! "$BIN" compile "$ROOT/examples/$ex.ro" -o "$TMP/$ex.bin" >"$TMP/cc.log" 2>&1; then
@@ -2433,6 +2433,197 @@ stack->main() {
 EOF
 expect_error "http: http_get without import is rejected" "$TMP/http_noimport.ro" \
     "'http_get' needs the http import"
+# --- backend import (REST server, probe-driven, both engines) ----------------
+cat > "$TMP/backend_probe.py" <<'PYEOF'
+import socket, sys
+port = int(sys.argv[1]); mode = sys.argv[2]
+def connect():
+    for _ in range(50):
+        try: return socket.create_connection(("127.0.0.1", port), timeout=10)
+        except OSError: 
+            import time; time.sleep(0.1)
+    raise RuntimeError("server did not start")
+def req(raw):
+    s = connect(); s.sendall(raw); data = b""
+    try:
+        while True:
+            if b"\r\n\r\n" in data:
+                head, body = data.split(b"\r\n\r\n", 1)
+                cl = None
+                for ln in head.decode("latin1").split("\r\n")[1:]:
+                    if ln.lower().startswith("content-length:"): cl = int(ln.split(":",1)[1])
+                if cl is not None and len(body) >= cl: break
+            chunk = s.recv(65536)
+            if not chunk: break
+            data += chunk
+    finally: s.close()
+    head, body = data.split(b"\r\n\r\n", 1)
+    st = head.decode("latin1").split("\r\n")[0]
+    hd = {}
+    for ln in head.decode("latin1").split("\r\n")[1:]:
+        if ":" in ln:
+            k, v = ln.split(":", 1); hd[k.strip().lower()] = v.strip()
+    return st, hd, body
+def show(label, raw):
+    st, hd, body = req(raw)
+    print(f"{label}: {st} ct={hd.get('content-type','')} loc={hd.get('location','')} acao={hd.get('access-control-allow-origin','')} body={body.decode()!r}")
+if mode == "features":
+    show("info_q", b"GET /info?q=hi HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+    show("info_noq", b"GET /info HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+    show("chunk", b"POST /chunk-echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n10\r\nchunked-body-123\r\n0\r\n\r\n")
+    show("static", b"GET /static/hello.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+    show("traversal", b"GET /static/../secret.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+    show("missing", b"GET /nope HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+    show("options", b"OPTIONS /info HTTP/1.1\r\nHost: x\r\nOrigin: http://x.test\r\nAccess-Control-Request-Method: GET\r\nConnection: close\r\n\r\n")
+    show("health", b"GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+elif mode == "api":
+    show("no_key", b"GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+    show("wrong_key", b"GET /ping HTTP/1.1\r\nHost: x\r\nX-API-Key: nope\r\nConnection: close\r\n\r\n")
+    show("good_key", b"GET /ping HTTP/1.1\r\nHost: x\r\nX-API-Key: s3cr3t\r\nConnection: close\r\n\r\n")
+elif mode == "rate":
+    for i in range(3):
+        show(f"ping{i+1}", b"GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+    show("big", b"POST /ping HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789")
+PYEOF
+mkdir -p "$TMP/backend_public"
+printf 'hello-static\n' > "$TMP/backend_public/hello.txt"
+printf 'TOPSECRET\n' > "$TMP/secret.txt"
+cat > "$TMP/backend_features.ro" <<EOF
+rolang::import::<backend>
+rolang::import::<json>
+rolang::import::<quickprt>
+build-> missing() -> void {
+    reply_error(404, "gone fishing");
+  }
+}
+build-> info() -> void {
+    reply_json(200, json { "method": request_method(), "path": request_path(), "q": request_query_or("q", "none"), "ip": request_ip() });
+  }
+}
+build-> chunk_echo() -> void {
+    reply_text(200, request_body());
+  }
+}
+stack->main() {
+    let app = create_backend();
+    add_health_check(app);
+    on_get(app, "/info", info);
+    on_post(app, "/chunk-echo", chunk_echo);
+    on_not_found(app, missing);
+    serve_files(app, "/static", "$TMP/backend_public");
+    allow_any_origin(app);
+    serve_requests(app, 18083, 8);
+    prt_("features done");
+  }
+}
+EOF
+"$BIN" compile "$TMP/backend_features.ro" -o "$TMP/backend_features.bin" >/dev/null 2>&1
+if command -v python3 >/dev/null 2>&1; then
+    timeout 30 "$BIN" run "$TMP/backend_features.ro" >"$TMP/be_i_srv.out" 2>&1 &
+    BE_PID=$!
+    python3 "$TMP/backend_probe.py" 18083 features >"$TMP/be_i.out" 2>&1; BE_PRC=$?
+    wait "$BE_PID" 2>/dev/null
+    timeout 30 "$TMP/backend_features.bin" >"$TMP/be_n_srv.out" 2>&1 &
+    BE_PID=$!
+    python3 "$TMP/backend_probe.py" 18083 features >"$TMP/be_n.out" 2>&1; BE_NRC=$?
+    wait "$BE_PID" 2>/dev/null
+    if [ "$BE_PRC" = 0 ] && [ "$BE_NRC" = 0 ] && diff -q "$TMP/be_i.out" "$TMP/be_n.out" >/dev/null \
+       && diff -q "$TMP/be_i_srv.out" "$TMP/be_n_srv.out" >/dev/null \
+       && grep -qF '"q":"hi"' "$TMP/be_i.out" && grep -qF '"q":"none"' "$TMP/be_i.out" \
+       && grep -qF "chunked-body-123" "$TMP/be_i.out" && grep -qF "hello-static" "$TMP/be_i.out" \
+       && grep -qF "gone fishing" "$TMP/be_i.out" && grep -qF "acao=*" "$TMP/be_i.out" \
+       && grep -qF '{"status":"ok"}' "$TMP/be_i.out" && ! grep -qF "TOPSECRET" "$TMP/be_i.out"; then
+        pass "backend: params/query/chunked/static/CORS/404/health interp==native"
+    else
+        bad "backend: features probe interp==native (i=$BE_PRC n=$BE_NRC)"
+        cat "$TMP/be_i.out" "$TMP/be_n.out" "$TMP/be_i_srv.out" "$TMP/be_n_srv.out" 2>/dev/null
+    fi
+else
+    pass "backend: features probe interp==native (skipped: no python3)"
+fi
+cat > "$TMP/backend_api.ro" <<'EOF'
+rolang::import::<backend>
+rolang::import::<quickprt>
+build-> ping() -> void {
+    reply_text(200, "pong");
+  }
+}
+stack->main() {
+    let app = create_backend();
+    on_get(app, "/ping", ping);
+    require_api_key(app, "s3cr3t");
+    serve_requests(app, 18084, 3);
+  }
+}
+EOF
+"$BIN" compile "$TMP/backend_api.ro" -o "$TMP/backend_api.bin" >/dev/null 2>&1
+if command -v python3 >/dev/null 2>&1; then
+    timeout 30 "$BIN" run "$TMP/backend_api.ro" >"$TMP/bea_i_srv.out" 2>&1 &
+    BE_PID=$!
+    python3 "$TMP/backend_probe.py" 18084 api >"$TMP/bea_i.out" 2>&1; BE_PRC=$?
+    wait "$BE_PID" 2>/dev/null
+    timeout 30 "$TMP/backend_api.bin" >"$TMP/bea_n_srv.out" 2>&1 &
+    BE_PID=$!
+    python3 "$TMP/backend_probe.py" 18084 api >"$TMP/bea_n.out" 2>&1; BE_NRC=$?
+    wait "$BE_PID" 2>/dev/null
+    if [ "$BE_PRC" = 0 ] && [ "$BE_NRC" = 0 ] && diff -q "$TMP/bea_i.out" "$TMP/bea_n.out" >/dev/null \
+       && grep -qF "no_key: HTTP/1.1 401" "$TMP/bea_i.out" \
+       && grep -qF "wrong_key: HTTP/1.1 401" "$TMP/bea_i.out" \
+       && grep -qF "good_key: HTTP/1.1 200" "$TMP/bea_i.out"; then
+        pass "backend: require_api_key gates requests in both engines"
+    else
+        bad "backend: require_api_key interp==native (i=$BE_PRC n=$BE_NRC)"
+        cat "$TMP/bea_i.out" "$TMP/bea_n.out" 2>/dev/null
+    fi
+else
+    pass "backend: require_api_key gates requests (skipped: no python3)"
+fi
+cat > "$TMP/backend_rate.ro" <<'EOF'
+rolang::import::<backend>
+rolang::import::<quickprt>
+build-> ping() -> void {
+    reply_text(200, "pong");
+  }
+}
+stack->main() {
+    let app = create_backend();
+    on_get(app, "/ping", ping);
+    limit_requests(app, 2);
+    limit_body(app, 8);
+    serve_requests(app, 18085, 4);
+  }
+}
+EOF
+"$BIN" compile "$TMP/backend_rate.ro" -o "$TMP/backend_rate.bin" >/dev/null 2>&1
+if command -v python3 >/dev/null 2>&1; then
+    timeout 30 "$BIN" run "$TMP/backend_rate.ro" >"$TMP/ber_i_srv.out" 2>&1 &
+    BE_PID=$!
+    python3 "$TMP/backend_probe.py" 18085 rate >"$TMP/ber_i.out" 2>&1; BE_PRC=$?
+    wait "$BE_PID" 2>/dev/null
+    timeout 30 "$TMP/backend_rate.bin" >"$TMP/ber_n_srv.out" 2>&1 &
+    BE_PID=$!
+    python3 "$TMP/backend_probe.py" 18085 rate >"$TMP/ber_n.out" 2>&1; BE_NRC=$?
+    wait "$BE_PID" 2>/dev/null
+    if [ "$BE_PRC" = 0 ] && [ "$BE_NRC" = 0 ] && diff -q "$TMP/ber_i.out" "$TMP/ber_n.out" >/dev/null \
+       && grep -qF "ping3: HTTP/1.1 429" "$TMP/ber_i.out" \
+       && grep -qF "big: HTTP/1.1 413" "$TMP/ber_i.out"; then
+        pass "backend: limit_requests (429) and limit_body (413) in both engines"
+    else
+        bad "backend: rate/body limits interp==native (i=$BE_PRC n=$BE_NRC)"
+        cat "$TMP/ber_i.out" "$TMP/ber_n.out" 2>/dev/null
+    fi
+else
+    pass "backend: rate/body limits (skipped: no python3)"
+fi
+cat > "$TMP/backend_noimport.ro" <<'EOF'
+rolang::import::<quickprt>
+stack->main() {
+    let app = create_backend();
+  }
+}
+EOF
+expect_error "backend: create_backend without import is rejected" "$TMP/backend_noimport.ro" \
+    "'create_backend' needs the backend import"
 cat > "$TMP/uuid_main.ro" <<'EOF'
 rolang::import::<quickprt>
 rolang::import::<uuid>
@@ -3083,8 +3274,8 @@ fi
 printf 'rolang::mod::<pic>\nstack->main() {}\n' > "$TMP/badmod.ro"
 "$BIN" run "$TMP/badmod.ro" >"$TMP/bm.out" 2>"$TMP/bm.err"; bmrc=$?
 if [ "$bmrc" != 0 ] && grep -q "unknown mod 'pic'" "$TMP/bm.err" \
-   && grep -q "six mods, esp32, arduino, raspberrypi, code, flipper and colorgirl" "$TMP/bm.err"; then
-    pass "mods: unknown mod is rejected listing esp32/arduino/raspberrypi/code/flipper/colorgirl"
+   && grep -q "seven mods, esp32, arduino, raspberrypi, code, flipper, colorgirl and web_dev" "$TMP/bm.err"; then
+    pass "mods: unknown mod is rejected listing esp32/arduino/raspberrypi/code/flipper/colorgirl/web_dev"
 else
     bad "mods: unknown mod message"
     cat "$TMP/bm.err" 2>/dev/null
@@ -3559,7 +3750,187 @@ stack->main() {
 }
 EOF
 expect_error "code mod: unknown language is rejected" "$TMP/code_badlang.ro" \
-    "start_coding supports python, c, c++, c#, golang and rust"
+    "start_coding supports python, c, c++, c#, golang, rust, html, css and javascript"
+
+# --- web_dev mod: build_web_page + live preview (SPEC 10.32) ------------------
+cat > "$TMP/webdev.expected" <<'EOF'
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+#title { color: #e07a2f; }
+#btn { background: #2f7de0; color: #fff; }
+</style>
+</head>
+<body>
+<h1 id="title">Hello from RoLang</h1>
+<button id="btn">Click me</button>
+<p id="msg">not clicked yet</p>
+<script>
+document.getElementById("btn").addEventListener("click", () => {
+    document.getElementById("msg").textContent = "clicked!";
+});
+</script>
+</body>
+</html>
+EOF
+# prt_ adds its newline after the page's own trailing newline, so the
+# stdout form has one extra blank line vs the preview file form.
+cp "$TMP/webdev.expected" "$TMP/webdev_stdout.expected"
+printf '\n' >> "$TMP/webdev_stdout.expected"
+expect_run "web_dev: examples/web_dev.ro prints the bound page" "$ROOT/examples/web_dev.ro" "$TMP/webdev_stdout.expected"
+if "$BIN" preview "$ROOT/examples/web_dev.ro" -o "$TMP/webdev.html" >"$TMP/wd_prev.out" 2>"$TMP/wd_prev.err" \
+   && diff -q "$TMP/webdev.html" "$TMP/webdev.expected" >/dev/null; then
+    pass "web_dev: rolang preview writes the bound page file"
+else
+    bad "web_dev: preview file"; cat "$TMP/wd_prev.err" 2>/dev/null
+fi
+if "$BIN" preview "$ROOT/examples/web_dev.ro" --stdout >"$TMP/wd_stdout.out" 2>"$TMP/wd_stdout.err" \
+   && diff -q "$TMP/wd_stdout.out" "$TMP/webdev.expected" >/dev/null; then
+    pass "web_dev: rolang preview --stdout prints only the page"
+else
+    bad "web_dev: preview --stdout"; cat "$TMP/wd_stdout.err" 2>/dev/null
+fi
+# live view: editing the source and re-previewing updates the page (this is
+# what RoStudio's Web Dev button does on its debounce while you type).
+cp "$ROOT/examples/web_dev.ro" "$TMP/webdev_live.ro"
+sed -i 's/Hello from RoLang/Hello live world/' "$TMP/webdev_live.ro"
+if "$BIN" preview "$TMP/webdev_live.ro" -o "$TMP/webdev_live.html" >/dev/null 2>&1 \
+   && grep -qF "<h1 id=\"title\">Hello live world</h1>" "$TMP/webdev_live.html"; then
+    pass "web_dev: preview re-run picks up source edits (live view)"
+else
+    bad "web_dev: live re-preview after edit"
+fi
+# full-document injection + lexer edge cases (templates, regexes, # rules)
+cat > "$TMP/web_edges.ro" <<'EOF'
+rolang::mod::<code>
+rolang::mod::<web_dev>
+rolang::import::<quickprt>
+build-> page_html() -> code {
+    start_coding("html") {
+        <!DOCTYPE html>
+        <html>
+        <head><title>T</title></head>
+        <body>
+        <!-- a { brace in a comment -->
+        <p id="x">hi</p>
+        </body>
+        </html>
+    }
+    end_code();
+  }
+}
+build-> page_css() -> code {
+    start_coding("css") {
+        #x { color: #fff; }
+    }
+    end_code();
+  }
+}
+build-> page_js() -> code {
+    start_coding("javascript") {
+        const s = `template } ${1 + 2}`;
+        const re = /}/g;
+    }
+    end_code();
+  }
+}
+stack->main() {
+    prt_("{}", build_web_page(page_html(), page_css(), page_js()));
+  }
+}
+EOF
+"$BIN" run "$TMP/web_edges.ro" >"$TMP/wd_edges_i.out" 2>"$TMP/wd_edges_i.err"; wd_ei=$?
+"$BIN" compile "$TMP/web_edges.ro" -o "$TMP/web_edges.bin" >/dev/null 2>&1
+"$TMP/web_edges.bin" >"$TMP/web_edges_n.out" 2>"$TMP/web_edges_n.err"; wd_en=$?
+if [ "$wd_ei" = 0 ] && [ "$wd_ei" = "$wd_en" ] \
+   && diff -q "$TMP/wd_edges_i.out" "$TMP/web_edges_n.out" >/dev/null \
+   && grep -qF "<style>" "$TMP/wd_edges_i.out" \
+   && grep -qF "/}/g" "$TMP/wd_edges_i.out"; then
+    pass "web_dev: full-doc injection + template/regex/# lexer edges (interp==native)"
+else
+    bad "web_dev: edges parity (interp=$wd_ei native=$wd_en)"; cat "$TMP/wd_edges_i.err" 2>/dev/null
+fi
+# compiled example parity + $ROLANG_WEB_PREVIEW in the native binary
+if "$BIN" compile "$ROOT/examples/web_dev.ro" -o "$TMP/webdev.bin" >/dev/null 2>&1 \
+   && "$TMP/webdev.bin" >"$TMP/webdev_n.out" 2>/dev/null \
+   && diff -q "$TMP/webdev_n.out" "$TMP/webdev_stdout.expected" >/dev/null \
+   && ROLANG_WEB_PREVIEW="$TMP/webdev_env.html" "$TMP/webdev.bin" >/dev/null 2>&1 \
+   && diff -q "$TMP/webdev_env.html" "$TMP/webdev.expected" >/dev/null; then
+    pass "web_dev: compiled parity + ROLANG_WEB_PREVIEW file in native binary"
+else
+    bad "web_dev: compiled parity/preview env"
+fi
+cat > "$TMP/wd_codeonly.ro" <<'EOF'
+rolang::mod::<code>
+rolang::import::<quickprt>
+build-> html() -> code {
+    start_coding("html") {
+        <p>captured</p>
+    }
+    end_code();
+  }
+}
+stack->main() {
+    prt_("got:{}", html());
+  }
+}
+EOF
+printf 'got:<p>captured</p>\n\n' > "$TMP/wd_codeonly.expected"
+expect_run "web_dev: code mod alone captures html blocks (no execution)" "$TMP/wd_codeonly.ro" "$TMP/wd_codeonly.expected"
+cat > "$TMP/wd_noweb.ro" <<'EOF'
+rolang::mod::<code>
+stack->main() {
+    let p := build_web_page("", "", "");
+  }
+}
+EOF
+expect_error "web_dev: build_web_page without web_dev mod is rejected" "$TMP/wd_noweb.ro" \
+    "rolang::mod::<web_dev>"
+cat > "$TMP/wd_nocode.ro" <<'EOF'
+rolang::mod::<web_dev>
+stack->main() {
+    let p := build_web_page("", "", "");
+  }
+}
+EOF
+expect_error "web_dev: build_web_page without code mod is rejected" "$TMP/wd_nocode.ro" \
+    "rolang::mod::<code>"
+cat > "$TMP/wd_webonly.ro" <<'EOF'
+rolang::mod::<web_dev>
+build-> html() -> code {
+    start_coding("html") {
+        <p>x</p>
+    }
+    end_code();
+  }
+}
+stack->main() { }}
+EOF
+expect_error "web_dev: html block with web_dev but no code mod is rejected" "$TMP/wd_webonly.ro" \
+    "rolang::mod::<code>"
+cat > "$TMP/wd_badmod.ro" <<'EOF'
+rolang::mod::<webdevv>
+stack->main() { }}
+EOF
+expect_error "web_dev: unknown mod lists all seven mods" "$TMP/wd_badmod.ro" \
+    "RoLang has seven mods, esp32, arduino, raspberrypi, code, flipper, colorgirl and web_dev"
+cat > "$TMP/wd_nopage.ro" <<'EOF'
+rolang::mod::<code>
+rolang::mod::<web_dev>
+rolang::import::<quickprt>
+stack->main() {
+    prt_("hello");
+  }
+}
+EOF
+"$BIN" preview "$TMP/wd_nopage.ro" -o "$TMP/wd_nopage.html" >/dev/null 2>"$TMP/wd_nopage.err"; wd_ncode=$?
+if [ "$wd_ncode" = 1 ] && grep -qF "did not build a page" "$TMP/wd_nopage.err" && [ ! -e "$TMP/wd_nopage.html" ]; then
+    pass "web_dev: preview without build_web_page fails with guidance, no file"
+else
+    bad "web_dev: preview without a page (exit=$wd_ncode)"; cat "$TMP/wd_nopage.err"
+fi
 
 # --- hashit import -----------------------------------------------------------
 cat > "$TMP/hash_main.ro" <<'EOF'

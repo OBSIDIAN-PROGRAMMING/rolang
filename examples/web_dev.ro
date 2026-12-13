@@ -1,0 +1,46 @@
+// web_dev.ro -- build a web page in RoLang (web_dev mod, SPEC 10.32).
+// Run it with: rolang run examples/web_dev.ro
+// Build the page file with: rolang preview examples/web_dev.ro
+// In RoStudio, the Web Dev button (or Ctrl+Shift+W) opens the live
+// preview pane and re-renders this page as you type.
+//
+// Both mods are required for the live preview: the code mod captures
+// each language block, and web_dev binds them into one working page.
+rolang::mod::<code>
+rolang::mod::<web_dev>
+rolang::import::<quickprt>
+
+build-> html() -> code {
+    start_coding("html") {
+        <h1 id="title">Hello from RoLang</h1>
+        <button id="btn">Click me</button>
+        <p id="msg">not clicked yet</p>
+    }
+    end_code();
+  }
+}
+build-> css() -> code {
+    start_coding("css") {
+        #title { color: #e07a2f; }
+        #btn { background: #2f7de0; color: #fff; }
+    }
+    end_code();
+  }
+}
+build-> javascript() -> code {
+    start_coding("javascript") {
+        document.getElementById("btn").addEventListener("click", () => {
+            document.getElementById("msg").textContent = "clicked!";
+        });
+    }
+    end_code();
+  }
+}
+stack->main() {
+    let page_html := html();
+    let page_css := css();
+    let page_js := javascript();
+    let page := build_web_page(page_html, page_css, page_js);
+    prt_("{}", page);
+  }
+}

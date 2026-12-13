@@ -1,0 +1,33 @@
+// backend.ro -- a real REST backend in plain English (backend import).
+// Run it with: rolang run examples/backend.ro
+// It serves exactly 3 requests (serve_requests), curls itself in the
+// background, prints "backend handled 3 requests and stopped", and
+// exits. For a forever server, swap serve_requests(app, 18080, 3) for
+// listen_on(app, 18080) and curl it from another terminal.
+rolang::import::<backend>
+rolang::import::<json>
+rolang::import::<linux>
+rolang::import::<quickprt>
+
+build-> get_user() -> void {
+    let id = request_param("id");
+    let greeting = request_query("greeting");
+    reply_json(200, json { "id": id, "name": "user-" + id, "greeting": greeting });
+  }
+}
+build-> echo() -> void {
+    reply_header("Content-Type", "application/json");
+    reply_text(201, request_body());
+  }
+}
+stack->main() {
+    let app = create_backend();
+    on_get(app, "/users/:id", get_user);
+    on_post(app, "/echo", echo);
+    add_health_check(app);
+    allow_any_origin(app);
+    ex_cmd = ["sh", "-c", "(sleep 0.5; curl -s http://127.0.0.1:18080/health; echo; curl -s http://127.0.0.1:18080/users/42?greeting=hi; echo; curl -s -X POST -H 'Content-Type: application/json' -d '{\"name\":\"Ada\"}' http://127.0.0.1:18080/echo) &"];
+    serve_requests(app, 18080, 3);
+    prt_("\nbackend handled 3 requests and stopped");
+  }
+}

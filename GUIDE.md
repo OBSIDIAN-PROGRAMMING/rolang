@@ -1,6 +1,6 @@
 # ![RoLang icon](assets/rolang.svg) RoLang Crash Course
 
-Learn RoLang 1.6.0 by running tiny programs. Every snippet below is a
+Learn RoLang 1.7.0 by running tiny programs. Every snippet below is a
 complete file you can copy, check, and run as-is — one snippet in the
 mutability section (§3) is *intentionally* wrong and shows the real
 compiler error, and one in §9 exits at runtime on purpose, because seeing
@@ -13,6 +13,7 @@ rolang run hello.ro          # run a program (interpreted)
 rolang check hello.ro        # parse + static type check (runs nothing)
 rolang check hello.ro --json # machine-readable diagnostics for editors
 rolang compile hello.ro -o hello && ./hello   # native binary
+rolang preview site.ro                        # web_dev page -> site.html
 ```
 
 > The formal rules live in [`SPEC.md`](SPEC.md). This guide is the fast path.
@@ -28,7 +29,7 @@ RoLang mixes three languages you may know:
 | Rust | immutable `let`, `let mut`, `fn`-style typed signatures with `->`, ranges `0..10`, `{}` placeholders |
 | Go | `:=` short declarations, `defer`, `for init; cond; post`, the `string` type |
 | C | semicolons, `++`/`--`, `+=`, operator precedence, `main`'s return value as exit code |
-| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build->class` (Rust `impl`, renamed), exactly twenty-three imports |
+| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build->class` (Rust `impl`, renamed), exactly twenty-four imports |
 
 ### Your first program
 
@@ -54,7 +55,7 @@ Rules baked into those 5 lines:
 
 ---
 
-## 1. Imports — there are only twenty-three
+## 1. Imports — there are only twenty-four
 
 ```ro
 rolang::import::<quickprt>  // prt_, prt, eprt_, eprt
@@ -79,6 +80,7 @@ rolang::import::<compress>   // compressed/decompressed (§10.25)
 rolang::import::<http>       // http_get/http_post/http_status (§10.26)
 rolang::import::<uuid>       // make_uuid() (§10.27)
 rolang::import::<map>        // make_map/map_put/map_get/map_keys (§10.28)
+rolang::import::<backend>    // REST servers + microservice clients: create_backend/on_get/listen_on/request_*/reply_* (§10.31)
 rolang::import::<catch_error> // catch_error(main); ... end_catch(main); — report EVERY error before running (§10.29)
 rolang::import::<./lib>     // a module file (§11)
 ```
@@ -1158,8 +1160,8 @@ exercises it; the source shape is the firmware shape.
 
 The same device vocabulary, two more boards — bring them in with
 `rolang::mod::<arduino>` / `rolang::mod::<raspberrypi>` (mods are
-separate from imports; there are exactly three: `esp32`, `arduino`,
-`raspberrypi`).
+separate from imports; there are seven: `esp32`, `arduino`,
+`raspberrypi`, `code`, `flipper`, `colorgirl`, `web_dev`).
 
 Arduino keeps its classic shape — `setup` runs once, `loop`
 repeats, and analog pins go by their `A0` names:
@@ -1378,6 +1380,130 @@ snippet in its own syntax, in the same RoLang function:
 `start_coding("go") { … }`, `start_coding("rust") { … }` and so
 on. A foreign program that fails gives `error[state]` (exit 10).
 See [`examples/code.ro`](examples/code.ro).
+
+The code mod also captures the three web languages — `html`, `css`
+and `javascript` (aliases `htm`, `js`) — without running anything:
+they have no toolchain, so the block is simply remembered as the
+`code` value that `end_code()` returns. That is exactly what the
+`web_dev` mod builds on (next section).
+
+---
+
+### Building web pages (the `web_dev` mod)
+
+Bring in **both** mods — `rolang::mod::<code>` (captures each
+language block) and `rolang::mod::<web_dev>` (binds them into a
+page). Write one function per part of the page, in that part's own
+language, then bind the three in `stack->main()`:
+
+```ro
+rolang::mod::<code>
+rolang::mod::<web_dev>
+rolang::import::<quickprt>
+
+build-> html() -> code {
+    start_coding("html") {
+        <h1 id="title">Hello</h1>
+        <button id="btn">Click</button>
+    }
+    end_code();
+  }
+}
+build-> css() -> code {
+    start_coding("css") {
+        #title { color: #e07a2f; }
+    }
+    end_code();
+  }
+}
+build-> javascript() -> code {
+    start_coding("javascript") {
+        document.getElementById("btn").onclick = () => { };
+    }
+    end_code();
+  }
+}
+stack->main() {
+    let page := build_web_page(html(), css(), javascript());
+    prt_("{}", page);
+  }
+}
+```
+
+`build_web_page(html, css, javascript)` is the binding feature: the
+CSS becomes a `<style>` block, the JS a `<script>` block, and an
+HTML fragment is wrapped in a full document — so the `prt_` above
+prints one working page. (The third function can be any
+backend language instead — a `start_coding("python")` function runs
+when called and returns its source — but the page triple is
+html/css/javascript.) Calling `build_web_page` without both mods is
+a compile error naming the two lines to add.
+
+To see the page, build the file instead of running it:
+`rolang preview examples/web_dev.ro` writes `examples/web_dev.html`
+(`-o` chooses the path, `--stdout` prints the page). In **RoStudio**,
+the **Web Dev** button in the top bar (or Ctrl+Shift+W) opens a live
+pane beside your code: it re-runs the preview on a debounce as you
+type, so the rendered page updates while you code — you need both
+mods in the file for the button to work, and it tells you so if
+they're missing. See [`examples/web_dev.ro`](examples/web_dev.ro)
+and SPEC §10.32.
+
+---
+
+### Backend services (the `backend` import)
+
+`rolang::import::<backend>` builds real REST backends and
+microservices in plain English: name a language-free route with
+`on_get`/`on_post`/`on_put`/`on_delete`/`on_patch`, hand it a
+plain `() -> void` handler, and `listen_on` serves it forever on a
+thread-per-connection HTTP/1.1 server with keep-alive:
+
+```ro
+rolang::import::<backend>
+rolang::import::<json>
+rolang::import::<quickprt>
+
+build-> get_user() -> void {
+    let id = request_param("id");
+    reply_json(200, json { "id": id, "name": "user-" + id });
+  }
+}
+build-> echo() -> void {
+    reply_header("Content-Type", "application/json");
+    reply_text(201, request_body());
+  }
+}
+stack->main() {
+    let app = create_backend();
+    on_get(app, "/users/:id", get_user);   // :id captures one segment
+    on_post(app, "/echo", echo);
+    add_health_check(app);                 // GET /health -> {"status":"ok"}
+    allow_any_origin(app);                 // CORS + preflight
+    listen_on(app, 8080);
+  }
+}
+```
+
+Inside a handler you read the current request with
+`request_method()`, `request_path()`, `request_param("id")`,
+`request_query("q")` / `request_query_or("q", "none")`,
+`request_header("X-Token")`, `request_body()` and `request_ip()`,
+and answer with `reply_text(status, text)`,
+`reply_json(status, value)` (any JSON-serializable value),
+`reply_error(status, message)`, `reply_status(status)`,
+`reply_header(name, value)` or `reply_redirect(location)`.
+Middleware is one call each: `require_api_key(app, "secret")`
+(`X-API-Key` header), `limit_requests(app, 100)` (per IP per
+minute, then 429), `limit_body(app, 1048576)` (413),
+`log_requests(app)`, `serve_files(app, "/static", "./public")`
+for static files, and `on_not_found(app, handler)` for your own
+404s. Services call services with `backend_get(url)`,
+`backend_post(url, data)` and `backend_status(url)`.
+For tests and workers, `serve_requests(app, port, count)` serves
+exactly `count` requests and returns. See
+[`examples/backend.ro`](examples/backend.ro) for a self-running
+demo and SPEC §10.31 for the full reference.
 
 ---
 

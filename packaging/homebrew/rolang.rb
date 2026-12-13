@@ -4,8 +4,8 @@
 class Rolang < Formula
   desc "Tiny programming language built in C, mixing C, Rust and Go syntax"
   homepage "https://github.com/Rolang-Programmimg/rolang"
-  url "https://github.com/Rolang-Programmimg/rolang/archive/refs/tags/v1.6.0.tar.gz"
-  # Regenerate after tagging: shasum -a 256 of the v1.6.0 source tarball.
+  url "https://github.com/Rolang-Programmimg/rolang/archive/refs/tags/v1.7.0.tar.gz"
+  # Regenerate after tagging: shasum -a 256 of the v1.7.0 source tarball.
   sha256 "SKIP"
   license "MIT"
 

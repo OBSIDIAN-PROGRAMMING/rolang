@@ -51,6 +51,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #endif
 #include <sys/stat.h>
@@ -316,7 +317,7 @@ static int win32_munmap(void *addr, size_t len) {
 #define munmap win32_munmap
 #endif
 
-#define ROLANG_VERSION "1.6.0"
+#define ROLANG_VERSION "1.7.0"
 
 /* REPL interrupt flag: SIGINT sets it; exec_stmt converts it into a
  * trapped "interrupted" error so the REPL can recover. */
@@ -864,6 +865,16 @@ static TokenVec lex(const char *src) {
                                 j++;
                                 while (s[j] == ' ' || s[j] == '\t' || s[j] == '\r' || s[j] == '\n') j++;
                                 if (s[j] == '{') {
+                                    /* Web languages (web_dev/code mods) capture
+                                     * differently: CSS/HTML `#` is a selector/color
+                                     * (not a comment), `//` in HTML/CSS is text
+                                     * (URLs), JS has backtick templates and regex
+                                     * literals, HTML has <!-- --> comments. */
+                                    int lang_is_html = lang.buf && (strcmp(lang.buf, "html") == 0 || strcmp(lang.buf, "htm") == 0);
+                                    int lang_is_css = lang.buf && strcmp(lang.buf, "css") == 0;
+                                    int lang_is_js = lang.buf && (strcmp(lang.buf, "javascript") == 0 || strcmp(lang.buf, "js") == 0);
+                                    int lang_is_go = lang.buf && (strcmp(lang.buf, "golang") == 0 || strcmp(lang.buf, "go") == 0);
+                                    int lang_is_web = lang_is_html || lang_is_css || lang_is_js;
                                     while (i <= j) ADV();
                                     StrBuf raw = {0};
                                     int depth = 1;
@@ -890,7 +901,62 @@ static TokenVec lex(const char *src) {
                                             if (s[i]) { sb_putc(&raw, (char)s[i]); ADV(); }
                                             continue;
                                         }
-                                        if (ch == '/' && s[i + 1] == '/') {
+                                        /* JS template literals / Go raw strings:
+                                         * backtick ... backtick is one string, so
+                                         * braces inside (incl. ${...}) are text. */
+                                        if (ch == '`' && (lang_is_js || lang_is_go)) {
+                                            sb_putc(&raw, '`'); ADV();
+                                            while (s[i] && s[i] != '`') {
+                                                if (lang_is_js && s[i] == '\\' && s[i + 1]) { sb_putc(&raw, (char)s[i]); ADV(); }
+                                                if (s[i]) { sb_putc(&raw, (char)s[i]); ADV(); }
+                                            }
+                                            if (s[i]) { sb_putc(&raw, '`'); ADV(); }
+                                            continue;
+                                        }
+                                        /* HTML comments: braces inside are text. */
+                                        if (lang_is_html && ch == '<' && s[i + 1] == '!' && s[i + 2] == '-' && s[i + 3] == '-') {
+                                            while (s[i] && !(s[i] == '-' && s[i + 1] == '-' && s[i + 2] == '>')) { sb_putc(&raw, (char)s[i]); ADV(); }
+                                            for (int k = 0; k < 3 && s[i]; k++) { sb_putc(&raw, (char)s[i]); ADV(); }
+                                            continue;
+                                        }
+                                        /* JS regex literal /.../flags: braces inside
+                                         * are text. A '/' starts a regex when the
+                                         * previous significant token cannot end an
+                                         * operand (operator, opener, or a keyword
+                                         * like return/typeof). */
+                                        if (lang_is_js && ch == '/' && s[i + 1] != '/' && s[i + 1] != '*') {
+                                            int is_re = 0;
+                                            if (raw.buf) {
+                                                size_t e = strlen(raw.buf);
+                                                while (e > 0 && (raw.buf[e - 1] == ' ' || raw.buf[e - 1] == '\t' || raw.buf[e - 1] == '\n' || raw.buf[e - 1] == '\r')) e--;
+                                                if (e == 0) is_re = 1;
+                                                else if (strchr("(,=:[!&|?;{}+-*%<>^~", raw.buf[e - 1])) is_re = 1;
+                                                else if (isalpha((unsigned char)raw.buf[e - 1]) || raw.buf[e - 1] == '_') {
+                                                    size_t b = e;
+                                                    while (b > 0 && (isalnum((unsigned char)raw.buf[b - 1]) || raw.buf[b - 1] == '_')) b--;
+                                                    size_t wl = e - b;
+                                                    const char *kw[] = {"return", "typeof", "case", "delete", "void", "in", "of", "new", "instanceof", "yield", "await", "else", "do"};
+                                                    for (size_t k = 0; k < sizeof(kw) / sizeof(kw[0]); k++)
+                                                        if (strlen(kw[k]) == wl && strncmp(raw.buf + b, kw[k], wl) == 0) is_re = 1;
+                                                }
+                                            } else is_re = 1;
+                                            if (is_re) {
+                                                int in_class = 0;
+                                                sb_putc(&raw, '/'); ADV();
+                                                while (s[i]) {
+                                                    if (s[i] == '\\' && s[i + 1]) { sb_putc(&raw, (char)s[i]); ADV(); sb_putc(&raw, (char)s[i]); ADV(); continue; }
+                                                    if (s[i] == '\n') break;
+                                                    if (s[i] == '[') in_class = 1;
+                                                    else if (s[i] == ']') in_class = 0;
+                                                    else if (s[i] == '/' && !in_class) break;
+                                                    sb_putc(&raw, (char)s[i]); ADV();
+                                                }
+                                                if (s[i] == '/') { sb_putc(&raw, '/'); ADV(); }
+                                                while (isalpha(s[i])) { sb_putc(&raw, (char)s[i]); ADV(); }
+                                                continue;
+                                            }
+                                        }
+                                        if (ch == '/' && s[i + 1] == '/' && !lang_is_html && !lang_is_css) {
                                             while (s[i] && s[i] != '\n') { sb_putc(&raw, (char)s[i]); ADV(); }
                                             continue;
                                         }
@@ -903,7 +969,7 @@ static TokenVec lex(const char *src) {
                                             if (s[i]) { sb_putc(&raw, '*'); ADV(); sb_putc(&raw, '/'); ADV(); }
                                             continue;
                                         }
-                                        if (ch == '#') {
+                                        if (ch == '#' && !lang_is_web) {
                                             while (s[i] && s[i] != '\n') { sb_putc(&raw, (char)s[i]); ADV(); }
                                             continue;
                                         }
@@ -1159,6 +1225,13 @@ typedef struct Expr {
     char **type_args;           /* explicit generic args: f<i64>(...) (B10) */
     char **json_keys;           /* EX_JSONLIT object keys (parallel to args) */
     int type_arg_count, type_arg_cap;
+    /* Interpreter resolution caches (program-lifetime, append-only
+     * definition tables make indices stable): func/class/method index
+     * by name, field index by class_name pointer, boxed literal. */
+    int res_kind;               /* 1 = g_prog->funcs[res_idx], 2 = classes[res_idx] */
+    int res_idx;
+    const char *res_key;        /* class_name the cached index belongs to */
+    char *lit_box;              /* EX_STRING: cached boxed literal (1 ref held) */
 } Expr;
 
 typedef enum {
@@ -1521,9 +1594,11 @@ struct Program {
     int imported_wifi;
     int imported_blues;
     int imported_regex, imported_compress, imported_http, imported_uuid, imported_map;
+    int imported_backend;
     int imported_catch_error;   /* separate from imported_errors (SPEC 10.29) */
     int imported_colorgirl;     /* colorgirl mod (SPEC 10.30) */
     int imported_flipper;
+    int imported_web_dev;       /* web_dev mod (SPEC 10.32): live page building on the code mod */
     /* Module support: `rolang::import::<./path>` requests, kept in
      * encounter order for the loader (which resolves them recursively).
      * Provenance lives on each item (FuncDef.file / ClassDef.file /
@@ -2435,6 +2510,33 @@ static int is_map_builtin(const char *name) {
 static int is_uuid_builtin(const char *name) {
     return strcmp(name, "make_uuid") == 0;
 }
+/* The web_dev mod's builtin (SPEC 10.32): binds html + css + javascript
+ * code values into one working page. Needs BOTH the code mod and the
+ * web_dev mod (checked where the call is type-checked). */
+static int is_webdev_builtin(const char *name) {
+    return strcmp(name, "build_web_page") == 0;
+}
+/* The backend import's builtins (REST server + service client). */
+static int is_backend_builtin(const char *name) {
+    return strcmp(name, "create_backend") == 0 || strcmp(name, "on_get") == 0 ||
+           strcmp(name, "on_post") == 0 || strcmp(name, "on_put") == 0 ||
+           strcmp(name, "on_delete") == 0 || strcmp(name, "on_patch") == 0 ||
+           strcmp(name, "on_route") == 0 || strcmp(name, "on_not_found") == 0 ||
+           strcmp(name, "listen_on") == 0 || strcmp(name, "serve_requests") == 0 ||
+           strcmp(name, "allow_any_origin") == 0 || strcmp(name, "log_requests") == 0 ||
+           strcmp(name, "require_api_key") == 0 || strcmp(name, "limit_requests") == 0 ||
+           strcmp(name, "limit_body") == 0 || strcmp(name, "add_health_check") == 0 ||
+           strcmp(name, "serve_files") == 0 ||
+           strcmp(name, "request_method") == 0 || strcmp(name, "request_path") == 0 ||
+           strcmp(name, "request_param") == 0 || strcmp(name, "request_query") == 0 ||
+           strcmp(name, "request_query_or") == 0 || strcmp(name, "request_header") == 0 ||
+           strcmp(name, "request_body") == 0 || strcmp(name, "request_ip") == 0 ||
+           strcmp(name, "reply_text") == 0 || strcmp(name, "reply_json") == 0 ||
+           strcmp(name, "reply_error") == 0 || strcmp(name, "reply_status") == 0 ||
+           strcmp(name, "reply_header") == 0 || strcmp(name, "reply_redirect") == 0 ||
+           strcmp(name, "backend_get") == 0 || strcmp(name, "backend_post") == 0 ||
+           strcmp(name, "backend_status") == 0;
+}
 static int is_math_builtin(const char *name) {
     return strcmp(name, "sqrt") == 0 || strcmp(name, "pow") == 0 ||
            strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 ||
@@ -2453,7 +2555,8 @@ static int is_io_builtin(const char *name) {
 static int is_reserved_print_name(const char *name) {
     return is_print_builtin(name) || error_print_kind(name) != NULL ||
            is_io_builtin(name) || is_regex_builtin(name) || is_compress_builtin(name) ||
-           is_http_builtin(name) || is_uuid_builtin(name) || is_map_builtin(name) || strncmp(name, "err_", 4) == 0 ||
+           is_http_builtin(name) || is_uuid_builtin(name) || is_webdev_builtin(name) || is_map_builtin(name) ||
+           is_backend_builtin(name) || strncmp(name, "err_", 4) == 0 ||
            strcmp(name, "catch_error") == 0 || strcmp(name, "end_catch") == 0 ||
            colorgirl_find(name) != NULL ||
            strcmp(name, "chr") == 0 || strcmp(name, "ord") == 0;
@@ -6423,8 +6526,11 @@ static Stmt *parse_stmt(Parser *p) {
                  strcmp(lang_raw, "csharp") == 0) canon = "c#";
         else if (strcmp(lang_raw, "golang") == 0 || strcmp(lang_raw, "go") == 0) canon = "golang";
         else if (strcmp(lang_raw, "rust") == 0 || strcmp(lang_raw, "rs") == 0) canon = "rust";
+        else if (strcmp(lang_raw, "html") == 0 || strcmp(lang_raw, "htm") == 0) canon = "html";
+        else if (strcmp(lang_raw, "css") == 0) canon = "css";
+        else if (strcmp(lang_raw, "javascript") == 0 || strcmp(lang_raw, "js") == 0) canon = "javascript";
         if (!canon)
-            fail_at(t->line, "unknown code language '%s': start_coding supports python, c, c++, c#, golang and rust",
+            fail_at(t->line, "unknown code language '%s': start_coding supports python, c, c++, c#, golang, rust, html, css and javascript",
                     lang_raw);
         Stmt *s = new_stmt(ST_CODE_BLOCK, t);
         s->name = xstrdup(canon);
@@ -7040,17 +7146,20 @@ static void parse_import(Parser *p, Program *prog) {
         int is_flip = strcmp(mwhat->text, "flipper") == 0 || strcmp(mwhat->text, "Flipper") == 0 ||
                       strcmp(mwhat->text, "FLIPPER") == 0;
         int is_cgirl = strcmp(mwhat->text, "colorgirl") == 0;
-        if (!is_esp && !is_ard && !is_rpi && !is_code && !is_flip && !is_cgirl)
-            fail_at(mwhat->line, "unknown mod '%s': RoLang has six mods, esp32, arduino, raspberrypi, code, flipper and colorgirl "
+        int is_webdev = strcmp(mwhat->text, "web_dev") == 0 || strcmp(mwhat->text, "webdev") == 0 ||
+                        strcmp(mwhat->text, "WebDev") == 0 || strcmp(mwhat->text, "WEB_DEV") == 0;
+        if (!is_esp && !is_ard && !is_rpi && !is_code && !is_flip && !is_cgirl && !is_webdev)
+            fail_at(mwhat->line, "unknown mod '%s': RoLang has seven mods, esp32, arduino, raspberrypi, code, flipper, colorgirl and web_dev "
                                 "(write: rolang::mod::<esp32>, rolang::mod::<arduino>, "
                                 "rolang::mod::<raspberrypi>, rolang::mod::<code>, "
-                                "rolang::mod::<flipper> and/or rolang::mod::<colorgirl>)", mwhat->text);
+                                "rolang::mod::<flipper>, rolang::mod::<colorgirl> and/or rolang::mod::<web_dev>)", mwhat->text);
         expect(p, T_GT, "'>' after the mod name");
         if (is_ard) prog->imported_arduino = 1;
         else if (is_rpi) prog->imported_raspberrypi = 1;
         else if (is_code) prog->imported_code = 1;
         else if (is_flip) prog->imported_flipper = 1;
         else if (is_cgirl) prog->imported_colorgirl = 1;
+        else if (is_webdev) prog->imported_web_dev = 1;
         else prog->imported_esp32 = 1;
         match(p, T_SEMI);
         return;
@@ -7099,10 +7208,12 @@ static void parse_import(Parser *p, Program *prog) {
         strcmp(what->text, "wifi") != 0 && strcmp(what->text, "blues") != 0 &&
         strcmp(what->text, "regex") != 0 && strcmp(what->text, "compress") != 0 &&
         strcmp(what->text, "http") != 0 && strcmp(what->text, "uuid") != 0 &&
+        strcmp(what->text, "web_dev") != 0 && strcmp(what->text, "webdev") != 0 &&
+        strcmp(what->text, "backend") != 0 && strcmp(what->text, "Backend") != 0 &&
         strcmp(what->text, "map") != 0 && strcmp(what->text, "catch_error") != 0 &&
         strcmp(what->text, "catch_errors") != 0 &&
         !(strcmp(what->text, "thread") == 0 && peek(p)->type == T_SLASH))
-        fail_at(what->line, "unknown import '%s': RoLang has twenty-three imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map and catch_error "
+        fail_at(what->line, "unknown import '%s': RoLang has twenty-four imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map, backend and catch_error "
                             "(write: rolang::import::<quickprt>, rolang::import::<errors>, "
                             "rolang::import::<io>, rolang::import::<linux>, "
                             "rolang::import::<CLI>, rolang::import::<GUI>, "
@@ -7113,7 +7224,8 @@ static void parse_import(Parser *p, Program *prog) {
                             "rolang::import::<time>, rolang::import::<wifi>, "
                             "rolang::import::<blues>, rolang::import::<regex>, "
                             "rolang::import::<compress>, rolang::import::<http>, "
-                            "rolang::import::<uuid>, rolang::import::<map> and/or "
+                            "rolang::import::<uuid>, rolang::import::<map>, "
+                            "rolang::import::<backend> and/or "
                             "rolang::import::<catch_error>)", what->text);
     expect(p, T_GT, "'>' after the import name");
     (void)start;
@@ -7140,6 +7252,8 @@ static void parse_import(Parser *p, Program *prog) {
     else if (strcmp(what->text, "compress") == 0) prog->imported_compress = 1;
     else if (strcmp(what->text, "http") == 0) prog->imported_http = 1;
     else if (strcmp(what->text, "uuid") == 0) prog->imported_uuid = 1;
+    else if (strcmp(what->text, "web_dev") == 0 || strcmp(what->text, "webdev") == 0) prog->imported_web_dev = 1;
+    else if (strcmp(what->text, "backend") == 0 || strcmp(what->text, "Backend") == 0) prog->imported_backend = 1;
     else if (strcmp(what->text, "map") == 0) prog->imported_map = 1;
     else if (strcmp(what->text, "catch_error") == 0 || strcmp(what->text, "catch_errors") == 0) {
         prog->imported_catch_error = 1;
@@ -7866,7 +7980,16 @@ struct ArrObj {
     Value *elems;
     int count, cap;
     int refcount;
+    const char *elem_type;      /* interned "[T]" this array's elements are verified to match, or NULL */
 };
+
+/* Zero-initializing array allocation (elem_type cache starts empty). */
+static ArrObj *arr_new(void) {
+    ArrObj *a = xmalloc(sizeof(ArrObj));
+    memset(a, 0, sizeof *a);
+    a->refcount = 1;
+    return a;
+}
 
 /* A class instance: field values in declaration order. Objects are
  * reference-like (v1 semantics): assigning an object variable aliases
@@ -7960,7 +8083,53 @@ static const char *val_width_name(const Value *v) {
 }
 static Value val_bool(int x) { Value v = {0}; v.type = VT_BOOL; v.b = !!x; return v; }
 static Value val_char(int64_t x) { Value v = {0}; v.type = VT_CHAR; v.i = x; return v; }
-static Value val_string_take(char *s) { Value v = {0}; v.type = VT_STRING; v.s = s; return v; }
+/* Interpreter strings are boxed like the emitter's (RoStrHdr in
+ * emit.c): a header sits immediately before the data char*: refcount,
+ * byte length, byte capacity, cached codepoint length (-1 = unknown).
+ * val_clone therefore RETAINS instead of strdup-ing, .len and string
+ * indexing are O(1) (all-ASCII strings index by byte), and a sole-owner
+ * `s += t` can append in place with doubling growth. Every VT_STRING
+ * Value's s points at box data; raw buffers are adopted only through
+ * val_string_take() below, which boxes a copy and frees the raw. */
+typedef struct RoStrBox {
+    int64_t refcount;
+    int64_t len;                /* bytes, excluding NUL */
+    int64_t cap;                /* bytes of data capacity, excluding NUL */
+    int64_t cplen;              /* codepoints, -1 = not computed yet */
+    char data[];
+} RoStrBox;
+
+static int64_t utf8_len(const char *s);       /* defined with UTF-8 helpers */
+static int64_t str_cplen_of(const char *s);   /* cached codepoint length of a boxed string */
+
+static inline RoStrBox *str_box_of(const char *s) {
+    return (RoStrBox *)((char *)s - sizeof(RoStrBox));
+}
+static inline int64_t str_bytelen_of(const char *s) {
+    return s ? str_box_of(s)->len : 0;
+}
+static char *str_box_take(char *raw) {
+    size_t n = raw ? strlen(raw) : 0;
+    RoStrBox *b = xmalloc(sizeof(RoStrBox) + n + 1);
+    b->refcount = 1;
+    b->len = (int64_t)n;
+    b->cap = (int64_t)n;
+    b->cplen = -1;
+    if (n) memcpy(b->data, raw, n);
+    b->data[n] = '\0';
+    free(raw);
+    return b->data;
+}
+static void str_box_retain(const char *s) {
+    if (s) str_box_of(s)->refcount++;
+}
+static void str_box_release(char *s) {
+    if (!s) return;
+    RoStrBox *b = str_box_of(s);
+    if (b->refcount > 0 && --b->refcount == 0) free(b);
+}
+
+static Value val_string_take(char *s) { Value v = {0}; v.type = VT_STRING; v.s = str_box_take(s); return v; }
 
 /* ------------------------------------------------------------------ */
 /* Reference counting (A1, 0.6)                                        */
@@ -7977,7 +8146,8 @@ static Value val_string_take(char *s) { Value v = {0}; v.type = VT_STRING; v.s =
 
 static void val_retain(const Value *v) {
     if (!v) return;
-    if (v->type == VT_OBJECT && v->obj) v->obj->refcount++;
+    if (v->type == VT_STRING && v->s) str_box_retain(v->s);
+    else if (v->type == VT_OBJECT && v->obj) v->obj->refcount++;
     else if (v->type == VT_ARRAY && v->arr) v->arr->refcount++;
     else if (v->type == VT_ENUM && v->en) v->en->refcount++;
     else if (v->type == VT_CLOSURE && v->cl) v->cl->refcount++;
@@ -8084,7 +8254,7 @@ static void val_release_slow(Value *v) {
         return;
     switch (v->type) {
         case VT_STRING:
-            byte_len_forget(v->s); free(v->s); v->s = NULL; break;
+            byte_len_forget(v->s); str_box_release(v->s); v->s = NULL; break;
         case VT_OBJECT:
             obj_release(v->obj); v->obj = NULL; break;
         case VT_ARRAY:
@@ -8172,7 +8342,7 @@ static Value val_clone_slow(const Value *v) {
     if (v->type == VT_INT || v->type == VT_FLOAT || v->type == VT_BOOL ||
         v->type == VT_CHAR || v->type == VT_VOID)
         return c;
-    if (v->type == VT_STRING) c.s = xstrdup(v->s ? v->s : "");
+    if (v->type == VT_STRING && v->s) str_box_retain(v->s);
     if (v->type == VT_OBJECT && v->obj) v->obj->refcount++;
     if (v->type == VT_ARRAY && v->arr) v->arr->refcount++;
     if (v->type == VT_ENUM && v->en) v->en->refcount++;
@@ -8362,6 +8532,55 @@ static int result_type_parts(const char *t, char **val_out, char **kind_out) {
  * allowed, everything else is an error. Frees nothing of the source;
  * returns a new owning Value (arrays are deep-copied with converted
  * elements; objects are retained by reference). */
+/* Exact-type test for the array identity fast path below: would
+ * value_convert(v, tn) return v unchanged (same identity)? Aliases in
+ * type names (int/str/float/unit) count as their canonical types. */
+static int value_is_exact_type(const Value *v, const char *tn) {
+    if (!tn || !tn[0]) return 0;
+    if (tn[0] == '[') {
+        if (v->type != VT_ARRAY || !v->arr) return 0;
+        size_t tl = strlen(tn);
+        char *inner = tl >= 2 ? xstrndup(tn + 1, tl - 2) : xstrdup("unknown");
+        extern int arr_elems_match(ArrObj *, const char *, const char *);
+        int ok = arr_elems_match(v->arr, tn, inner);
+        free(inner);
+        return ok;
+    }
+    if (strncmp(tn, "Result[", 7) == 0 || strncmp(tn, "fn(", 3) == 0) return 0;
+    if (find_enum_fwd(tn))
+        return v->type == VT_ENUM && v->en && strcmp(v->en->enum_name, tn) == 0;
+    if (v->type == VT_OBJECT && v->obj) {
+        ClassDef *ocd = find_class(v->obj->class_name);
+        if (ocd && class_is_subtype(ocd, tn)) return 1;
+        if (find_iface(tn)) return ocd && class_is_subtype(ocd, tn);
+        return 0;
+    }
+    if (v->type == VT_INT || v->type == VT_FLOAT || v->type == VT_BOOL ||
+        v->type == VT_STRING || v->type == VT_CHAR || v->type == VT_VOID) {
+        const char *canon = tn;
+        if (strcmp(tn, "int") == 0) canon = "i64";
+        else if (strcmp(tn, "str") == 0) canon = "string";
+        else if (strcmp(tn, "float") == 0) canon = "f64";
+        else if (strcmp(tn, "unit") == 0) canon = "void";
+        const char *wn = val_width_name(v);
+        return wn == canon || strcmp(wn, canon) == 0;
+    }
+    return 0;
+}
+
+/* Is every element of `a` already exactly `inner`? Verified once and
+ * cached (interned full "[T]") on the array; element assignment and
+ * push keep elements homogeneous to the existing element type, so the
+ * cache stays sound. */
+int arr_elems_match(ArrObj *a, const char *full_type, const char *inner) {
+    if (!a) return 0;
+    if (a->elem_type && strcmp(a->elem_type, full_type) == 0) return 1;
+    for (int i = 0; i < a->count; i++)
+        if (!value_is_exact_type(&a->elems[i], inner)) return 0;
+    a->elem_type = intern_str(full_type);
+    return 1;
+}
+
 static Value value_convert(const Value *v, const char *type_name, int line, const char *what) {
     if (!type_name) return val_clone(v);
     /* Fast path: scalar already of exactly the target type. Declared
@@ -8426,7 +8645,18 @@ static Value value_convert(const Value *v, const char *type_name, int line, cons
         size_t tl = strlen(type_name);
         char *inner = tl >= 2 ? xstrndup(type_name + 1, tl - 2) : xstrdup("unknown");
         if (strcmp(inner, "unknown") == 0) { free(inner); return val_clone(v); }
-        ArrObj *na = xmalloc(sizeof(ArrObj));
+        /* Identity fast path: when every element already has exactly
+         * the target element type, retain the SAME array. Arrays are
+         * documented reference-like (assignment aliases) and the
+         * compiled engine shares them; deep-copying here made the
+         * interpreter both quadratic (`f(big)` per call copied the
+         * array) and observably different from compiled code
+         * (callee element writes were invisible to the caller). */
+        if (arr_elems_match(v->arr, type_name, inner)) {
+            free(inner);
+            return val_clone(v);
+        }
+        ArrObj *na = arr_new();
         na->count = v->arr->count;
         na->cap = v->arr->count;
         na->refcount = 1;
@@ -8434,6 +8664,7 @@ static Value value_convert(const Value *v, const char *type_name, int line, cons
         na->elems = xmalloc(sizeof(Value) * (size_t)(na->count ? na->count : 1));
         for (int i = 0; i < na->count; i++)
             na->elems[i] = value_convert(&v->arr->elems[i], inner, line, what);
+        na->elem_type = intern_str(type_name);
         free(inner);
         Value r = val_void();
         r.type = VT_ARRAY;
@@ -8870,6 +9101,8 @@ static int exec_stmt(Stmt *s, Frame *fr);
 static Value call_function(const char *name, Value *args, int argc, int line);
 static Value call_function_internal(const char *name, Value *args, int argc, int line,
                                     const Value *self_obj);
+static Value call_function_internal2(const char *name, int func_idx, Value *args, int argc, int line,
+                                     const Value *self_obj);
 static Value call_closure(ClosureBox *cb, Value *args, int argc, int line);
 static Value call_closure_ex(ClosureBox *cb, Value *args, int argc, int line,
                              char **targs, int ntargs);
@@ -8953,12 +9186,26 @@ static int64_t utf8_at(const char *s, int64_t idx, int64_t *len_out) {
     while (*p) {
         size_t adv;
         int cp = utf8_decode(p, &adv);
-        if (i == idx) result = cp;
+        if (i == idx) {
+            result = cp;
+            if (!len_out) return result;   /* no need to scan the rest */
+        }
         p += adv;
         i++;
     }
     if (len_out) *len_out = i;
     return result;
+}
+
+/* Cached codepoint length of a BOXED string (header cplen; computed
+ * once, then O(1) — this is what makes `s.len` in a loop and string
+ * bounds checks stop being O(n) per access). */
+static int64_t str_cplen_of(const char *s) {
+    if (!s) return 0;
+    RoStrBox *b = str_box_of(s);
+    if (b->cplen >= 0) return b->cplen;
+    b->cplen = utf8_len(s);
+    return b->cplen;
 }
 
 /* Byte length of the prefix holding the first n codepoints. */
@@ -9127,7 +9374,8 @@ static Value apply_binary(TokType op, Value lv, Value rv, int line) {
     if (lv.type == VT_STRING || rv.type == VT_STRING) {
         if (op == T_PLUS && lv.type == VT_STRING && rv.type == VT_STRING) {
             StrBuf sb = {0};
-            sb_puts(&sb, lv.s); sb_puts(&sb, rv.s);
+            sb_putn(&sb, lv.s ? lv.s : "", (size_t)str_bytelen_of(lv.s));
+            sb_putn(&sb, rv.s ? rv.s : "", (size_t)str_bytelen_of(rv.s));
             result = val_string_take(sb.buf ? sb.buf : xstrdup(""));
             val_free(&lv); val_free(&rv);
             return result;
@@ -9337,6 +9585,23 @@ static FuncDef *find_function(const char *name) {
     return NULL;
 }
 
+/* Index forms for the interpreter's per-Expr resolution caches. The
+ * definition tables are append-only after loading (generic clones are
+ * appended, never inserted), so an index stays valid for the program's
+ * life; callers re-fetch &table[idx] at use time and verify the name
+ * with one strcmp. A program with thousands of functions used to pay
+ * a linear strcmp scan on EVERY call through the last-defined one. */
+static int find_function_index(const char *name) {
+    for (int i = 0; i < g_prog->func_count; i++)
+        if (strcmp(g_prog->funcs[i].name, name) == 0) return i;
+    return -1;
+}
+static int find_class_index_named(const char *name) {
+    for (int i = 0; i < g_prog->class_count; i++)
+        if (strcmp(g_prog->classes[i].name, name) == 0) return i;
+    return -1;
+}
+
 static ClassDef *instantiate_class_generic(const char *canonical); /* B10, below */
 static EnumDef *instantiate_enum_generic(const char *canonical);   /* B10, below */
 
@@ -9353,6 +9618,24 @@ static FieldRuntime *find_field_runtime(Obj *obj, const char *name) {
     for (int i = 0; i < obj->field_count; i++)
         if (strcmp(obj->fields[i].name, name) == 0) return &obj->fields[i];
     return NULL;
+}
+
+/* Field lookup with a per-Expr index cache (keyed by the object's
+ * class_name pointer; field order is fixed per class). One strcmp to
+ * verify instead of a scan per access — `self.x` in a hot method was
+ * paying the scan on every single read. */
+static FieldRuntime *find_field_cached(Expr *e, Obj *obj, const char *name) {
+    if (e && e->res_kind == 4 && e->res_key == obj->class_name &&
+        e->res_idx >= 0 && e->res_idx < obj->field_count &&
+        strcmp(obj->fields[e->res_idx].name, name) == 0)
+        return &obj->fields[e->res_idx];
+    FieldRuntime *f = find_field_runtime(obj, name);
+    if (f && e) {
+        e->res_kind = 4;
+        e->res_key = obj->class_name;
+        e->res_idx = (int)(f - obj->fields);
+    }
+    return f;
 }
 
 /* ---- inheritance helpers (B8) ---- */
@@ -10739,7 +11022,7 @@ static void *regex_compile_or_die(const char *pat, void **md_out) {
 }
 
 static ArrObj *arr_new_string_list(void) {
-    ArrObj *a = xmalloc(sizeof(ArrObj));
+    ArrObj *a = arr_new();
     a->count = 0; a->cap = 0; a->refcount = 1;
     g_live_arrays++;
     a->elems = NULL;
@@ -11112,6 +11395,1041 @@ static Value eval_http_call(Expr *e, Frame *fr) {
     if (!body.buf) sb_puts(&body, "");
     return val_string_take(body.buf);
 }
+
+/* ---- backend import (REST APIs + microservices in plain English) ----
+ * server engine: thread-per-connection HTTP/1.1 with keep-alive,
+ * route patterns with :params and a trailing * wildcard, query and
+ * header access, JSON/text replies, CORS, API-key auth, per-IP rate
+ * limiting, request logging, static files, a built-in health check,
+ * a custom not-found handler, and plain-http(s) client calls for
+ * service-to-service work (backend_get/backend_post share the http
+ * import's libcurl engine). The generated-C twin lives in emit.c
+ * (EM_BACKEND_PRELUDE) and mirrors this code exactly. */
+#ifndef _WIN32
+static _Noreturn void backend_die(const char *kind, const char *msg) {
+    int code = strcmp(kind, "network") == 0 ? 8 : 10;
+    fprintf(stderr, "error[%s]: %s\n", kind, msg);
+    exit(code);
+}
+
+typedef struct { char *key; char *val; } BackendKV;
+typedef struct { BackendKV *v; int n, cap; } BackendKVs;
+
+static void be_kvs_free(BackendKVs *k) {
+    for (int i = 0; i < k->n; i++) { free(k->v[i].key); free(k->v[i].val); }
+    free(k->v);
+    k->v = NULL; k->n = k->cap = 0;
+}
+static void be_kv_set(BackendKVs *k, const char *key, const char *val) {
+    for (int i = 0; i < k->n; i++) {
+        if (strcmp(k->v[i].key, key) == 0) {
+            free(k->v[i].val);
+            k->v[i].val = xstrdup(val ? val : "");
+            return;
+        }
+    }
+    if (k->n >= k->cap) {
+        k->cap = k->cap ? k->cap * 2 : 8;
+        k->v = xrealloc(k->v, sizeof(BackendKV) * (size_t)k->cap);
+    }
+    k->v[k->n].key = xstrdup(key);
+    k->v[k->n].val = xstrdup(val ? val : "");
+    k->n++;
+}
+static const char *be_kv_get_ci(const BackendKVs *k, const char *key) {
+    for (int i = 0; i < k->n; i++)
+        if (strcasecmp(k->v[i].key, key) == 0) return k->v[i].val;
+    return NULL;
+}
+
+typedef struct {
+    char *method;          /* "GET", "POST", ... or "*" */
+    char *pattern;
+    Value handler;         /* VT_CLOSURE (() -> void), or VT_VOID for the built-in health route */
+    int builtin_health;
+    int line;
+} BackendRoute;
+
+typedef struct { char *prefix; char *folder; } BackendStatic;
+typedef struct { char *ip; int64_t window_start; int64_t count; } BackendRate;
+
+typedef struct Backend {
+    int used;
+    BackendRoute *routes; int route_count, route_cap;
+    BackendStatic *statics; int stat_count, stat_cap;
+    Value not_found; int has_not_found;
+    char *api_key;
+    int cors, log_on;
+    int64_t rate_per_min;  /* 0 = unlimited */
+    int64_t body_limit;    /* bytes */
+    BackendRate *rates; int rate_count, rate_cap;
+    pthread_mutex_t lock;
+    volatile int64_t served;
+} Backend;
+
+static Backend **g_backends;   /* heap objects: handles survive registry growth */
+static int g_backend_count, g_backend_cap;
+static pthread_mutex_t g_backend_lock = PTHREAD_MUTEX_INITIALIZER;
+/* The tree-walking interpreter is not reentrant, so handler calls
+ * are serialized even though connections are accepted in parallel. */
+static pthread_mutex_t g_backend_handler_lock = PTHREAD_MUTEX_INITIALIZER;
+
+typedef struct BackendReq {
+    int active;
+    char *method;
+    char *path;            /* URL-decoded path, no query string */
+    BackendKVs params;
+    BackendKVs query;
+    BackendKVs headers;
+    char *body; size_t body_len;
+    char *ip;
+    int status;            /* reply status (default 200) */
+    int replied;
+    int force_close;
+    char *content_type;
+    StrBuf body_out;
+    BackendKVs resp_headers;
+} BackendReq;
+static _Thread_local BackendReq *g_be_cur;
+
+static void be_url_decode(char *s, int plus_is_space) {
+    char *r = s, *w = s;
+    while (*r) {
+        if (*r == '%' && isxdigit((unsigned char)r[1]) && isxdigit((unsigned char)r[2])) {
+            int hi = isdigit((unsigned char)r[1]) ? r[1] - '0' : (tolower((unsigned char)r[1]) - 'a' + 10);
+            int lo = isdigit((unsigned char)r[2]) ? r[2] - '0' : (tolower((unsigned char)r[2]) - 'a' + 10);
+            *w++ = (char)(hi * 16 + lo);
+            r += 3;
+        } else if (*r == '+' && plus_is_space) {
+            *w++ = ' ';
+            r++;
+        } else {
+            *w++ = *r++;
+        }
+    }
+    *w = '\0';
+}
+
+static const char *be_reason(int status) {
+    switch (status) {
+        case 100: return "Continue";
+        case 101: return "Switching Protocols";
+        case 200: return "OK";
+        case 201: return "Created";
+        case 202: return "Accepted";
+        case 204: return "No Content";
+        case 301: return "Moved Permanently";
+        case 302: return "Found";
+        case 304: return "Not Modified";
+        case 400: return "Bad Request";
+        case 401: return "Unauthorized";
+        case 403: return "Forbidden";
+        case 404: return "Not Found";
+        case 405: return "Method Not Allowed";
+        case 409: return "Conflict";
+        case 413: return "Payload Too Large";
+        case 414: return "URI Too Long";
+        case 415: return "Unsupported Media Type";
+        case 422: return "Unprocessable Entity";
+        case 429: return "Too Many Requests";
+        case 500: return "Internal Server Error";
+        case 501: return "Not Implemented";
+        case 502: return "Bad Gateway";
+        case 503: return "Service Unavailable";
+        default: return "Status";
+    }
+}
+
+static void be_reply_set(BackendReq *req, int status, const char *content_type,
+                         const char *body, size_t body_len) {
+    req->status = status;
+    req->replied = 1;
+    free(req->content_type);
+    req->content_type = xstrdup(content_type ? content_type : "text/plain");
+    req->body_out.len = 0;
+    if (req->body_out.buf) req->body_out.buf[0] = '\0';
+    if (body && body_len) sb_putn(&req->body_out, body, body_len);
+}
+
+static void be_json_escape_into(StrBuf *sb, const char *s) {
+    sb_putc(sb, '"');
+    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
+        switch (*p) {
+            case '"': sb_puts(sb, "\\\""); break;
+            case '\\': sb_puts(sb, "\\\\"); break;
+            case '\n': sb_puts(sb, "\\n"); break;
+            case '\r': sb_puts(sb, "\\r"); break;
+            case '\t': sb_puts(sb, "\\t"); break;
+            default:
+                if (*p < 0x20) {
+                    char tmp[8];
+                    snprintf(tmp, sizeof tmp, "\\u%04x", *p);
+                    sb_puts(sb, tmp);
+                } else sb_putc(sb, (char)*p);
+        }
+    }
+    sb_putc(sb, '"');
+}
+
+static void be_reply_error(BackendReq *req, int status, const char *msg) {
+    StrBuf sb = {0};
+    sb_puts(&sb, "{\"error\":");
+    be_json_escape_into(&sb, msg ? msg : "");
+    sb_putc(&sb, '}');
+    be_reply_set(req, status, "application/json", sb.buf ? sb.buf : "{}", sb.len);
+    free(sb.buf);
+}
+
+static int be_pattern_match(const char *pat, const char *path, BackendKVs *params) {
+    const char *p = pat, *s = path;
+    for (;;) {
+        if (*p == '\0') return *s == '\0';
+        if (p[0] == '*' && (p[1] == '\0' || p[1] == '/')) {
+            be_kv_set(params, "*", s);
+            return 1;
+        }
+        if (*p == '/') {
+            if (*s != '/') return 0;
+            p++; s++;
+            continue;
+        }
+        if (*p == ':') {
+            const char *ps = p + 1, *pe = ps;
+            while (*pe && *pe != '/') pe++;
+            const char *ss = s;
+            while (*ss && *ss != '/') ss++;
+            if (ss == s) return 0;
+            char *name = xstrndup(ps, (size_t)(pe - ps));
+            char *val = xstrndup(s, (size_t)(ss - s));
+            be_kv_set(params, name, val);
+            free(name); free(val);
+            p = pe; s = ss;
+            continue;
+        }
+        if (*p != *s) return 0;
+        p++; s++;
+    }
+}
+
+static void backend_invoke(Value *handler, int line) {
+    if (handler->type == VT_CLOSURE && handler->cl) {
+        pthread_mutex_lock(&g_backend_handler_lock);
+        Value r = call_closure_ex(handler->cl, NULL, 0, line, NULL, 0);
+        val_free(&r);
+        pthread_mutex_unlock(&g_backend_handler_lock);
+    }
+}
+
+static const char *be_content_type_for(const char *path) {
+    size_t n = strlen(path);
+    struct { const char *ext; const char *ct; } types[] = {
+        {".html", "text/html"}, {".htm", "text/html"}, {".css", "text/css"},
+        {".js", "application/javascript"}, {".json", "application/json"},
+        {".txt", "text/plain"}, {".png", "image/png"}, {".jpg", "image/jpeg"},
+        {".jpeg", "image/jpeg"}, {".gif", "image/gif"}, {".svg", "image/svg+xml"},
+        {".ico", "image/x-icon"}, {".pdf", "application/pdf"}, {".xml", "text/xml"},
+        {NULL, NULL}
+    };
+    for (int i = 0; types[i].ext; i++) {
+        size_t el = strlen(types[i].ext);
+        if (n >= el && strcasecmp(path + n - el, types[i].ext) == 0) return types[i].ct;
+    }
+    return "application/octet-stream";
+}
+
+static void backend_dispatch(Backend *be, BackendReq *req) {
+    /* Rate limit: fixed 60-second window per client IP. */
+    if (be->rate_per_min > 0) {
+        int64_t now = (int64_t)time(NULL);
+        int limited = 0;
+        pthread_mutex_lock(&be->lock);
+        BackendRate *slot = NULL;
+        for (int i = 0; i < be->rate_count; i++)
+            if (strcmp(be->rates[i].ip, req->ip ? req->ip : "") == 0) { slot = &be->rates[i]; break; }
+        if (!slot) {
+            if (be->rate_count >= be->rate_cap) {
+                be->rate_cap = be->rate_cap ? be->rate_cap * 2 : 16;
+                be->rates = xrealloc(be->rates, sizeof(BackendRate) * (size_t)be->rate_cap);
+            }
+            slot = &be->rates[be->rate_count++];
+            slot->ip = xstrdup(req->ip ? req->ip : "");
+            slot->window_start = now;
+            slot->count = 0;
+        }
+        if (now - slot->window_start >= 60) { slot->window_start = now; slot->count = 0; }
+        slot->count++;
+        limited = slot->count > be->rate_per_min;
+        pthread_mutex_unlock(&be->lock);
+        if (limited) { be_reply_error(req, 429, "too many requests"); return; }
+    }
+    /* API key middleware: every request must carry X-API-Key. */
+    if (be->api_key) {
+        const char *key = be_kv_get_ci(&req->headers, "X-API-Key");
+        if (!key || strcmp(key, be->api_key) != 0) {
+            be_reply_error(req, 401, "unauthorized");
+            return;
+        }
+    }
+    /* CORS preflight. */
+    if (be->cors && strcmp(req->method, "OPTIONS") == 0) {
+        req->status = 204;
+        req->replied = 1;
+        be_kv_set(&req->resp_headers, "Access-Control-Allow-Methods",
+                  "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+        be_kv_set(&req->resp_headers, "Access-Control-Allow-Headers", "*");
+        return;
+    }
+    /* Routes, in registration order. */
+    for (int i = 0; i < be->route_count; i++) {
+        BackendRoute *rt = &be->routes[i];
+        if (strcmp(rt->method, "*") != 0 && strcmp(rt->method, req->method) != 0) continue;
+        BackendKVs saved = req->params;
+        req->params = (BackendKVs){0};
+        if (!be_pattern_match(rt->pattern, req->path, &req->params)) {
+            be_kvs_free(&req->params);
+            req->params = saved;
+            continue;
+        }
+        be_kvs_free(&saved);
+        if (rt->builtin_health) {
+            be_reply_set(req, 200, "application/json", "{\"status\":\"ok\"}",
+                         strlen("{\"status\":\"ok\"}"));
+            return;
+        }
+        backend_invoke(&rt->handler, rt->line);
+        if (!req->replied) {
+            req->status = 200;
+            req->replied = 1;
+        }
+        return;
+    }
+    /* Static files (GET only), guarded against ../ escapes. */
+    if (strcmp(req->method, "GET") == 0) {
+        for (int i = 0; i < be->stat_count; i++) {
+            const char *prefix = be->statics[i].prefix;
+            size_t plen = strlen(prefix);
+            const char *rest = NULL;
+            if (strcmp(prefix, "/") == 0) rest = req->path;
+            else if (strncmp(req->path, prefix, plen) == 0 && req->path[plen] == '/') rest = req->path + plen;
+            if (!rest) continue;
+            /* Reject any ".." segment in what is left of the path. */
+            int bad = 0;
+            for (const char *s = rest; *s; s++)
+                if ((s == rest || s[-1] == '/') && s[0] == '.' && s[1] == '.' &&
+                    (s[2] == '/' || s[2] == '\0')) { bad = 1; break; }
+            if (bad) { be_reply_error(req, 404, "not found"); return; }
+            StrBuf path = {0};
+            sb_puts(&path, be->statics[i].folder);
+            if (rest[0] != '/') sb_putc(&path, '/');
+            sb_puts(&path, rest);
+            FILE *f = path.buf ? fopen(path.buf, "rb") : NULL;
+            if (!f) { free(path.buf); continue; }
+            StrBuf content = {0};
+            char chunk[8192];
+            size_t got;
+            while ((got = fread(chunk, 1, sizeof chunk, f)) > 0) sb_putn(&content, chunk, got);
+            fclose(f);
+            be_reply_set(req, 200, be_content_type_for(path.buf ? path.buf : ""),
+                         content.buf ? content.buf : "", content.len);
+            free(content.buf);
+            free(path.buf);
+            return;
+        }
+    }
+    /* Custom not-found handler, or the default JSON 404. */
+    if (be->has_not_found) {
+        backend_invoke(&be->not_found, 0);
+        if (!req->replied) be_reply_error(req, 404, "not found");
+        return;
+    }
+    be_reply_error(req, 404, "not found");
+}
+
+/* ---- connection reading (buffered, keep-alive aware) ---- */
+typedef struct { int fd; char buf[16384]; size_t pos, len; } BackendConn;
+
+static int be_conn_fill(BackendConn *c) {
+    if (c->pos > 0) {
+        memmove(c->buf, c->buf + c->pos, c->len - c->pos);
+        c->len -= c->pos;
+        c->pos = 0;
+    }
+    if (c->len >= sizeof c->buf) return -1;
+    ssize_t n = recv(c->fd, c->buf + c->len, sizeof c->buf - c->len, 0);
+    if (n == 0) return 0;
+    if (n < 0) return -1;
+    c->len += (size_t)n;
+    return 1;
+}
+
+/* Read one \n-terminated line (returned without the \n, and without a
+ * trailing \r). 1 = line, 0 = clean EOF, -1 = error/too long. */
+static int be_read_line(BackendConn *c, char *out, size_t cap) {
+    size_t outlen = 0;
+    for (;;) {
+        while (c->pos < c->len) {
+            char ch = c->buf[c->pos++];
+            if (ch == '\n') {
+                out[outlen] = '\0';
+                if (outlen > 0 && out[outlen - 1] == '\r') out[--outlen] = '\0';
+                return 1;
+            }
+            if (outlen + 1 >= cap) return -1;
+            out[outlen++] = ch;
+        }
+        int r = be_conn_fill(c);
+        if (r == 0) return outlen ? -1 : 0;
+        if (r < 0) return -1;
+    }
+}
+
+static int be_read_exact(BackendConn *c, StrBuf *out, size_t want) {
+    size_t done = 0;
+    while (done < want) {
+        if (c->pos >= c->len) {
+            int r = be_conn_fill(c);
+            if (r <= 0) return -1;
+        }
+        size_t avail = c->len - c->pos;
+        size_t take = avail < want - done ? avail : want - done;
+        sb_putn(out, c->buf + c->pos, take);
+        c->pos += take;
+        done += take;
+    }
+    return 0;
+}
+
+static int be_write_all(int fd, const char *data, size_t len) {
+    size_t off = 0;
+    while (off < len) {
+        ssize_t n = send(fd, data + off, len - off, MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        off += (size_t)n;
+    }
+    return 0;
+}
+
+typedef struct { int fd; Backend *be; char ip[64]; } BackendConnArg;
+
+static void backend_req_free(BackendReq *req) {
+    free(req->method);
+    free(req->path);
+    be_kvs_free(&req->params);
+    be_kvs_free(&req->query);
+    be_kvs_free(&req->headers);
+    be_kvs_free(&req->resp_headers);
+    free(req->body);
+    free(req->ip);
+    free(req->content_type);
+    free(req->body_out.buf);
+    memset(req, 0, sizeof *req);
+}
+
+static char *be_trim_dup(const char *s, size_t n) {
+    while (n > 0 && (*s == ' ' || *s == '\t')) { s++; n--; }
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r')) n--;
+    return xstrndup(s, n);
+}
+
+static void *backend_conn_main(void *argp) {
+    BackendConnArg *arg = (BackendConnArg *)argp;
+    Backend *be = arg->be;
+    BackendConn conn;
+    conn.fd = arg->fd; conn.pos = 0; conn.len = 0;
+    struct timeval tv;
+    tv.tv_sec = 30; tv.tv_usec = 0;
+    setsockopt(arg->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(arg->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    {
+        int one = 1;
+        setsockopt(arg->fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    }
+    for (;;) {
+        BackendReq req;
+        memset(&req, 0, sizeof req);
+        req.active = 1;
+        req.status = 200;
+        req.content_type = xstrdup("text/plain");
+        req.ip = xstrdup(arg->ip);
+        char line[8192];
+        int lr = be_read_line(&conn, line, sizeof line);
+        if (lr <= 0) { backend_req_free(&req); break; }
+        /* Request line: METHOD SP TARGET SP VERSION */
+        char *sp1 = strchr(line, ' ');
+        char *sp2 = sp1 ? strchr(sp1 + 1, ' ') : NULL;
+        if (!sp1 || !sp2) {
+            be_reply_error(&req, 400, "bad request");
+            req.force_close = 1;
+            goto respond;
+        }
+        req.method = xstrndup(line, (size_t)(sp1 - line));
+        char *target = xstrndup(sp1 + 1, (size_t)(sp2 - (sp1 + 1)));
+        char *version = xstrdup(sp2 + 1);
+        /* Headers until the empty line. */
+        int64_t content_length = 0;
+        int chunked = 0, expect_continue = 0;
+        for (;;) {
+            char hl[8192];
+            int hr = be_read_line(&conn, hl, sizeof hl);
+            if (hr <= 0) { free(target); free(version); backend_req_free(&req); close(arg->fd); free(arg); return NULL; }
+            if (hl[0] == '\0') break;
+            char *colon = strchr(hl, ':');
+            if (!colon) continue;
+            char *hname = xstrndup(hl, (size_t)(colon - hl));
+            char *hval = be_trim_dup(colon + 1, strlen(colon + 1));
+            be_kv_set(&req.headers, hname, hval);
+            if (strcasecmp(hname, "Content-Length") == 0) content_length = strtoll(hval, NULL, 10);
+            else if (strcasecmp(hname, "Transfer-Encoding") == 0 &&
+                     strcasestr(hval, "chunked")) chunked = 1;
+            else if (strcasecmp(hname, "Expect") == 0 &&
+                     strcasestr(hval, "100-continue")) expect_continue = 1;
+            free(hname); free(hval);
+        }
+        if (expect_continue) {
+            const char *cont = "HTTP/1.1 100 Continue\r\n\r\n";
+            be_write_all(arg->fd, cont, strlen(cont));
+        }
+        /* Body. */
+        {
+            StrBuf body = {0};
+            int body_err = 0;
+            if (chunked) {
+                for (;;) {
+                    char szline[64];
+                    if (be_read_line(&conn, szline, sizeof szline) <= 0) { body_err = 1; break; }
+                    long sz = strtol(szline, NULL, 16);
+                    if (sz < 0) { body_err = 1; break; }
+                    if ((int64_t)(body.len + (size_t)sz) > be->body_limit) { body_err = 2; break; }
+                    if (sz == 0) {
+                        char trail[256];
+                        /* Trailer lines until the empty line. */
+                        for (;;) {
+                            int tr = be_read_line(&conn, trail, sizeof trail);
+                            if (tr <= 0 || trail[0] == '\0') break;
+                        }
+                        break;
+                    }
+                    if (be_read_exact(&conn, &body, (size_t)sz) < 0) { body_err = 1; break; }
+                    char crlf[8];
+                    if (be_read_exact(&conn, &body, 0) < 0) { body_err = 1; break; }
+                    /* Consume the CRLF after the chunk data. */
+                    {
+                        StrBuf scratch = {0};
+                        if (be_read_exact(&conn, &scratch, 2) < 0) { free(scratch.buf); body_err = 1; break; }
+                        free(scratch.buf);
+                    }
+                    (void)crlf;
+                }
+            } else if (content_length > 0) {
+                if (content_length > be->body_limit) body_err = 2;
+                else if (be_read_exact(&conn, &body, (size_t)content_length) < 0) body_err = 1;
+            }
+            if (!body.buf) sb_puts(&body, "");
+            req.body = body.buf;
+            req.body_len = body.len;
+            if (body_err == 2) {
+                be_reply_error(&req, 413, "request body too large");
+                req.force_close = 1;
+                free(target); free(version);
+                goto respond;
+            }
+            if (body_err) { free(target); free(version); backend_req_free(&req); break; }
+        }
+        /* Split target into path + query. */
+        {
+            char *q = strchr(target, '?');
+            char *raw_path = q ? xstrndup(target, (size_t)(q - target)) : xstrdup(target);
+            be_url_decode(raw_path, 0);
+            req.path = raw_path;
+            if (q) {
+                char *qs = xstrdup(q + 1);
+                for (char *pair = strtok(qs, "&"); pair; pair = strtok(NULL, "&")) {
+                    char *eq = strchr(pair, '=');
+                    char *k = eq ? xstrndup(pair, (size_t)(eq - pair)) : xstrdup(pair);
+                    char *v = eq ? xstrdup(eq + 1) : xstrdup("");
+                    be_url_decode(k, 1);
+                    be_url_decode(v, 1);
+                    be_kv_set(&req.query, k, v);
+                    free(k); free(v);
+                }
+                free(qs);
+            }
+        }
+        {
+            BackendReq *prev = g_be_cur;
+            g_be_cur = &req;
+            backend_dispatch(be, &req);
+            g_be_cur = prev;
+        }
+        {
+            const char *conn_hdr = be_kv_get_ci(&req.headers, "Connection");
+            int http11 = strncmp(version, "HTTP/1.1", 8) == 0;
+            int ka = http11;
+            if (conn_hdr) {
+                if (strcasestr(conn_hdr, "close")) ka = 0;
+                else if (strcasestr(conn_hdr, "keep-alive")) ka = 1;
+            }
+            if (req.force_close) ka = 0;
+            free(target); free(version);
+            /* Respond (also the respond: label target below). */
+            {
+                StrBuf head = {0};
+                char tmp[256];
+                snprintf(tmp, sizeof tmp, "HTTP/1.1 %d %s\r\n", req.status, be_reason(req.status));
+                sb_puts(&head, tmp);
+                {
+                    const char *ct = be_kv_get_ci(&req.resp_headers, "Content-Type");
+                    snprintf(tmp, sizeof tmp, "Content-Type: %s\r\n",
+                             ct ? ct : (req.content_type ? req.content_type : "text/plain"));
+                    sb_puts(&head, tmp);
+                }
+                snprintf(tmp, sizeof tmp, "Content-Length: %zu\r\n", req.body_out.len);
+                sb_puts(&head, tmp);
+                for (int i = 0; i < req.resp_headers.n; i++) {
+                    if (strcasecmp(req.resp_headers.v[i].key, "Content-Type") == 0) continue;
+                    sb_puts(&head, req.resp_headers.v[i].key);
+                    sb_puts(&head, ": ");
+                    sb_puts(&head, req.resp_headers.v[i].val);
+                    sb_puts(&head, "\r\n");
+                }
+                if (be->cors)
+                    sb_puts(&head, "Access-Control-Allow-Origin: *\r\n");
+                sb_puts(&head, ka ? "Connection: keep-alive\r\n" : "Connection: close\r\n");
+                sb_puts(&head, "\r\n");
+                be_write_all(arg->fd, head.buf ? head.buf : "", head.len);
+                free(head.buf);
+                if (req.body_out.len)
+                    be_write_all(arg->fd, req.body_out.buf, req.body_out.len);
+                __sync_add_and_fetch(&be->served, 1);
+                if (be->log_on) {
+                    fprintf(stderr, "%s %s %d\n", req.method ? req.method : "?",
+                            req.path ? req.path : "?", req.status);
+                    fflush(stderr);
+                }
+                backend_req_free(&req);
+                if (!ka) break;
+                continue;
+            }
+        }
+    respond:;
+        /* Early-error path (bad request line / oversized body): one
+         * reply, then close. */
+        {
+            StrBuf head = {0};
+            char tmp[256];
+            snprintf(tmp, sizeof tmp, "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+                     req.status, be_reason(req.status),
+                     req.content_type ? req.content_type : "application/json",
+                     req.body_out.len);
+            sb_puts(&head, tmp);
+            be_write_all(arg->fd, head.buf ? head.buf : "", head.len);
+            free(head.buf);
+            if (req.body_out.len)
+                be_write_all(arg->fd, req.body_out.buf, req.body_out.len);
+            __sync_add_and_fetch(&be->served, 1);
+            if (be->log_on && req.method && req.path)
+                fprintf(stderr, "%s %s %d\n", req.method, req.path, req.status);
+            backend_req_free(&req);
+            break;
+        }
+    }
+    close(arg->fd);
+    free(arg);
+    return NULL;
+}
+
+static void backend_serve(Backend *be, int64_t port, int64_t max_requests, int line) {
+    (void)line;
+    if (port < 1 || port > 65535) backend_die("state", "backend port must be between 1 and 65535");
+    signal(SIGPIPE, SIG_IGN);
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) backend_die("network", "could not create a socket for the backend server");
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof addr);
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_port = htons((unsigned short)port);
+    if (bind(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
+        char msg[256];
+        snprintf(msg, sizeof msg, "could not listen on port %lld: %s",
+                 (long long)port, strerror(errno));
+        close(fd);
+        backend_die("network", msg);
+    }
+    if (listen(fd, 256) < 0) {
+        char msg[256];
+        snprintf(msg, sizeof msg, "could not listen on port %lld: %s",
+                 (long long)port, strerror(errno));
+        close(fd);
+        backend_die("network", msg);
+    }
+    int64_t start = be->served;
+    while (max_requests < 0 || be->served - start < max_requests) {
+        struct pollfd pfd;
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        int pr = poll(&pfd, 1, 200);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (pr == 0) continue;
+        struct sockaddr_in peer;
+        socklen_t plen = sizeof peer;
+        int cfd = accept(fd, (struct sockaddr *)&peer, &plen);
+        if (cfd < 0) continue;
+        BackendConnArg *arg = xmalloc(sizeof *arg);
+        arg->fd = cfd;
+        arg->be = be;
+        inet_ntop(AF_INET, &peer.sin_addr, arg->ip, sizeof arg->ip);
+        pthread_t th;
+        if (pthread_create(&th, NULL, backend_conn_main, arg) == 0) {
+            pthread_detach(th);
+        } else {
+            backend_conn_main(arg);
+        }
+    }
+    close(fd);
+}
+
+/* ---- builtin argument helpers ---- */
+static char *be_arg_string(Expr *e, int idx, Frame *fr, const char *name) {
+    Value a = eval_expr(e->args[idx], fr);
+    char *s = xstrdup(io_string_arg(&a, name, e->line));
+    val_free(&a);
+    return s;
+}
+static int64_t be_arg_int(Expr *e, int idx, Frame *fr, const char *name) {
+    Value a = eval_expr(e->args[idx], fr);
+    if (a.type != VT_INT)
+        fail_at_code(4, e->line, "error[type]: %s expects an integer argument, got %s",
+                     name, val_type_name(a.type));
+    int64_t v = a.i;
+    val_free(&a);
+    return v;
+}
+static Backend *be_arg_backend(Expr *e, Frame *fr, const char *name, int *id_out) {
+    int64_t id = be_arg_int(e, 0, fr, name);
+    pthread_mutex_lock(&g_backend_lock);
+    Backend *be = NULL;
+    if (id >= 1 && id <= g_backend_count && g_backends[id - 1]->used)
+        be = g_backends[id - 1];
+    pthread_mutex_unlock(&g_backend_lock);
+    if (!be) {
+        /* Message matches the generated-C runtime exactly (emit.c). */
+        (void)name;
+        backend_die("state", "backend expects a backend made by create_backend()");
+    }
+    if (id_out) *id_out = (int)id;
+    return be;
+}
+static void be_arg_handler(Expr *e, int idx, Frame *fr, const char *name, Value *out) {
+    Value a = eval_expr(e->args[idx], fr);
+    if (a.type != VT_CLOSURE || !a.cl || !a.cl->fn || a.cl->fn->param_count != 0) {
+        val_free(&a);
+        fail_at_code(4, e->line, "error[type]: %s expects a handler like health (a () -> void function)",
+                     name);
+    }
+    *out = val_clone(&a);
+    val_free(&a);
+}
+static BackendReq *be_cur(const char *name, int line) {
+    if (!g_be_cur || !g_be_cur->active) {
+        char msg[512];
+        snprintf(msg, sizeof msg, "%s can only be used inside a backend handler", name);
+        (void)line;
+        backend_die("state", msg);
+    }
+    return g_be_cur;
+}
+
+static void backend_add_route(Backend *be, const char *method, const char *pattern,
+                              Value *handler, int builtin_health, int line) {
+    if (be->route_count >= be->route_cap) {
+        be->route_cap = be->route_cap ? be->route_cap * 2 : 8;
+        be->routes = xrealloc(be->routes, sizeof(BackendRoute) * (size_t)be->route_cap);
+    }
+    BackendRoute *rt = &be->routes[be->route_count++];
+    rt->method = xstrdup(method);
+    rt->pattern = xstrdup(pattern);
+    rt->handler = handler ? val_clone(handler) : val_void();
+    rt->builtin_health = builtin_health;
+    rt->line = line;
+}
+
+static Value eval_backend_call(Expr *e, Frame *fr) {
+    const char *name = e->name;
+    int line = e->line;
+    if (strcmp(name, "create_backend") == 0) {
+        io_check_argc(name, e->argc, 0, line);
+        pthread_mutex_lock(&g_backend_lock);
+        if (g_backend_count >= g_backend_cap) {
+            g_backend_cap = g_backend_cap ? g_backend_cap * 2 : 4;
+            g_backends = xrealloc(g_backends, sizeof(Backend *) * (size_t)g_backend_cap);
+        }
+        Backend *be = xmalloc(sizeof(Backend));
+        g_backends[g_backend_count++] = be;
+        memset(be, 0, sizeof *be);
+        be->used = 1;
+        be->body_limit = 4 * 1024 * 1024;
+        be->not_found = val_void();
+        pthread_mutex_init(&be->lock, NULL);
+        int64_t id = g_backend_count;
+        pthread_mutex_unlock(&g_backend_lock);
+        return val_int(id);
+    }
+    if (strcmp(name, "on_get") == 0 || strcmp(name, "on_post") == 0 ||
+        strcmp(name, "on_put") == 0 || strcmp(name, "on_delete") == 0 ||
+        strcmp(name, "on_patch") == 0) {
+        io_check_argc(name, e->argc, 3, line);
+        Backend *be = be_arg_backend(e, fr, name, NULL);
+        char *pattern = be_arg_string(e, 1, fr, name);
+        Value handler;
+        be_arg_handler(e, 2, fr, name, &handler);
+        const char *method =
+            strcmp(name, "on_get") == 0 ? "GET" :
+            strcmp(name, "on_post") == 0 ? "POST" :
+            strcmp(name, "on_put") == 0 ? "PUT" :
+            strcmp(name, "on_delete") == 0 ? "DELETE" : "PATCH";
+        backend_add_route(be, method, pattern, &handler, 0, line);
+        free(pattern);
+        val_free(&handler);
+        return val_bool(1);
+    }
+    if (strcmp(name, "on_route") == 0) {
+        io_check_argc(name, e->argc, 4, line);
+        Backend *be = be_arg_backend(e, fr, name, NULL);
+        char *method = be_arg_string(e, 1, fr, name);
+        for (char *p = method; *p; p++) *p = (char)toupper((unsigned char)*p);
+        char *pattern = be_arg_string(e, 2, fr, name);
+        Value handler;
+        be_arg_handler(e, 3, fr, name, &handler);
+        backend_add_route(be, method, pattern, &handler, 0, line);
+        free(method); free(pattern);
+        val_free(&handler);
+        return val_bool(1);
+    }
+    if (strcmp(name, "on_not_found") == 0) {
+        io_check_argc(name, e->argc, 2, line);
+        Backend *be = be_arg_backend(e, fr, name, NULL);
+        Value handler;
+        be_arg_handler(e, 1, fr, name, &handler);
+        be->not_found = handler;
+        be->has_not_found = 1;
+        return val_bool(1);
+    }
+    if (strcmp(name, "add_health_check") == 0) {
+        io_check_argc(name, e->argc, 1, line);
+        Backend *be = be_arg_backend(e, fr, name, NULL);
+        backend_add_route(be, "GET", "/health", NULL, 1, line);
+        return val_bool(1);
+    }
+    if (strcmp(name, "serve_files") == 0) {
+        io_check_argc(name, e->argc, 3, line);
+        Backend *be = be_arg_backend(e, fr, name, NULL);
+        char *prefix = be_arg_string(e, 1, fr, name);
+        char *folder = be_arg_string(e, 2, fr, name);
+        size_t plen = strlen(prefix);
+        if (plen > 1 && prefix[plen - 1] == '/') prefix[plen - 1] = '\0';
+        if (be->stat_count >= be->stat_cap) {
+            be->stat_cap = be->stat_cap ? be->stat_cap * 2 : 4;
+            be->statics = xrealloc(be->statics, sizeof(BackendStatic) * (size_t)be->stat_cap);
+        }
+        be->statics[be->stat_count].prefix = prefix;
+        be->statics[be->stat_count].folder = folder;
+        be->stat_count++;
+        return val_bool(1);
+    }
+    if (strcmp(name, "allow_any_origin") == 0) {
+        io_check_argc(name, e->argc, 1, line);
+        be_arg_backend(e, fr, name, NULL)->cors = 1;
+        return val_void();
+    }
+    if (strcmp(name, "log_requests") == 0) {
+        io_check_argc(name, e->argc, 1, line);
+        be_arg_backend(e, fr, name, NULL)->log_on = 1;
+        return val_void();
+    }
+    if (strcmp(name, "require_api_key") == 0) {
+        io_check_argc(name, e->argc, 2, line);
+        Backend *be = be_arg_backend(e, fr, name, NULL);
+        free(be->api_key);
+        be->api_key = be_arg_string(e, 1, fr, name);
+        return val_void();
+    }
+    if (strcmp(name, "limit_requests") == 0) {
+        io_check_argc(name, e->argc, 2, line);
+        Backend *be = be_arg_backend(e, fr, name, NULL);
+        be->rate_per_min = be_arg_int(e, 1, fr, name);
+        return val_void();
+    }
+    if (strcmp(name, "limit_body") == 0) {
+        io_check_argc(name, e->argc, 2, line);
+        Backend *be = be_arg_backend(e, fr, name, NULL);
+        be->body_limit = be_arg_int(e, 1, fr, name);
+        return val_void();
+    }
+    if (strcmp(name, "listen_on") == 0) {
+        io_check_argc(name, e->argc, 2, line);
+        Backend *be = be_arg_backend(e, fr, name, NULL);
+        int64_t port = be_arg_int(e, 1, fr, name);
+        backend_serve(be, port, -1, line);
+        return val_void();
+    }
+    if (strcmp(name, "serve_requests") == 0) {
+        io_check_argc(name, e->argc, 3, line);
+        Backend *be = be_arg_backend(e, fr, name, NULL);
+        int64_t port = be_arg_int(e, 1, fr, name);
+        int64_t count = be_arg_int(e, 2, fr, name);
+        backend_serve(be, port, count, line);
+        return val_void();
+    }
+    if (strcmp(name, "request_method") == 0) {
+        io_check_argc(name, e->argc, 0, line);
+        return val_string_take(xstrdup(be_cur(name, line)->method));
+    }
+    if (strcmp(name, "request_path") == 0) {
+        io_check_argc(name, e->argc, 0, line);
+        return val_string_take(xstrdup(be_cur(name, line)->path));
+    }
+    if (strcmp(name, "request_body") == 0) {
+        io_check_argc(name, e->argc, 0, line);
+        BackendReq *req = be_cur(name, line);
+        return val_string_take(xstrndup(req->body ? req->body : "", req->body_len));
+    }
+    if (strcmp(name, "request_ip") == 0) {
+        io_check_argc(name, e->argc, 0, line);
+        return val_string_take(xstrdup(be_cur(name, line)->ip ? be_cur(name, line)->ip : ""));
+    }
+    if (strcmp(name, "request_param") == 0) {
+        io_check_argc(name, e->argc, 1, line);
+        BackendReq *req = be_cur(name, line);
+        char *key = be_arg_string(e, 0, fr, name);
+        const char *v = be_kv_get_ci(&req->params, key);
+        free(key);
+        return val_string_take(xstrdup(v ? v : ""));
+    }
+    if (strcmp(name, "request_query") == 0 || strcmp(name, "request_query_or") == 0) {
+        int want = strcmp(name, "request_query") == 0 ? 1 : 2;
+        io_check_argc(name, e->argc, want, line);
+        BackendReq *req = be_cur(name, line);
+        char *key = be_arg_string(e, 0, fr, name);
+        const char *v = be_kv_get_ci(&req->query, key);
+        char *fallback = NULL;
+        if (!v && want == 2) fallback = be_arg_string(e, 1, fr, name);
+        free(key);
+        char *ret = xstrdup(v ? v : (fallback ? fallback : ""));
+        free(fallback);
+        return val_string_take(ret);
+    }
+    if (strcmp(name, "request_header") == 0) {
+        io_check_argc(name, e->argc, 1, line);
+        BackendReq *req = be_cur(name, line);
+        char *key = be_arg_string(e, 0, fr, name);
+        const char *v = be_kv_get_ci(&req->headers, key);
+        free(key);
+        return val_string_take(xstrdup(v ? v : ""));
+    }
+    if (strcmp(name, "reply_text") == 0) {
+        io_check_argc(name, e->argc, 2, line);
+        BackendReq *req = be_cur(name, line);
+        int64_t status = be_arg_int(e, 0, fr, name);
+        char *text = be_arg_string(e, 1, fr, name);
+        be_reply_set(req, (int)status, "text/plain", text, strlen(text));
+        free(text);
+        return val_void();
+    }
+    if (strcmp(name, "reply_json") == 0) {
+        io_check_argc(name, e->argc, 2, line);
+        BackendReq *req = be_cur(name, line);
+        int64_t status = be_arg_int(e, 0, fr, name);
+        Value a = eval_expr(e->args[1], fr);
+        JsonVal *j = value_to_json(&a, line);
+        val_free(&a);
+        char *text = json_serialize(j, 0);
+        json_release(j);
+        be_reply_set(req, (int)status, "application/json", text, strlen(text));
+        free(text);
+        return val_void();
+    }
+    if (strcmp(name, "reply_error") == 0) {
+        io_check_argc(name, e->argc, 2, line);
+        BackendReq *req = be_cur(name, line);
+        int64_t status = be_arg_int(e, 0, fr, name);
+        char *msg = be_arg_string(e, 1, fr, name);
+        be_reply_error(req, (int)status, msg);
+        free(msg);
+        return val_void();
+    }
+    if (strcmp(name, "reply_status") == 0) {
+        io_check_argc(name, e->argc, 1, line);
+        BackendReq *req = be_cur(name, line);
+        int64_t status = be_arg_int(e, 0, fr, name);
+        const char *body = (status == 204 || status == 304) ? "" : be_reason((int)status);
+        be_reply_set(req, (int)status, "text/plain", body, strlen(body));
+        return val_void();
+    }
+    if (strcmp(name, "reply_header") == 0) {
+        io_check_argc(name, e->argc, 2, line);
+        BackendReq *req = be_cur(name, line);
+        char *hname = be_arg_string(e, 0, fr, name);
+        char *hval = be_arg_string(e, 1, fr, name);
+        be_kv_set(&req->resp_headers, hname, hval);
+        free(hname); free(hval);
+        return val_void();
+    }
+    if (strcmp(name, "reply_redirect") == 0) {
+        io_check_argc(name, e->argc, 1, line);
+        BackendReq *req = be_cur(name, line);
+        char *loc = be_arg_string(e, 0, fr, name);
+        be_kv_set(&req->resp_headers, "Location", loc);
+        free(loc);
+        be_reply_set(req, 302, "text/plain", "Found", 5);
+        return val_void();
+    }
+    if (strcmp(name, "backend_get") == 0 || strcmp(name, "backend_status") == 0) {
+        io_check_argc(name, e->argc, 1, line);
+        char *url = be_arg_string(e, 0, fr, name);
+        StrBuf body = {0};
+        long code = http_fetch(url, NULL, &body);
+        free(url);
+        if (strcmp(name, "backend_status") == 0) {
+            free(body.buf);
+            return val_int((int64_t)code);
+        }
+        if (!body.buf) sb_puts(&body, "");
+        return val_string_take(body.buf);
+    }
+    if (strcmp(name, "backend_post") == 0) {
+        io_check_argc(name, e->argc, 2, line);
+        char *url = be_arg_string(e, 0, fr, name);
+        char *data = be_arg_string(e, 1, fr, name);
+        StrBuf body = {0};
+        http_fetch(url, data, &body);
+        free(url); free(data);
+        if (!body.buf) sb_puts(&body, "");
+        return val_string_take(body.buf);
+    }
+    fail_at(line, "unknown backend function '%s'", name);
+    return val_void();
+}
+#else
+static _Noreturn void backend_die(const char *kind, const char *msg) {
+    (void)kind; (void)msg;
+    fprintf(stderr, "error[state]: the backend import is not supported on Windows yet\n");
+    exit(10);
+}
+static Value eval_backend_call(Expr *e, Frame *fr) {
+    (void)e; (void)fr;
+    backend_die("state", "backend import is not supported on this platform yet");
+}
+#endif
 
 
 /* ---- map import (string-keyed hash map, open addressing) ----------- */
@@ -12299,8 +13617,7 @@ static char *esp_eval_string(Expr *e, Frame *fr, int line) {
     Value v = eval_expr(e, fr);
     Value cv = value_convert(&v, "string", line, "esp32 argument");
     val_free(&v);
-    char *s = cv.s ? cv.s : xstrdup("");
-    cv.s = NULL;
+    char *s = xstrdup(cv.s ? cv.s : "");   /* unbox: callers own a raw buffer */
     val_free(&cv);
     return s;
 }
@@ -12382,7 +13699,7 @@ static ArrObj *fs_list_dir(const char *path) {
     }
     closedir(d);
     qsort(names, (size_t)n, sizeof(char *), fs_name_cmp);
-    ArrObj *arr = xmalloc(sizeof(ArrObj));
+    ArrObj *arr = arr_new();
     arr->count = n;
     arr->cap = n;
     arr->refcount = 1;
@@ -13215,9 +14532,166 @@ static void code_cache_dir(char *out, size_t cap) {
     mkdir(out, 0777);
 }
 
+/* ---- Web dev mod (SPEC 10.32; mirrors the generated-C runtime in
+ * emit.c exactly) -------------------------------------------------- */
+static char *g_web_preview_path;   /* `rolang preview -o` path, or $ROLANG_WEB_PREVIEW */
+static char *g_web_last_page;
+static int g_web_page_built;
+
+static const char *web_find_ci(const char *hay, const char *needle) {
+    if (!hay || !needle || !*needle) return NULL;
+    size_t nl = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0;
+        while (i < nl && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) i++;
+        if (i == nl) return p;
+    }
+    return NULL;
+}
+
+static int web_blank(const char *s) {
+    if (!s) return 1;
+    for (; *s; s++) if (!isspace((unsigned char)*s)) return 0;
+    return 1;
+}
+
+/* Escape "</script" / "</style" (any case) as "<\/script" so embedded
+ * source cannot close its tag early. */
+static char *web_escape_close(const char *s, const char *close_tag) {
+    StrBuf sb = {0};
+    size_t tl = strlen(close_tag);
+    const char *p = s ? s : "";
+    while (*p) {
+        size_t i = 0;
+        while (i < tl && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)close_tag[i])) i++;
+        if (i == tl) {
+            sb_puts(&sb, "</");
+            sb_putc(&sb, '\\');
+            sb_puts(&sb, p + 2);
+            p += tl;
+        } else {
+            sb_putc(&sb, *p);
+            p++;
+        }
+    }
+    return sb.buf ? sb.buf : xstrdup("");
+}
+
+static void web_put_block(StrBuf *sb, const char *open_tag, const char *body,
+                          const char *close_tag) {
+    sb_puts(sb, open_tag);
+    sb_putc(sb, '\n');
+    sb_puts(sb, body);
+    size_t len = strlen(body);
+    if (len == 0 || body[len - 1] != '\n') sb_putc(sb, '\n');
+    sb_puts(sb, close_tag);
+    sb_putc(sb, '\n');
+}
+
+/* Bind html + css + javascript into one working page: the CSS becomes a
+ * <style> block (before </head>, else after <body...>), the JS a
+ * <script> block (before </body>, else at the end). A fragment (no
+ * <html>) is wrapped in a full document. Blank css/js add no block.
+ * The result always ends with a newline. */
+static char *web_combine_page(const char *html_in, const char *css_in, const char *js_in) {
+    const char *html = html_in ? html_in : "";
+    char *css_esc = web_escape_close(css_in ? css_in : "", "</style");
+    char *js_esc = web_escape_close(js_in ? js_in : "", "</script");
+    int have_css = !web_blank(css_esc);
+    int have_js = !web_blank(js_esc);
+    StrBuf out = {0};
+    if (!web_find_ci(html, "<html")) {
+        sb_puts(&out, "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n");
+        if (have_css) web_put_block(&out, "<style>", css_esc, "</style>");
+        sb_puts(&out, "</head>\n<body>\n");
+        sb_puts(&out, html);
+        size_t hl = strlen(html);
+        if (hl && html[hl - 1] != '\n') sb_putc(&out, '\n');
+        if (have_js) web_put_block(&out, "<script>", js_esc, "</script>");
+        sb_puts(&out, "</body>\n</html>\n");
+    } else {
+        size_t hlen = strlen(html);
+        size_t style_off = 0;
+        int have_style_at = have_css;
+        const char *head_close = web_find_ci(html, "</head>");
+        const char *body_open = web_find_ci(html, "<body");
+        if (head_close) style_off = (size_t)(head_close - html);
+        else if (body_open) {
+            const char *gt = strchr(body_open, '>');
+            style_off = gt ? (size_t)(gt - html) + 1 : hlen;
+        }
+        const char *body_close = web_find_ci(html, "</body>");
+        size_t script_off = body_close ? (size_t)(body_close - html) : hlen;
+        /* Insert in document order (style first on a tie). */
+        struct { size_t off; int is_script; } ins[2];
+        int nins = 0;
+        if (have_style_at) { ins[nins].off = style_off; ins[nins].is_script = 0; nins++; }
+        if (have_js) { ins[nins].off = script_off; ins[nins].is_script = 1; nins++; }
+        if (nins == 2 && ins[1].off < ins[0].off) {
+            size_t toff = ins[0].off; int tsc = ins[0].is_script;
+            ins[0] = ins[1]; ins[1].off = toff; ins[1].is_script = tsc;
+        }
+        size_t pos = 0;
+        for (int i = 0; i < nins; i++) {
+            if (ins[i].off > pos) { sb_putn(&out, html + pos, ins[i].off - pos); pos = ins[i].off; }
+            if (out.len > 0 && out.buf[out.len - 1] != '\n') sb_putc(&out, '\n');
+            if (ins[i].is_script) web_put_block(&out, "<script>", js_esc, "</script>");
+            else web_put_block(&out, "<style>", css_esc, "</style>");
+        }
+        if (pos < hlen) sb_putn(&out, html + pos, hlen - pos);
+    }
+    if (out.len == 0 || out.buf[out.len - 1] != '\n') sb_putc(&out, '\n');
+    free(css_esc);
+    free(js_esc);
+    return out.buf ? out.buf : xstrdup("\n");
+}
+
+static void web_write_preview(const char *page) {
+    const char *path = g_web_preview_path;
+    if (!path) {
+        const char *envp = getenv("ROLANG_WEB_PREVIEW");
+        if (envp && *envp) { g_web_preview_path = xstrdup(envp); path = g_web_preview_path; }
+    }
+    if (!path || !*path) return;
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        fprintf(stderr, "error[file]: could not write web preview file '%s': %s\n",
+                path, strerror(errno));
+        exit(2);
+    }
+    fputs(page, f);
+    fclose(f);
+}
+
+static Value eval_webdev_call(Expr *e, Frame *fr) {
+    io_check_argc("build_web_page", e->argc, 3, e->line);
+    Value hv = eval_expr(e->args[0], fr);
+    char *html = xstrdup(io_string_arg(&hv, "build_web_page", e->line));
+    val_free(&hv);
+    Value cv = eval_expr(e->args[1], fr);
+    char *css = xstrdup(io_string_arg(&cv, "build_web_page", e->line));
+    val_free(&cv);
+    Value jv = eval_expr(e->args[2], fr);
+    char *js = xstrdup(io_string_arg(&jv, "build_web_page", e->line));
+    val_free(&jv);
+    char *page = web_combine_page(html, css, js);
+    free(html); free(css); free(js);
+    free(g_web_last_page);
+    g_web_last_page = xstrdup(page);
+    g_web_page_built = 1;
+    web_write_preview(page);
+    return val_string_take(page);
+}
+
 static void code_run_foreign(const char *lang, const char *code) {
     free(g_code_current);
     g_code_current = xstrdup(code ? code : "");
+    /* Web languages are captured, never executed: html/css/javascript
+     * have no toolchain step, they are bound into a page by
+     * build_web_page (web_dev mod) or returned as `code` values. */
+    if (strcmp(lang, "html") == 0 || strcmp(lang, "css") == 0 ||
+        strcmp(lang, "javascript") == 0)
+        return;
     static int counter;
     int id = counter++;
     char base[128];
@@ -14681,7 +16155,7 @@ static int flip_bool_value(FlipperRt *r, EspRt *ert, int op, int aux,
 }
 
 static ArrObj *flip_make_list(const char **items, int n) {
-    ArrObj *a = xmalloc(sizeof(ArrObj));
+    ArrObj *a = arr_new();
     a->count = n;
     a->cap = n;
     a->refcount = 1;
@@ -14714,7 +16188,7 @@ static ArrObj *flip_list_values(FlipperRt *r, int op) {
             return flip_make_list(items, 3);
         }
         case FLIP_STORAGE_LIST: {
-            ArrObj *a = xmalloc(sizeof(ArrObj));
+            ArrObj *a = arr_new();
             a->count = r->store_n;
             a->cap = r->store_n;
             a->refcount = 1;
@@ -15114,7 +16588,7 @@ static Value json_to_typed_value(JsonVal *j, const char *type_name, int line) {
         char *inner = xstrdup(type_name + 1);
         size_t tl = strlen(inner);
         if (tl && inner[tl - 1] == ']') inner[tl - 1] = '\0';
-        ArrObj *a = xmalloc(sizeof(ArrObj));
+        ArrObj *a = arr_new();
         a->count = j->count;
         a->cap = j->count;
         a->refcount = 1;
@@ -15367,7 +16841,7 @@ static ArrObj *conc_parallel_values(int kind, const char *fn_name, Value *elems,
                                     int n, int line) {
     FuncDef *fn = find_function(fn_name);
     const char *ret = (fn && fn->ret_type) ? fn->ret_type : "void";
-    ArrObj *out = xmalloc(sizeof(ArrObj));
+    ArrObj *out = arr_new();
     out->count = n;
     out->cap = n;
     out->refcount = 1;
@@ -16194,7 +17668,15 @@ static Value eval_expr(Expr *e, Frame *fr) {
         case EX_FLOAT: return val_float(e->float_val);
         case EX_BOOL: return val_bool(e->bool_val);
         case EX_CHAR: return val_char(e->int_val);
-        case EX_STRING: return val_string_take(xstrdup(e->str_val));
+        case EX_STRING: {
+            if (!e->lit_box)
+                e->lit_box = str_box_take(xstrdup(e->str_val ? e->str_val : ""));
+            str_box_retain(e->lit_box);   /* the cache keeps its own permanent ref */
+            Value v = {0};
+            v.type = VT_STRING;
+            v.s = e->lit_box;
+            return v;
+        }
         case EX_VAR: {
             /* Explicitly instantiated generic function value (B10). */
             if (e->type_arg_count > 0) {
@@ -16375,7 +17857,7 @@ static Value eval_expr(Expr *e, Frame *fr) {
             return apply_binary(e->op, lv, rv, e->line);
         }
         case EX_ARRAY: {
-            ArrObj *a = xmalloc(sizeof(ArrObj));
+            ArrObj *a = arr_new();
             a->count = e->argc;
             a->cap = e->argc;
             a->refcount = 1;
@@ -16444,11 +17926,16 @@ static Value eval_expr(Expr *e, Frame *fr) {
                 return r;
             }
             if (base.type == VT_STRING && base.s) {
-                int64_t len = 0;
-                int64_t cp = utf8_at(base.s, idx, &len);
-                if (idx < 0 || cp < 0)
+                int64_t len = str_cplen_of(base.s);
+                if (idx < 0 || idx >= len)
                     fail_at_code(5, e->line, "error[range]: index %lld out of bounds for string of length %lld",
                                  (long long)idx, (long long)len);
+                int64_t cp;
+                RoStrBox *hb = str_box_of(base.s);
+                if (hb->cplen == hb->len)
+                    cp = (unsigned char)base.s[idx];   /* all-ASCII: byte index == codepoint index */
+                else
+                    cp = utf8_at(base.s, idx, NULL);
                 Value r = val_char(cp);
                 val_free(&base);
                 return r;
@@ -16462,7 +17949,7 @@ static Value eval_expr(Expr *e, Frame *fr) {
             if (strcmp(e->name, "len") == 0 &&
                 ((base.type == VT_ARRAY && base.arr) || base.type == VT_STRING)) {
                 int64_t n = (base.type == VT_ARRAY) ? base.arr->count
-                                                    : utf8_len(base.s ? base.s : "");
+                                                    : str_cplen_of(base.s);
                 val_free(&base);
                 return val_int(n);
             }
@@ -16528,7 +18015,7 @@ static Value eval_expr(Expr *e, Frame *fr) {
             if (base.type != VT_OBJECT || !base.obj)
                 fail_at(e->line, "cannot read field '%s' of a %s value (fields belong to class objects)",
                         e->name, val_type_name(base.type));
-            FieldRuntime *f = find_field_runtime(base.obj, e->name);
+            FieldRuntime *f = find_field_cached(e, base.obj, e->name);
             if (!f) {
                 ClassDef *cd = find_class(base.obj->class_name);
                 fail_at(e->line, "class '%s' has no field '%s' (fields: %s)",
@@ -16541,10 +18028,20 @@ static Value eval_expr(Expr *e, Frame *fr) {
         case EX_METHOD: {
             /* Associated constructor: Point.new(3, 4) */
             if (e->left->kind == EX_VAR && strcmp(e->name, "new") == 0) {
-                ClassDef *cd = find_class(e->left->name);
-                if (cd) {
+                int cd_idx = -1;
+                if (e->res_kind == 2 && e->res_idx >= 0 && e->res_idx < g_prog->class_count &&
+                    strcmp(g_prog->classes[e->res_idx].name, e->left->name) == 0)
+                    cd_idx = e->res_idx;
+                else {
+                    cd_idx = find_class_index_named(e->left->name);
+                    if (cd_idx >= 0 && !strchr(e->left->name, '<')) {
+                        e->res_kind = 2;
+                        e->res_idx = cd_idx;
+                    }
+                }
+                if (cd_idx >= 0) {
                     Value *args = eval_args(e, fr);
-                    Value r = construct_object(cd, args, e->argc, e->line);
+                    Value r = construct_object(&g_prog->classes[cd_idx], args, e->argc, e->line);
                     free_args(args, e->argc);
                     return r;
                 }
@@ -16817,7 +18314,7 @@ static Value eval_expr(Expr *e, Frame *fr) {
                 const char *s = base.s ? base.s : "";
                 if (strcmp(e->name, "byte_len") == 0 || strcmp(e->name, "byte_at") == 0 ||
                     strcmp(e->name, "find_byte") == 0 || strcmp(e->name, "byte_slice") == 0) {
-                    int64_t blen = byte_len_cached(s);
+                    int64_t blen = str_bytelen_of(s);
                     if (strcmp(e->name, "byte_len") == 0) {
                         if (e->argc != 0)
                             fail_at(e->line, "function 'byte_len' takes 0 argument(s) but %d were given", e->argc);
@@ -16888,7 +18385,7 @@ static Value eval_expr(Expr *e, Frame *fr) {
                     val_free(&base);
                     return val_string_take(sb.buf ? sb.buf : xstrdup(""));
                 }
-                int64_t slen = utf8_len(s);
+                int64_t slen = str_cplen_of(s);
                 if (strcmp(e->name, "len") == 0) {
                     if (e->argc != 0)
                         fail_at(e->line, "function 'len' takes 0 argument(s) but %d were given", e->argc);
@@ -17006,7 +18503,7 @@ static Value eval_expr(Expr *e, Frame *fr) {
                         fail_at_code(4, e->line, "error[type]: 'split' expects a char separator, got %s",
                                      val_type_name(sv.type));
                     int64_t sep = sv.i;
-                    ArrObj *na = xmalloc(sizeof(ArrObj));
+                    ArrObj *na = arr_new();
                     na->count = 0; na->cap = 8; na->refcount = 1;
                     g_live_arrays++;
                     na->elems = xmalloc(sizeof(Value) * 8);
@@ -17067,7 +18564,19 @@ static Value eval_expr(Expr *e, Frame *fr) {
                     (void)own;
                 }
             }
-            FuncDef *mfn = find_method_virtual(base.obj->class_name, start_at, e->name);
+            FuncDef *mfn = NULL;
+            if (!start_at && e->res_kind == 3 && e->res_key == base.obj->class_name &&
+                e->res_idx >= 0 && e->res_idx < g_prog->func_count &&
+                g_prog->funcs[e->res_idx].is_method)
+                mfn = &g_prog->funcs[e->res_idx];   /* cached dispatch for this class */
+            if (!mfn) {
+                mfn = find_method_virtual(base.obj->class_name, start_at, e->name);
+                if (mfn && !start_at) {
+                    e->res_kind = 3;
+                    e->res_key = base.obj->class_name;
+                    e->res_idx = (int)(mfn - g_prog->funcs);
+                }
+            }
             if (!mfn) {
                 /* Closure-typed field call (B9): obj.step(args). */
                 for (int fi = 0; fi < base.obj->field_count; fi++) {
@@ -17107,7 +18616,9 @@ static Value eval_expr(Expr *e, Frame *fr) {
                 val_free(&base);
                 return r;
             }
-            Value r = call_function_internal(mfn->name, args, e->argc, e->line, &base);
+            Value r = call_function_internal2(mfn->name,
+                                              e->res_kind == 3 ? e->res_idx : -1,
+                                              args, e->argc, e->line, &base);
             free_args(args, e->argc);
             val_free(&base);
             return r;
@@ -17122,7 +18633,7 @@ static Value eval_expr(Expr *e, Frame *fr) {
                 fail_at_code(4, e->line, "error[type]: cannot slice a %s value "
                                          "(slicing works on arrays and strings)",
                              val_type_name(base.type));
-            total = is_str ? utf8_len(base.s) : base.arr->count;
+            total = is_str ? str_cplen_of(base.s) : base.arr->count;
             if (e->has_start) {
                 Value sv = eval_expr(e->right, fr);
                 start = index_value(&sv, e->line);
@@ -17144,13 +18655,20 @@ static Value eval_expr(Expr *e, Frame *fr) {
                              (long long)start, (long long)end, (long long)total);
             }
             if (is_str) {
-                size_t b0 = utf8_prefix_bytes(base.s, start);
-                size_t b1 = utf8_prefix_bytes(base.s, end);
+                RoStrBox *hb = str_box_of(base.s);
+                size_t b0, b1;
+                if (hb->cplen == hb->len) {
+                    b0 = (size_t)start;   /* all-ASCII: codepoints == bytes */
+                    b1 = (size_t)end;
+                } else {
+                    b0 = utf8_prefix_bytes(base.s, start);
+                    b1 = utf8_prefix_bytes(base.s, end);
+                }
                 Value r = val_string_take(xstrndup(base.s + b0, b1 - b0));
                 val_free(&base);
                 return r;
             }
-            ArrObj *na = xmalloc(sizeof(ArrObj));
+            ArrObj *na = arr_new();
             na->count = (int)(end - start);
             na->cap = na->count;
             na->refcount = 1;
@@ -17423,8 +18941,8 @@ static Value eval_expr(Expr *e, Frame *fr) {
                 if (a.type != VT_STRING || !a.s)
                     fail_at_code(4, e->line, "error[type]: %s expects a string message, got %s",
                                  e->name, val_type_name(a.type));
-                char *msg = a.s;
-                a.s = NULL;   /* ownership transferred to the Result box */
+                char *msg = xstrdup(a.s);   /* Result boxes own a raw message */
+                val_free(&a);
                 return make_err_result(kind, msg);
             }
             if (strcmp(e->name, "name_and_start_wifi") == 0 ||
@@ -17446,14 +18964,37 @@ static Value eval_expr(Expr *e, Frame *fr) {
             if (is_io_builtin(e->name)) return eval_io_call(e, fr);
             if (is_regex_builtin(e->name)) return eval_regex_call(e, fr);
             if (is_uuid_builtin(e->name)) return eval_uuid_call(e, fr);
+            if (is_webdev_builtin(e->name)) return eval_webdev_call(e, fr);
             if (is_map_builtin(e->name)) return eval_map_call(e, fr);
             if (is_compress_builtin(e->name)) return eval_compress_call(e, fr);
             if (is_http_builtin(e->name)) return eval_http_call(e, fr);
+            if (is_backend_builtin(e->name)) return eval_backend_call(e, fr);
             if (strcmp(e->name, "ex_cmd") == 0 || strcmp(e->name, "ex_lang") == 0 ||
                 strcmp(e->name, "ex_cmd_&_lang") == 0)
                 return eval_ex_call(e, fr);
+            /* Resolve func/class/closure-var once per call site (the
+             * tables are append-only, so the cached index stays valid;
+             * names are verified with a single strcmp at use). */
+            int fn_idx = -1, cd_idx = -1;
+            if (e->res_kind == 1 && e->res_idx >= 0 && e->res_idx < g_prog->func_count &&
+                strcmp(g_prog->funcs[e->res_idx].name, e->name) == 0)
+                fn_idx = e->res_idx;
+            else if (e->res_kind == 2 && e->res_idx >= 0 && e->res_idx < g_prog->class_count &&
+                     strcmp(g_prog->classes[e->res_idx].name, e->name) == 0)
+                cd_idx = e->res_idx;
+            else if (e->res_kind == 3)
+                ;   /* cached: neither a function nor a class */
+            else {
+                fn_idx = find_function_index(e->name);
+                if (fn_idx < 0) cd_idx = find_class_index_named(e->name);
+                if (!strchr(e->name, '<')) {
+                    if (fn_idx >= 0) { e->res_kind = 1; e->res_idx = fn_idx; }
+                    else if (cd_idx >= 0) { e->res_kind = 2; e->res_idx = cd_idx; }
+                    else e->res_kind = 3;
+                }
+            }
             /* Closure variable call: name(...) where name holds a closure. */
-            if (!find_function(e->name) && !find_class(e->name)) {
+            if (fn_idx < 0 && cd_idx < 0) {
                 Binding *b = lookup_binding(fr, e->name);
                 if (b && b->val.type == VT_CLOSURE && b->val.cl) {
                     Value *cargs = eval_args(e, fr);
@@ -17487,7 +19028,13 @@ static Value eval_expr(Expr *e, Frame *fr) {
                 fail_at(e->line, "'%s' is not generic (type arguments given)", e->name);
             }
             Value *args = eval_args(e, fr);
-            Value r = call_function(e->name, args, e->argc, e->line);
+            Value r;
+            if (fn_idx >= 0)
+                r = call_function_internal2(e->name, fn_idx, args, e->argc, e->line, NULL);
+            else if (cd_idx >= 0 && !g_prog->classes[cd_idx].type_param_count)
+                r = construct_object(&g_prog->classes[cd_idx], args, e->argc, e->line);
+            else
+                r = call_function(e->name, args, e->argc, e->line);
             free_args(args, e->argc);
             return r;
         }
@@ -17900,6 +19447,88 @@ static void do_print_call(const char *name, const char *err_kind, int fatal,
 
 enum { FLOW_NORMAL, FLOW_RETURN, FLOW_BREAK, FLOW_CONTINUE, FLOW_CLOSE, FLOW_RESTART, FLOW_CANCELLED };
 
+/* Sole-owner string append for `s += t` on a plain variable: when the
+ * binding's box has no other live aliases (the RHS value itself may be
+ * a second reference to the same box, as in `s += s`), grow it in
+ * place with doubling capacity instead of copying the whole string on
+ * every iteration — that turns the classic build-a-string loop from
+ * O(n^2) copying into amortized O(1) per append in BOTH engines.
+ * Returns 1 when handled; 0 falls back to the ordinary concat path
+ * (which also produces the proper mutability/type errors). */
+static int str_append_to_slot(Value *slot, Value *rv) {
+    if (slot->type != VT_STRING || !slot->s ||
+        rv->type != VT_STRING || !rv->s) return 0;
+    char *old = slot->s;
+    RoStrBox *hb = str_box_of(old);
+    int self_alias = (rv->s == old);
+    if (hb->refcount - (self_alias ? 1 : 0) != 1) return 0;
+    int64_t oc = str_cplen_of(old);
+    int64_t tc = self_alias ? oc : str_cplen_of(rv->s);
+    int64_t tl = str_bytelen_of(rv->s);
+    int64_t toff = self_alias ? hb->len : -1;
+    if (hb->len + tl > hb->cap) {
+        int64_t ncap = (hb->len + tl) * 2 + 16;
+        RoStrBox *nb = xrealloc(hb, sizeof(RoStrBox) + (size_t)ncap + 1);
+        hb = nb;
+        slot->s = hb->data;
+        if (self_alias) rv->s = hb->data;   /* keep the caller's ref valid for val_free */
+    }
+    char *dst = hb->data + hb->len;
+    const char *src = self_alias ? hb->data + toff : rv->s;
+    memcpy(dst, src, (size_t)tl);
+    hb->len += tl;
+    hb->cplen = oc + tc;
+    hb->data[hb->len] = '\0';
+    return 1;
+}
+
+static int try_str_append_binding(Binding *b, Value *rv) {
+    if (!b->is_mutable || b->shared_cell) return 0;
+    if (b->decl_type && strcmp(b->decl_type, "string") != 0 &&
+        strcmp(b->decl_type, "str") != 0) return 0;
+    return str_append_to_slot(&b->val, rv);
+}
+
+/* `obj.field += t` / `xs[i] += t` (plain-variable array): same sole-owner
+ * append on the field/element slot. Any check that fails returns 0 and
+ * the ordinary path runs (re-evaluating the target exactly as
+ * assign_to_field/assign_to_index already do, and raising the proper
+ * mutability/range errors from there). */
+static int try_str_append_target(Expr *target, Frame *fr, Value *rv, int line) {
+    if (rv->type != VT_STRING || !rv->s) return 0;
+    if (target->kind == EX_INDEX) {
+        if (target->left->kind != EX_VAR) return 0;
+        Binding *b = lookup_binding(fr, target->left->name);
+        if (!b || b->shared_cell || !b->is_mutable ||
+            b->val.type != VT_ARRAY || !b->val.arr) return 0;
+        Value iv = eval_expr(target->right, fr);
+        int64_t idx = index_value(&iv, line);
+        val_free(&iv);
+        ArrObj *arr = b->val.arr;
+        if (idx < 0 || idx >= arr->count) return 0;
+        return str_append_to_slot(&arr->elems[idx], rv);
+    }
+    if (target->kind == EX_FIELD) {
+        Value base = eval_expr(target->left, fr);
+        if (base.type != VT_OBJECT || !base.obj) { val_free(&base); return 0; }
+        FieldRuntime *f = find_field_cached(target, base.obj, target->name);
+        if (!f) { val_free(&base); return 0; }
+        int allowed = f->is_mutable;
+        if (!allowed && target->left->kind == EX_VAR &&
+            strcmp(target->left->name, "self") == 0) {
+            Binding *sb = lookup_binding(fr, "self");
+            if (sb && sb->is_mutable) allowed = 1;
+        }
+        if (!allowed) { val_free(&base); return 0; }
+        if (f->decl_type && strcmp(f->decl_type, "string") != 0 &&
+            strcmp(f->decl_type, "str") != 0) { val_free(&base); return 0; }
+        int done = str_append_to_slot(&f->val, rv);
+        val_free(&base);
+        return done;
+    }
+    return 0;
+}
+
 static void assign_to_binding(Binding *b, const Value *newval, int line, const char *name) {
     if (!b->is_mutable)
         fail_at(line, "cannot assign to immutable variable '%s' "
@@ -17934,7 +19563,7 @@ static void assign_to_field(Expr *target, Frame *fr, const Value *newval, int li
         fail_at(line, "cannot assign field '%s' of a %s value (fields belong to class objects)",
                 target->name, val_type_name(base.type));
     Obj *o = base.obj;
-    FieldRuntime *f = find_field_runtime(o, target->name);
+    FieldRuntime *f = find_field_cached(target, o, target->name);
     if (!f) {
         ClassDef *cd = find_class(o->class_name);
         fail_at(line, "class '%s' has no field '%s' (fields: %s)",
@@ -19125,7 +20754,7 @@ static int exec_stmt(Stmt *s, Frame *fr) {
                     exit((int)code);
                 }
                 case SYS_ARGUMENTS: {
-                    ArrObj *arr = xmalloc(sizeof(ArrObj));
+                    ArrObj *arr = arr_new();
                     int n = g_argc > 1 ? g_argc - 1 : 0;
                     arr->count = n;
                     arr->cap = n;
@@ -19356,7 +20985,7 @@ static int exec_stmt(Stmt *s, Frame *fr) {
                 }
                 case SYS_WALK_FOLDER: {
                     char *path = esp_eval_string(s->expr, fr, s->line);
-                    ArrObj *arr = xmalloc(sizeof(ArrObj));
+                    ArrObj *arr = arr_new();
                     arr->count = 0;
                     arr->cap = 0;
                     arr->refcount = 1;
@@ -19524,7 +21153,7 @@ static int exec_stmt(Stmt *s, Frame *fr) {
                     break;
                 }
                 case CONC_GATHER: {
-                    ArrObj *arr = xmalloc(sizeof(ArrObj));
+                    ArrObj *arr = arr_new();
                     arr->count = s->conc_name_count;
                     arr->cap = s->conc_name_count;
                     arr->refcount = 1;
@@ -20074,7 +21703,7 @@ static int exec_stmt(Stmt *s, Frame *fr) {
                     if (hv.type != VT_HASHER || !hv.hash)
                         hash_die("state", "expected a hasher variable");
                     hash_finish(hv.hash);
-                    ArrObj *arr = xmalloc(sizeof(ArrObj));
+                    ArrObj *arr = arr_new();
                     arr->count = hv.hash->dlen;
                     arr->cap = hv.hash->dlen;
                     arr->refcount = 1;
@@ -20173,7 +21802,7 @@ static int exec_stmt(Stmt *s, Frame *fr) {
                     int64_t n = 0;
                     double *vals = ai_embed(txt, &n);
                     free(txt);
-                    ArrObj *arr = xmalloc(sizeof(ArrObj));
+                    ArrObj *arr = arr_new();
                     arr->count = (int)n;
                     arr->cap = (int)n;
                     arr->refcount = 1;
@@ -20444,7 +22073,7 @@ static int exec_stmt(Stmt *s, Frame *fr) {
             char *host = esp_eval_string(s->expr, fr, s->line);
             int64_t lo = esp_eval_int(s->range_start, fr);
             int64_t hi = esp_eval_int(s->range_end, fr);
-            ArrObj *arr = xmalloc(sizeof(ArrObj));
+            ArrObj *arr = arr_new();
             arr->count = 0; arr->cap = 0; arr->refcount = 1;
             g_live_arrays++;
             arr->elems = NULL;
@@ -20571,6 +22200,19 @@ static int exec_stmt(Stmt *s, Frame *fr) {
                 if (s->op != T_ASSIGN) {
                     Value cur = eval_expr(s->target, fr);
                     rv = eval_expr(s->expr, fr);
+                    if (s->op == T_PLUSEQ) {
+                        /* cur's clone is an extra reference to the slot's
+                         * string box; drop it so the sole-owner append
+                         * check sees the true alias count. The fallback
+                         * below re-evaluates the target (assign_to_field /
+                         * assign_to_index re-evaluate the base anyway). */
+                        val_free(&cur);
+                        if (try_str_append_target(s->target, fr, &rv, s->line)) {
+                            val_free(&rv);
+                            return FLOW_NORMAL;
+                        }
+                        cur = eval_expr(s->target, fr);
+                    }
                     rv = apply_binary(compound_op_to_binary(s->op), cur, rv, s->line);
                 } else {
                     rv = eval_expr(s->expr, fr);
@@ -20597,6 +22239,10 @@ static int exec_stmt(Stmt *s, Frame *fr) {
             Value rv = eval_expr(s->expr, fr);
             g_rt_expected = save_hint4;
             free(hint_owned);
+            if (s->op == T_PLUSEQ && try_str_append_binding(b, &rv)) {
+                val_free(&rv);
+                return FLOW_NORMAL;
+            }
             if (s->op != T_ASSIGN) {
                 Value cur = val_clone(&b->val);
                 rv = apply_binary(compound_op_to_binary(s->op), cur, rv, s->line);
@@ -20704,7 +22350,7 @@ static int exec_stmt(Stmt *s, Frame *fr) {
             if (!is_arr && !is_str)
                 fail_at(s->line, "for-in iteration needs an array or string, got %s",
                         val_type_name(coll.type));
-            int count = is_arr ? coll.arr->count : (int)utf8_len(coll.s);
+            int count = is_arr ? coll.arr->count : (int)str_cplen_of(coll.s);
             Scope *parent = fr->scope;
             fr->scope = scope_new(parent);
             int result = FLOW_NORMAL;
@@ -20907,7 +22553,17 @@ static void run_defers(Frame *fr) {
 
 static Value call_function_internal(const char *name, Value *args, int argc, int line,
                                     const Value *self_obj) {
-    FuncDef *fn = find_function(name);
+    return call_function_internal2(name, -1, args, argc, line, self_obj);
+}
+
+static Value call_function_internal2(const char *name, int func_idx, Value *args, int argc, int line,
+                                     const Value *self_obj) {
+    FuncDef *fn = NULL;
+    if (func_idx >= 0 && g_prog && func_idx < g_prog->func_count &&
+        strcmp(g_prog->funcs[func_idx].name, name) == 0)
+        fn = &g_prog->funcs[func_idx];
+    else
+        fn = find_function(name);
     if (!fn) {
         /* Calling a class name constructs an object: Point(3, 4) */
         ClassDef *cd = find_class(name);
@@ -21215,6 +22871,14 @@ static void validate_expr(Expr *e) {
     if (e->kind == EX_CALL && is_map_builtin(e->name) && !g_prog->imported_map)
         fail_at(e->line, "'%s' needs the map import; add this line at the top of the file:\n"
                          "    rolang::import::<map>", e->name);
+    if (e->kind == EX_CALL && is_backend_builtin(e->name) && !g_prog->imported_backend)
+        fail_at(e->line, "'%s' needs the backend import; add this line at the top of the file:\n"
+                         "    rolang::import::<backend>", e->name);
+    if (e->kind == EX_CALL && is_webdev_builtin(e->name) &&
+        (!g_prog->imported_web_dev || !g_prog->imported_code))
+        fail_at(e->line, "'build_web_page' needs BOTH the code mod and the web_dev mod; add these lines at the top of the file:\n"
+                         "    rolang::mod::<code>\n"
+                         "    rolang::mod::<web_dev>");
     if (e->kind == EX_CALL && strcmp(e->name, "name_and_start_wifi") == 0 && !g_prog->imported_wifi)
         fail_at(e->line, "'name_and_start_wifi' needs the wifi import; add this line at the top of the file:\n"
                          "    rolang::import::<wifi>");
@@ -22795,6 +24459,139 @@ static char *ct_check_expr(Expr *e) {
                     fail_at(e->line, "function 'make_uuid' takes 0 argument(s) but %d were given", e->argc);
                 return xstrdup("string");
             }
+            if (is_webdev_builtin(e->name)) {
+                if (e->argc != 3)
+                    fail_at(e->line, "function 'build_web_page' takes 3 argument(s) (html, css, javascript) but %d were given", e->argc);
+                char **at = ct_check_args(e);
+                for (int i = 0; i < e->argc; i++)
+                    ct_check_assignable_c(at[i], "code", e->line, e->col, "argument");
+                return xstrdup("code");
+            }
+            if (is_backend_builtin(e->name)) {
+                /* Arity + argument types per builtin; returns the
+                 * RoLang type the call produces. */
+                const char *nm = e->name;
+                int want;
+                const char *ret = "void";
+                if (strcmp(nm, "create_backend") == 0) { want = 0; ret = "i64"; }
+                else if (strcmp(nm, "request_method") == 0 || strcmp(nm, "request_path") == 0 ||
+                         strcmp(nm, "request_body") == 0 || strcmp(nm, "request_ip") == 0) { want = 0; ret = "string"; }
+                else if (strcmp(nm, "on_get") == 0 || strcmp(nm, "on_post") == 0 ||
+                         strcmp(nm, "on_put") == 0 || strcmp(nm, "on_delete") == 0 ||
+                         strcmp(nm, "on_patch") == 0) { want = 3; ret = "bool"; }
+                else if (strcmp(nm, "on_route") == 0) { want = 4; ret = "bool"; }
+                else if (strcmp(nm, "on_not_found") == 0) { want = 2; ret = "bool"; }
+                else if (strcmp(nm, "add_health_check") == 0) { want = 1; ret = "bool"; }
+                else if (strcmp(nm, "serve_files") == 0) { want = 3; ret = "bool"; }
+                else if (strcmp(nm, "listen_on") == 0) { want = 2; }
+                else if (strcmp(nm, "serve_requests") == 0) { want = 3; }
+                else if (strcmp(nm, "allow_any_origin") == 0 || strcmp(nm, "log_requests") == 0) { want = 1; }
+                else if (strcmp(nm, "require_api_key") == 0 || strcmp(nm, "limit_requests") == 0 ||
+                         strcmp(nm, "limit_body") == 0) { want = 2; }
+                else if (strcmp(nm, "request_param") == 0 || strcmp(nm, "request_query") == 0 ||
+                         strcmp(nm, "request_header") == 0) { want = 1; ret = "string"; }
+                else if (strcmp(nm, "request_query_or") == 0) { want = 2; ret = "string"; }
+                else if (strcmp(nm, "reply_text") == 0 || strcmp(nm, "reply_json") == 0 ||
+                         strcmp(nm, "reply_error") == 0) { want = 2; }
+                else if (strcmp(nm, "reply_status") == 0 || strcmp(nm, "reply_redirect") == 0) { want = 1; }
+                else if (strcmp(nm, "reply_header") == 0) { want = 2; }
+                else if (strcmp(nm, "backend_get") == 0 || strcmp(nm, "backend_status") == 0) {
+                    want = 1;
+                    ret = strcmp(nm, "backend_get") == 0 ? "string" : "i64";
+                }
+                else if (strcmp(nm, "backend_post") == 0) { want = 2; ret = "string"; }
+                else { want = -1; }
+                if (want < 0 || e->argc != want)
+                    fail_at(e->line, "function '%s' takes %d argument(s) but %d were given",
+                            nm, want < 0 ? 0 : want, e->argc);
+                char **at = ct_check_args(e);
+                /* First argument is the backend handle for the app-taking calls. */
+                int takes_app = strcmp(nm, "create_backend") != 0 &&
+                    strcmp(nm, "request_method") != 0 && strcmp(nm, "request_path") != 0 &&
+                    strcmp(nm, "request_body") != 0 && strcmp(nm, "request_ip") != 0 &&
+                    strcmp(nm, "request_param") != 0 && strcmp(nm, "request_query") != 0 &&
+                    strcmp(nm, "request_query_or") != 0 && strcmp(nm, "request_header") != 0 &&
+                    strcmp(nm, "backend_get") != 0 && strcmp(nm, "backend_post") != 0 &&
+                    strcmp(nm, "backend_status") != 0 &&
+                    strncmp(nm, "reply_", 6) != 0 && strchr(nm, '_') != NULL &&
+                    (strncmp(nm, "on_", 3) == 0 || strcmp(nm, "listen_on") == 0 ||
+                     strcmp(nm, "serve_requests") == 0 || strcmp(nm, "allow_any_origin") == 0 ||
+                     strcmp(nm, "log_requests") == 0 || strcmp(nm, "require_api_key") == 0 ||
+                     strcmp(nm, "limit_requests") == 0 || strcmp(nm, "limit_body") == 0 ||
+                     strcmp(nm, "add_health_check") == 0 || strcmp(nm, "serve_files") == 0);
+                if (takes_app && e->argc >= 1)
+                    ct_check_assignable_c(at[0], "i64", e->line, e->col, "argument");
+                /* Handler-taking calls want a () -> void function
+                 * (named functions infer as fn()->void; accept both). */
+                {
+                    int hi = -1;
+                    if (strcmp(nm, "on_route") == 0) hi = 3;
+                    else if (strcmp(nm, "on_not_found") == 0) hi = 1;
+                    else if (strncmp(nm, "on_", 3) == 0) hi = 2;
+                    if (hi >= 0 && e->argc > hi) {
+                        const char *ht = at[hi];
+                        if (strcmp(ht, "() -> void") != 0 && strcmp(ht, "fn()->void") != 0)
+                            fail_atc_code(4, e->line, e->col,
+                                          "error[type]: argument: type mismatch, expected () -> void but got %s", ht);
+                    }
+                }
+                /* String-typed arguments by position for the common shapes. */
+                if (strcmp(nm, "on_get") == 0 || strcmp(nm, "on_post") == 0 ||
+                    strcmp(nm, "on_put") == 0 || strcmp(nm, "on_delete") == 0 ||
+                    strcmp(nm, "on_patch") == 0) {
+                    if (e->argc >= 2) ct_check_assignable_c(at[1], "string", e->line, e->col, "argument");
+                } else if (strcmp(nm, "on_route") == 0) {
+                    if (e->argc >= 3) {
+                        ct_check_assignable_c(at[1], "string", e->line, e->col, "argument");
+                        ct_check_assignable_c(at[2], "string", e->line, e->col, "argument");
+                    }
+                } else if (strcmp(nm, "serve_files") == 0) {
+                    if (e->argc >= 3) {
+                        ct_check_assignable_c(at[1], "string", e->line, e->col, "argument");
+                        ct_check_assignable_c(at[2], "string", e->line, e->col, "argument");
+                    }
+                } else if (strcmp(nm, "require_api_key") == 0) {
+                    if (e->argc >= 2) ct_check_assignable_c(at[1], "string", e->line, e->col, "argument");
+                } else if (strcmp(nm, "limit_requests") == 0 || strcmp(nm, "limit_body") == 0 ||
+                           strcmp(nm, "listen_on") == 0 || strcmp(nm, "serve_requests") == 0) {
+                    if (e->argc >= 2) ct_check_assignable_c(at[1], "i64", e->line, e->col, "argument");
+                    if (strcmp(nm, "serve_requests") == 0 && e->argc >= 3)
+                        ct_check_assignable_c(at[2], "i64", e->line, e->col, "argument");
+                } else if (strcmp(nm, "request_param") == 0 || strcmp(nm, "request_query") == 0 ||
+                           strcmp(nm, "request_header") == 0) {
+                    if (e->argc >= 1) ct_check_assignable_c(at[0], "string", e->line, e->col, "argument");
+                } else if (strcmp(nm, "request_query_or") == 0) {
+                    if (e->argc >= 2) {
+                        ct_check_assignable_c(at[0], "string", e->line, e->col, "argument");
+                        ct_check_assignable_c(at[1], "string", e->line, e->col, "argument");
+                    }
+                } else if (strcmp(nm, "reply_header") == 0) {
+                    if (e->argc >= 2) {
+                        ct_check_assignable_c(at[0], "string", e->line, e->col, "argument");
+                        ct_check_assignable_c(at[1], "string", e->line, e->col, "argument");
+                    }
+                } else if (strcmp(nm, "reply_text") == 0 || strcmp(nm, "reply_error") == 0) {
+                    if (e->argc >= 2) {
+                        ct_check_assignable_c(at[0], "i64", e->line, e->col, "argument");
+                        ct_check_assignable_c(at[1], "string", e->line, e->col, "argument");
+                    }
+                } else if (strcmp(nm, "reply_json") == 0) {
+                    if (e->argc >= 1) ct_check_assignable_c(at[0], "i64", e->line, e->col, "argument");
+                    /* argument 1: any JSON-serializable value */
+                } else if (strcmp(nm, "reply_status") == 0) {
+                    if (e->argc >= 1) ct_check_assignable_c(at[0], "i64", e->line, e->col, "argument");
+                } else if (strcmp(nm, "reply_redirect") == 0) {
+                    if (e->argc >= 1) ct_check_assignable_c(at[0], "string", e->line, e->col, "argument");
+                } else if (strcmp(nm, "backend_get") == 0 || strcmp(nm, "backend_status") == 0) {
+                    if (e->argc >= 1) ct_check_assignable_c(at[0], "string", e->line, e->col, "argument");
+                } else if (strcmp(nm, "backend_post") == 0) {
+                    if (e->argc >= 2) {
+                        ct_check_assignable_c(at[0], "string", e->line, e->col, "argument");
+                        ct_check_assignable_c(at[1], "string", e->line, e->col, "argument");
+                    }
+                }
+                return xstrdup(ret);
+            }
             if (is_map_builtin(e->name)) {
                 if (strcmp(e->name, "make_map") == 0) {
                     if (e->argc != 0)
@@ -23668,6 +25465,17 @@ static void ct_check_stmt(Stmt *s) {
             return;
         }
         case ST_CODE_BLOCK: {
+            if (!g_prog->imported_code && s->name &&
+                (strcmp(s->name, "html") == 0 || strcmp(s->name, "css") == 0 ||
+                 strcmp(s->name, "javascript") == 0)) {
+                if (g_prog->imported_web_dev)
+                    fail_at(s->line, "web start_coding blocks need the code mod as well as the web_dev mod; add this line at the top of the file:\n"
+                                     "    rolang::mod::<code>");
+                fail_at(s->line, "start_coding(\"%s\") blocks need the code mod; add this line at the top of the file:\n"
+                                 "    rolang::mod::<code>\n"
+                                 "For the live web page preview, also add:\n"
+                                 "    rolang::mod::<web_dev>", s->name);
+            }
             if (!g_prog->imported_code)
                 fail_at(s->line, "start_coding blocks need the code mod; add this line at the top of the file:\n"
                                  "    rolang::mod::<code>");
@@ -25708,9 +27516,11 @@ static Program load_recursive(const char *path, const char *provenance, LoadSet 
         prog.imported_http |= sub.imported_http;
         prog.imported_uuid |= sub.imported_uuid;
         prog.imported_map |= sub.imported_map;
+        prog.imported_backend |= sub.imported_backend;
         prog.imported_catch_error |= sub.imported_catch_error;
         prog.imported_colorgirl |= sub.imported_colorgirl;
         prog.imported_flipper |= sub.imported_flipper;
+        prog.imported_web_dev |= sub.imported_web_dev;
         free(candidate);
     }
 
@@ -26768,7 +28578,7 @@ static int do_fmt(const char *path, int check_only, int to_stdout) {
 
 typedef struct {
     int funcs, classes, enums, ifaces, tops;
-    int qk, er, io, lx, ci, gu, so, esp, ard, rpi, fs, ai, sq, sy, co, ha, js, cc, tm, wf, bl, fl, rx, cz, ht, uu, mp, ce, cg;
+    int qk, er, io, lx, ci, gu, so, esp, ard, rpi, fs, ai, sq, sy, co, ha, js, cc, tm, wf, bl, fl, rx, cz, ht, uu, mp, ce, cg, bk, wd;
 } ReplSnap;
 
 static ReplSnap g_repl_snap;
@@ -26805,9 +28615,11 @@ static void repl_snapshot(Program *p) {
     g_repl_snap.ht = p->imported_http;
     g_repl_snap.uu = p->imported_uuid;
     g_repl_snap.mp = p->imported_map;
+    g_repl_snap.bk = p->imported_backend;
     g_repl_snap.fl = p->imported_flipper;
     g_repl_snap.ce = p->imported_catch_error;
     g_repl_snap.cg = p->imported_colorgirl;
+    g_repl_snap.wd = p->imported_web_dev;
 }
 
 static void repl_rollback(Program *p) {
@@ -26842,8 +28654,10 @@ static void repl_rollback(Program *p) {
     p->imported_http = g_repl_snap.ht;
     p->imported_uuid = g_repl_snap.uu;
     p->imported_map = g_repl_snap.mp;
+    p->imported_backend = g_repl_snap.bk;
     p->imported_catch_error = g_repl_snap.ce;
     p->imported_colorgirl = g_repl_snap.cg;
+    p->imported_web_dev = g_repl_snap.wd;
     p->imported_flipper = g_repl_snap.fl;
 }
 
@@ -28246,6 +30060,14 @@ static void lsp_emit_completions(StrBuf *sb, const char *txt, int *first_io) {
         {"http", 3, {"http_get", "http_post", "http_status", NULL}},
         {"uuid", 3, {"make_uuid", NULL}},
         {"map", 3, {"make_map", "map_put", "map_get", "map_get_or", "map_has", "map_delete", "map_len", "map_keys", NULL}},
+        {"backend", 3, {"create_backend", "on_get", "on_post", "on_put", "on_delete", "on_patch",
+                        "on_route", "on_not_found", "listen_on", "serve_requests", "allow_any_origin",
+                        "log_requests", "require_api_key", "limit_requests", "limit_body",
+                        "add_health_check", "serve_files", NULL}},
+        {"backend", 3, {"request_method", "request_path", "request_param", "request_query",
+                        "request_query_or", "request_header", "request_body", "request_ip",
+                        "reply_text", "reply_json", "reply_error", "reply_status", "reply_header",
+                        "reply_redirect", "backend_get", "backend_post", "backend_status", NULL}},
         {"catch_error", 3, {"catch_error", "end_catch", NULL}},
         {"colorgirl", 3, {"color_black", "color_red", "color_green", "color_yellow", "color_blue", "color_magenta", "color_cyan", "color_white", "color_bright_black", "color_bright_red", "color_bright_green", "color_bright_yellow", "color_bright_blue", "color_bright_magenta", "color_bright_cyan", "color_bright_white", NULL}},
         {"colorgirl", 3, {"color_bg_black", "color_bg_red", "color_bg_green", "color_bg_yellow", "color_bg_blue", "color_bg_magenta", "color_bg_cyan", "color_bg_white", "color_bg_bright_black", "color_bg_bright_red", "color_bg_bright_green", "color_bg_bright_yellow", "color_bg_bright_blue", "color_bg_bright_magenta", "color_bg_bright_cyan", "color_bg_bright_white", NULL}},
@@ -28263,6 +30085,7 @@ static void lsp_emit_completions(StrBuf *sb, const char *txt, int *first_io) {
                             "file name of", "is file", "is folder", "run command",
                             "rolang version", "home folder", "sleep", NULL}},
         {"code", 3, {"start_coding", "end_code", NULL}},
+        {"web_dev", 3, {"build_web_page", NULL}},
     };
     for (size_t b = 0; b < sizeof(builtins) / sizeof(builtins[0]); b++) {
         if (txt && !lsp_doc_imports(txt, builtins[b].import)) continue;
@@ -28443,7 +30266,7 @@ static void lsp_emit_signature_help(StrBuf *sb, const char *txt, size_t cursor) 
     }
 
     /* Builtin signatures first. */
-    struct { const char *name; const char *label; const char *params[4]; } known[] = {
+    struct { const char *name; const char *label; const char *params[6]; } known[] = {
         {"prt_", "prt_(format: str, ...)", {"format: str", "...", NULL}},
         {"prt", "prt_(format: str, ...)", {"format: str", "...", NULL}},
         {"eprt_", "eprt_(format: str, ...)", {"format: str", "...", NULL}},
@@ -28463,6 +30286,7 @@ static void lsp_emit_signature_help(StrBuf *sb, const char *txt, size_t cursor) 
         {"ex_cmd", "ex_cmd?(cmd: str)", {"cmd: str", NULL}},
         {"open_database", "open_database(path: str)", {"path: str", NULL}},
         {"start_coding", "start_coding(name: str)", {"name: str", NULL}},
+        {"build_web_page", "build_web_page(html: code, css: code, javascript: code) -> code", {"html: code", "css: code", "javascript: code", NULL}},
         {"ok", "ok(value)", {"value", NULL}},
         {"regex_match", "regex_match(text: str, pattern: str) -> bool", {"text: str", "pattern: str", NULL}},
         {"regex_find", "regex_find(text: str, pattern: str) -> [string]", {"text: str", "pattern: str", NULL}},
@@ -28481,6 +30305,40 @@ static void lsp_emit_signature_help(StrBuf *sb, const char *txt, size_t cursor) 
         {"map_delete", "map_delete(m: map, key: str) -> bool", {"m: map", "key: str", NULL}},
         {"map_len", "map_len(m: map) -> i64", {"m: map", NULL}},
         {"map_keys", "map_keys(m: map) -> [string]", {"m: map", NULL}},
+        {"create_backend", "create_backend() -> i64", {NULL}},
+        {"on_get", "on_get(app: i64, route: str, handler) -> bool", {"app: i64", "route: str", "handler", NULL}},
+        {"on_post", "on_post(app: i64, route: str, handler) -> bool", {"app: i64", "route: str", "handler", NULL}},
+        {"on_put", "on_put(app: i64, route: str, handler) -> bool", {"app: i64", "route: str", "handler", NULL}},
+        {"on_delete", "on_delete(app: i64, route: str, handler) -> bool", {"app: i64", "route: str", "handler", NULL}},
+        {"on_patch", "on_patch(app: i64, route: str, handler) -> bool", {"app: i64", "route: str", "handler", NULL}},
+        {"on_route", "on_route(app: i64, method: str, route: str, handler) -> bool", {"app: i64", "method: str", "route: str", "handler", NULL}},
+        {"on_not_found", "on_not_found(app: i64, handler) -> bool", {"app: i64", "handler", NULL}},
+        {"listen_on", "listen_on(app: i64, port: i64)", {"app: i64", "port: i64", NULL}},
+        {"serve_requests", "serve_requests(app: i64, port: i64, count: i64)", {"app: i64", "port: i64", "count: i64", NULL}},
+        {"allow_any_origin", "allow_any_origin(app: i64)", {"app: i64", NULL}},
+        {"log_requests", "log_requests(app: i64)", {"app: i64", NULL}},
+        {"require_api_key", "require_api_key(app: i64, key: str)", {"app: i64", "key: str", NULL}},
+        {"limit_requests", "limit_requests(app: i64, per_minute: i64)", {"app: i64", "per_minute: i64", NULL}},
+        {"limit_body", "limit_body(app: i64, bytes: i64)", {"app: i64", "bytes: i64", NULL}},
+        {"add_health_check", "add_health_check(app: i64) -> bool", {"app: i64", NULL}},
+        {"serve_files", "serve_files(app: i64, route_prefix: str, folder: str) -> bool", {"app: i64", "route_prefix: str", "folder: str", NULL}},
+        {"request_method", "request_method() -> string", {NULL}},
+        {"request_path", "request_path() -> string", {NULL}},
+        {"request_param", "request_param(name: str) -> string", {"name: str", NULL}},
+        {"request_query", "request_query(name: str) -> string", {"name: str", NULL}},
+        {"request_query_or", "request_query_or(name: str, fallback: str) -> string", {"name: str", "fallback: str", NULL}},
+        {"request_header", "request_header(name: str) -> string", {"name: str", NULL}},
+        {"request_body", "request_body() -> string", {NULL}},
+        {"request_ip", "request_ip() -> string", {NULL}},
+        {"reply_text", "reply_text(status: i64, text: str)", {"status: i64", "text: str", NULL}},
+        {"reply_json", "reply_json(status: i64, value)", {"status: i64", "value", NULL}},
+        {"reply_error", "reply_error(status: i64, message: str)", {"status: i64", "message: str", NULL}},
+        {"reply_status", "reply_status(status: i64)", {"status: i64", NULL}},
+        {"reply_header", "reply_header(name: str, value: str)", {"name: str", "value: str", NULL}},
+        {"reply_redirect", "reply_redirect(location: str)", {"location: str", NULL}},
+        {"backend_get", "backend_get(url: str) -> string", {"url: str", NULL}},
+        {"backend_post", "backend_post(url: str, data: str) -> string", {"url: str", "data: str", NULL}},
+        {"backend_status", "backend_status(url: str) -> i64", {"url: str", NULL}},
         {"sprint", "sprint(format: str, ...) -> string", {"format: str", "...", NULL}},
         {"catch_error", "catch_error(main)", {"main", NULL}},
         {"end_catch", "end_catch(main)", {"main", NULL}},
@@ -30649,6 +32507,7 @@ static void print_usage(FILE *out) {
         "  rolang lsp                language server (stdio, diagnostics)\n"
         "  rolang compile <file.ro> -o <prog>  compile to a native binary (via C)\n"
         "  rolang compile <file.ro> --emit-c <file.c>  emit C source only\n"
+        "  rolang preview <file.ro> [-o out.html|--stdout]  build the web_dev page to HTML (the IDE's Web Dev live preview, headless)\n"
         "    compile flags: -O0|-O1|-O2|-O3|-Os (default -O2), -g, --cc <cmd>, --cflags \"<flags>\"\n"
         "    generic entry point: --main-types \"T1,T2\" (run/check/compile; for stack->main<T>(...))\n"
         "  rolang --version          print the version\n"
@@ -30662,7 +32521,7 @@ static void print_usage(FILE *out) {
         "    rolang::import::<CLI>        enables cli/command/flag/option/argument blocks\n"
         "    rolang::import::<GUI>        enables window/label/button/entry/checkbox blocks\n"
         "    rolang::import::<socket>     enables set_client/set_server blocks and hostname()\n"
-        "Mods (rolang::mod::<name>): esp32, arduino, raspberrypi, code, flipper, colorgirl -- device/foreign blocks (SPEC 10.9-10.11, 10.14, 10.21) and ANSI color variables (SPEC 10.30)\n"
+        "Mods (rolang::mod::<name>): esp32, arduino, raspberrypi, code, flipper, colorgirl, web_dev -- device/foreign blocks (SPEC 10.9-10.11, 10.14, 10.21), ANSI color variables (SPEC 10.30) and live web pages (SPEC 10.32)\n"
         "    rolang::import::<filesys>    enables create_file/write_file/write_file_newline and friends\n"
         "    rolang::import::<ai>         enables ask/stream/embed/similarity AI statements\n"
         "    rolang::import::<sql>        enables open_database/create table/insert/select... statements\n"
@@ -30678,6 +32537,7 @@ static void print_usage(FILE *out) {
         "    rolang::import::<http>       enables http_get/http_post/http_status (libcurl)\n"
         "    rolang::import::<uuid>       enables make_uuid()\n"
         "    rolang::import::<map>        enables make_map/map_put/map_get/map_has/map_delete/map_len/map_keys\n"
+        "    rolang::import::<backend>    enables REST servers and microservice clients: create_backend/on_get/on_post/listen_on/request_*/reply_*\n"
         "    rolang::import::<catch_error> enables catch_error(main); ... end_catch(main); (report every error before anything runs)\n",
         ROLANG_VERSION);
 }
@@ -30867,6 +32727,105 @@ int main(int argc, char **argv) {
         if (argc != 2) { fprintf(stderr, "Usage: rolang lsp\n"); return 2; }
         return do_lsp();
     }
+    if (strcmp(cmd, "preview") == 0) {
+        /* rolang preview <file.ro|project> [-o out.html | --stdout]
+         * Runs the program with the web preview pointed at out.html
+         * (default: the source path with .html); build_web_page writes
+         * the bound page there. --stdout prints the last page instead.
+         * The program's own stdout is discarded in both modes (errors
+         * still go to stderr). This is the headless twin of RoStudio's
+         * Web Dev live preview pane. */
+        const char *psrc = NULL, *pout = NULL;
+        int pstdout = 0;
+        g_main_instantiate = 1;
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) pout = argv[++i];
+            else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) pout = argv[++i];
+            else if (strncmp(argv[i], "--out=", 6) == 0 && argv[i][6]) pout = argv[i] + 6;
+            else if (strcmp(argv[i], "--stdout") == 0) pstdout = 1;
+            else if (!psrc && argv[i][0] != '-') psrc = argv[i];
+            else { fprintf(stderr, "rolang preview: unexpected argument '%s'\n", argv[i]); return 2; }
+        }
+        if (!psrc || (pout && pstdout)) {
+            fprintf(stderr, "Usage: rolang preview <file.ro|project-dir> [-o out.html | --stdout]\n");
+            return 2;
+        }
+        {
+            char *rp = resolve_project_entry(psrc);
+            if (rp) {
+                psrc = rp;
+            } else {
+                struct stat st;
+                if (stat(psrc, &st) == 0 && S_ISDIR(st.st_mode)) {
+                    fprintf(stderr, "rolang: no rolang.toml in '%s' (run in a project dir "
+                                    "or pass a .ro file)\n", psrc);
+                    return 1;
+                }
+            }
+        }
+        static char defout[1200];
+        if (!pstdout && !pout) {
+            snprintf(defout, sizeof defout, "%s", psrc);
+            size_t n = strlen(defout);
+            if (n >= 3 && strcmp(defout + n - 3, ".ro") == 0) defout[n - 3] = 0;
+            strncat(defout, ".html", sizeof defout - strlen(defout) - 1);
+            pout = defout;
+        }
+        if (!pstdout) g_web_preview_path = xstrdup(pout);
+        Program prog = load_program(psrc);
+        g_prog = &prog;
+        validate_program(&prog);
+        catch_cli_finish(&prog, psrc);
+        FuncDef *pmfn = find_function("main");
+        if (!pmfn)
+            fail_at(1, "no entry point found (every RoLang program needs: stack->main() { ... })");
+        if (pmfn->param_count != 0)
+            fail_at(pmfn->line, "'main' must not take arguments in RoLang: stack->main() { ... }");
+        char *entry_name = xstrdup("main");
+        int entry_line = pmfn->line;
+        if (g_main_instantiate && pmfn->type_param_count > 0) {
+            FuncDef *cl = instantiate_func_with_args(pmfn, g_main_type_args,
+                                                     g_main_type_arg_count);
+            if (cl) {
+                free(entry_name);
+                entry_name = xstrdup(cl->name);
+                entry_line = cl->line;
+            }
+        }
+        int saved_fd = -1, redirected = 0;
+        fflush(stdout);
+#ifndef _WIN32
+        {
+            int devnull = open("/dev/null", O_WRONLY);
+            if (devnull >= 0) {
+                saved_fd = dup(STDOUT_FILENO);
+                if (saved_fd >= 0 && dup2(devnull, STDOUT_FILENO) >= 0) redirected = 1;
+                close(devnull);
+                if (!redirected && saved_fd >= 0) { close(saved_fd); saved_fd = -1; }
+            }
+        }
+#endif
+        int pcode = run_on_big_stack(&prog, entry_name, entry_line);
+        fflush(stdout);
+#ifndef _WIN32
+        if (redirected && saved_fd >= 0) {
+            dup2(saved_fd, STDOUT_FILENO);
+            close(saved_fd);
+        }
+#endif
+        (void)redirected;
+        if (pcode != 0) return pcode;
+        if (!g_web_page_built) {
+            fprintf(stderr, "rolang preview: the program did not build a page -- call build_web_page(html, css, javascript) (needs rolang::mod::<code> and rolang::mod::<web_dev>)\n");
+            return 1;
+        }
+        if (pstdout) {
+            fputs(g_web_last_page ? g_web_last_page : "", stdout);
+        } else {
+            printf("Wrote %s (RoLang %s)\n", pout, ROLANG_VERSION);
+        }
+        return 0;
+    }
     if (strcmp(cmd, "compile") == 0) {
         /* rolang compile <file.ro> -o <prog> [--cc cc] [--keep-c <file.c>]
          * rolang compile <file.ro> --emit-c <file.c> */
@@ -30956,8 +32915,8 @@ int main(int argc, char **argv) {
         sh_quote(qcpath, sizeof qcpath, cpath);
         snprintf(cmdline, sizeof cmdline, "%s -std=c11 %s %s %s -w -o %s %s %s -lm %s",
                  cc, opt, gen_g ? "-g" : "", cflags ? cflags : "", qout,
-                 (prog.imported_gui || prog.imported_socket || prog.imported_sql || prog.imported_hashit || prog.imported_compress || prog.imported_http || prog.imported_regex) ? "-ldl" : "", qcpath,
-                 (prog.imported_concurrency || prog.imported_time) ? "-pthread" : "");
+                 (prog.imported_gui || prog.imported_socket || prog.imported_sql || prog.imported_hashit || prog.imported_compress || prog.imported_http || prog.imported_backend || prog.imported_regex) ? "-ldl" : "", qcpath,
+                 (prog.imported_concurrency || prog.imported_time || prog.imported_backend) ? "-pthread" : "");
         fflush(stdout);
         int rc = system(cmdline);
         if (own_tmp) unlink(cpath);
@@ -31073,13 +33032,14 @@ int main(int argc, char **argv) {
             printf("{\"file\": \"%s\", \"ok\": true}\n", path);
             return 0;
         }
-        printf("%s: ok (RoLang %s, %d function(s)%s%s%s%s%s)\n", path, ROLANG_VERSION,
+        printf("%s: ok (RoLang %s, %d function(s)%s%s%s%s%s%s)\n", path, ROLANG_VERSION,
                prog.func_count,
                prog.imported_quickprt ? ", quickprt imported" : "",
                prog.imported_errors ? ", errors imported" : "",
                prog.imported_io ? ", io imported" : "",
                prog.imported_linux ? ", linux imported" : "",
-               prog.imported_catch_error ? ", catch_error imported" : "");
+               prog.imported_catch_error ? ", catch_error imported" : "",
+               prog.imported_web_dev ? ", web_dev imported" : "");
         return 0;
     }
 

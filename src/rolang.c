@@ -8428,6 +8428,7 @@ static ValType type_enum_from_name(const char *name) {
             if (strcmp(name, "json") == 0) return VT_JSON;
             return strcmp(name, "job") == 0 ? VT_JOB : VT_VOID;
         case 'l': return strcmp(name, "lock") == 0 ? VT_LOCK : VT_VOID;
+        case 'm': return strcmp(name, "map") == 0 ? VT_MAP : VT_VOID;
         case 'e': return strcmp(name, "event") == 0 ? VT_EVENT : VT_VOID;
         case 'q': return strcmp(name, "queue") == 0 ? VT_QUEUE : VT_VOID;
         default: return VT_VOID;

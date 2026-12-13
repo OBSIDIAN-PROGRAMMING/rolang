@@ -105,6 +105,9 @@ directory's `races.json`):
   won **100 in a row** (0.088s vs Rust 0.114s).
 - [`mandelbrot/`](mandelbrot/) — escape-time checksum: RoLang
   won **100 in a row** (0.010s vs C 0.019s).
+- [`hardmath/`](hardmath/) — difficult math in three escalating
+  rounds (fib + Mandelbrot + integer n-body): RoLang won
+  **100 in a row** in every round (round 3: 0.083s vs C 0.166s).
 - [`logshipper/`](logshipper/) — event dedupe shipper (last
   version per id): RoLang won **100 in a row** (0.318s vs C
   0.404s).
@@ -134,3 +137,22 @@ Ten systems-style programs, each raced to a 100-win streak
   **100 in a row** (0.271s vs C 0.428s).
 - [`errorrate/`](errorrate/) — combined-log error rates:
   in progress.
+
+## Torture suite (100 hostile reviewer attacks)
+
+[`torture100/`](torture100/) holds 100 small programs a hostile
+reviewer would run first — string rescans, copy-per-call array
+arguments, linear name lookup, closure creation in loops, and so on —
+each timed interpreted *and* compiled with byte-identical-output
+parity required (`python3 benchmarks/torture100/run_torture.py`).
+Latest full run: 100/100 pass, slowest interpreted case 1.84 s.
+
+## Import races (every import and mod, 1000 wins in a row)
+
+[`importrace/`](importrace/) races one workload per language feature
+against C, Go, Rust and Python equivalents (standard library only,
+byte-identical output required) and counts consecutive wins across
+all matchups — target 1000 in a row with zero losses
+(`python3 benchmarks/importrace/run_importrace.py`). See its README
+for coverage and documented exclusions (hardware-bound, external
+binary, compile-time-only, and simulated-device features).

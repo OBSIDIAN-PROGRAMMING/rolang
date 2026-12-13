@@ -675,10 +675,13 @@ RoLang comes with a little icon and full editor support in
   point `nvim-treesitter` at that directory for tree-sitter highlighting
   and folding. Regenerate the parser with `tree-sitter generate` there.
 - **VS Code extension** in [`editor/vscode/`](editor/vscode/) — TextMate
-  grammar, snippets, run/check/format commands, and an LSP client for
+  grammar, snippets, run/check/format/preview commands, and an LSP client for
   `rolang lsp` (diagnostics, hover, definition, completion, rename).
   Build with `npm install && npm run compile` there, then F5 or
-  `vsce package`.
+  `vsce package`. (Cursor picks the same extension up.)
+- **Emacs mode** in [`editor/emacs/rolang-mode.el`](editor/emacs/rolang-mode.el)
+  — keywords, types, and builtins highlighted, `//` and `/* */` comments;
+  load it from your init to register `.ro` (and `.rolang`/`.rol`).
 
 Packaging templates live in [`packaging/`](packaging/): an Arch
 `PKGBUILD` and a Homebrew formula (checksums are filled in per release).

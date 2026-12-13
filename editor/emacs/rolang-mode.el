@@ -1,0 +1,70 @@
+;;; rolang-mode.el --- Major mode for RoLang (.ro) files -*- lexical-binding: t -*-
+
+;; A small major mode for editing RoLang source files: keywords,
+;; types, and builtins highlighted; // and /* */ comments; strings
+;; and chars. Install by loading this file from your init:
+;;
+;;   (load "<path-to>/rolang-mode.el")
+;;
+;; or copy it into your Emacs load path and (require 'rolang-mode).
+
+;;; Code:
+
+(defvar rolang-mode-hook nil)
+
+(defvar rolang-font-lock-keywords
+  (list
+   ;; Comments are handled by font-lock-comment faces via syntax table.
+   ;; Keywords.
+   (cons
+    (regexp-opt
+     '("let" "mut" "const" "pub" "build" "stack" "class" "enum"
+       "interface" "consultate" "super" "return" "if" "else" "while"
+       "for" "in" "break" "continue" "defer" "match" "true" "false"
+       "defer")
+     'words)
+    font-lock-keyword-face)
+   ;; Types.
+   (cons
+    (regexp-opt
+     '("i8" "i16" "i32" "i64" "u8" "u16" "u32" "u64" "isize" "usize"
+       "int" "f32" "f64" "float" "bool" "string" "str" "char" "void"
+       "unit" "code" "Result")
+     'words)
+    font-lock-type-face)
+   ;; Builtins and mod words (highlighted when followed by a call).
+   (cons
+    (regexp-opt
+     '("prt_" "prt" "eprt_" "eprt" "sprint" "start_coding" "end_code"
+       "build_web_page" "readln" "read_file" "write_file" "file_exists"
+       "parse_i64" "parse_f64" "chr" "ord")
+     'words)
+    font-lock-builtin-face))
+  "Font-lock keywords for `rolang-mode'.")
+
+(defvar rolang-mode-syntax-table
+  (let ((table (make-syntax-table)))
+    ;; / starts a comment with // and /* */.
+    (modify-syntax-entry ?/ ". 124b" table)
+    (modify-syntax-entry ?* ". 23b" table)
+    (modify-syntax-entry ?\n "> b" table)
+    ;; Strings and char literals.
+    (modify-syntax-entry ?\" "\"" table)
+    (modify-syntax-entry ?\' "\"" table)
+    table)
+  "Syntax table for `rolang-mode'.")
+
+(define-derived-mode rolang-mode prog-mode "RoLang"
+  "Major mode for editing RoLang source files."
+  :syntax-table rolang-mode-syntax-table
+  (setq-local font-lock-defaults '(rolang-font-lock-keywords))
+  (setq-local comment-start "// ")
+  (setq-local comment-end "")
+  (setq-local comment-start-skip "//+\\s-*")
+  (setq-local indent-line-function #'indent-relative-first-indentation-point))
+
+;;;###autoload
+(add-to-list 'auto-mode-alist '("\\.\\(ro\\|rolang\\|rol\\)\\'" . rolang-mode))
+
+(provide 'rolang-mode)
+;;; rolang-mode.el ends here

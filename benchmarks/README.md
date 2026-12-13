@@ -90,6 +90,13 @@ directory's `races.json`):
   **50 in a row** (0.104s vs C++ 0.133s over the final streak).
 - [`fibrace/`](fibrace/) — Fibonacci checkpoints (8M/16M/24M
   mod 2^64): RoLang won **100 in a row** (0.007s vs Rust 0.011s).
+- [`fibcode/`](fibcode/) — Fibonacci checkpoints through
+  RoLang's `code` mod (embedded C/C++/Go/Rust/Python) vs each
+  language run natively: RoLang won **100 in a row against
+  every language** (Python: 100 races, never lost).
+- [`backendrace/`](backendrace/) — REST backend service (the
+  `backend` import): RoLang won **100 in a row** (0.347s vs Rust
+  0.418s median race time at 50,000 requests/race).
 - [`sieve/`](sieve/) — Sieve of Eratosthenes to 50,000,000:
   RoLang won **100 in a row** (0.286s vs Rust 0.524s).
 - [`picalc/`](picalc/) — Pi hex digits via BBP: RoLang won

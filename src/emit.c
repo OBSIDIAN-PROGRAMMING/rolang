@@ -3091,7 +3091,17 @@ static int em_try_fast_print(Expr *e, const char *out, int newline);
 static void em_expr_raw(Expr *e, const char *expected) {
     switch (e->kind) {
         case EX_INT: fprintf(g_em->out, "%lldLL", (long long)e->int_val); return;
-        case EX_FLOAT: fprintf(g_em->out, "%.17g", e->float_val); return;
+        case EX_FLOAT: {
+            if (isnan(e->float_val)) { fputs("(0.0/0.0)", g_em->out); return; }
+            if (isinf(e->float_val)) { fputs(e->float_val > 0 ? "(1e9999)" : "(-1e9999)", g_em->out); return; }
+            char fb[64];
+            snprintf(fb, sizeof fb, "%.17g", e->float_val);
+            fputs(fb, g_em->out);
+            /* integer-valued doubles must keep a decimal point so the
+             * C literal is a double (-0.0 keeps its signbit) */
+            if (!strchr(fb, '.') && !strchr(fb, 'e') && !strchr(fb, 'E')) fputs(".0", g_em->out);
+            return;
+        }
         case EX_STRING: fputs("ro_str_box_intern(", g_em->out); em_c_string(e->str_val ? e->str_val : ""); fputs(")", g_em->out); return;
         case EX_BOOL: fputs(e->bool_val ? "1" : "0", g_em->out); return;
         case EX_CHAR: fprintf(g_em->out, "%lldLL", (long long)e->int_val); return;
@@ -5355,8 +5365,11 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
     if (manual_ok) {
         for (int ai = 0; ai < nargs; ai++) {
             int k = fa[ai].kind;
-            if (!(k == FF_LL || k == FF_LLU || k == FF_HEXBUF || k == FF_STR || k == FF_BOOL) ||
-                fa[ai].width > 100)
+            int okk = (k == FF_LL || k == FF_LLU || k == FF_HEXBUF || k == FF_STR || k == FF_BOOL);
+            if (k == FF_DBL && fa[ai].prec <= 20 &&
+                (fa[ai].type == 'f' || (fa[ai].type == 0 && fa[ai].prec >= 0)))
+                okk = 1;
+            if (!okk || fa[ai].width > 100)
                 manual_ok = 0;
         }
     }
@@ -5378,6 +5391,10 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
                 int hex = fa[ai].type == 'x' || fa[ai].type == 'X';
                 fprintf(g_em->out, "char %s[128]; int %s = ro_fmt_int_field(%s, (uint64_t)%s, 0, %d, %d, %d, %d, %d, %d); ",
                         lb, fl, lb, fb, hex, fa[ai].hex_upper, fa[ai].hex_alt, fa[ai].zero, fa[ai].width, fa[ai].prec);
+            } else if (fa[ai].kind == FF_DBL) {
+                int eff_prec = fa[ai].type == 'f' ? (fa[ai].prec < 0 ? 6 : fa[ai].prec) : fa[ai].prec;
+                fprintf(g_em->out, "char %s[768]; int %s = ro_fmt_fixed(%s, 768, (double)%s, %d, %d, %d); ",
+                        lb, fl, lb, fb, eff_prec, fa[ai].width, fa[ai].zero);
             } else if (fa[ai].kind == FF_BOOL) {
                 fprintf(g_em->out, "const char *%s = %s ? \"true\" : \"false\"; int %s = %s ? 4 : 5; char %s[128]; int %s = %s < %d ? %d : %s; memcpy(%s, %s, (size_t)%s); if (%s > %s) memset(%s + %s, ' ', (size_t)(%s - %s)); ",
                         bw, fb, bl, fb, lb, fl, bl, fa[ai].width, fa[ai].width, bl, lb, bw, bl, fl, bl, lb, bl, fl, bl);
@@ -6521,6 +6538,74 @@ static void em_stmt(Stmt *s) {
             free(sql);
             for (int i = 0; i < s->sql_val_count; i++) {
                 char *et = em_infer_type(s->sql_vals[i]);
+                /* Sprint fusion: sprint("...{}...", pure args) binds from a
+                 * stack buffer via one snprintf -- no boxed temp alloc/free
+                 * per row. Overflow falls back to the boxed sprint. */
+                int fused = 0;
+                char *cfmt = NULL;
+                Expr *ve = s->sql_vals[i];
+                if (et && !strcmp(et, "string") && ve->kind == EX_PRINT &&
+                    !strcmp(ve->name, "sprint") && ve->argc >= 1 &&
+                    ve->args[0]->kind == EX_STRING && ve->args[0]->str_val) {
+                    const char *fm = ve->args[0]->str_val;
+                    StrBuf cb = {0};
+                    int ph = 0, okf = 1;
+                    for (size_t k = 0; fm[k] && okf; k++) {
+                        if (fm[k] == '{' && fm[k + 1] == '{') { sb_putc(&cb, '{'); k++; continue; }
+                        if (fm[k] == '}' && fm[k + 1] == '}') { sb_putc(&cb, '}'); k++; continue; }
+                        if (fm[k] == '{' && fm[k + 1] == '}') {
+                            if (ph >= ve->argc - 1) { okf = 0; break; }
+                            Expr *ae = ve->args[ph + 1];
+                            if (!(ae->kind == EX_VAR || ae->kind == EX_STRING ||
+                                  ae->kind == EX_INT || ae->kind == EX_CHAR)) { okf = 0; break; }
+                            char *at2 = em_infer_type(ae);
+                            if (at2 && ct_is_int_type(at2) && at2[0] != 'u') sb_puts(&cb, "%lld");
+                            else if (at2 && ct_is_int_type(at2)) sb_puts(&cb, "%llu");
+                            else if (at2 && (!strcmp(at2, "string") || !strcmp(at2, "code"))) sb_puts(&cb, "%s");
+                            else okf = 0;
+                            free(at2);
+                            ph++;
+                            k++;
+                            continue;
+                        }
+                        if (fm[k] == '%') sb_putc(&cb, '%');
+                        sb_putc(&cb, fm[k]);
+                    }
+                    if (okf && ph == ve->argc - 1) { fused = 1; cfmt = cb.buf ? cb.buf : xstrdup(""); }
+                    else free(cb.buf);
+                }
+                if (fused) {
+                    fprintf(g_em->out, "char __sb%d_%d[512]; char *__sv%d_%d; int __sn%d_%d = snprintf(__sb%d_%d, sizeof __sb%d_%d, ",
+                            id, i, id, i, id, i, id, i, id, i);
+                    em_c_string(cfmt);
+                    for (int ai = 1; ai < ve->argc; ai++) {
+                        char *at2 = em_infer_type(ve->args[ai]);
+                        fputs(", ", g_em->out);
+                        if (at2 && ct_is_int_type(at2) && at2[0] != 'u') {
+                            fputs("(long long)(", g_em->out);
+                            em_expr(ve->args[ai], "i64");
+                            fputc(')', g_em->out);
+                        } else if (at2 && ct_is_int_type(at2)) {
+                            fputs("(unsigned long long)(", g_em->out);
+                            em_expr(ve->args[ai], at2);
+                            fputc(')', g_em->out);
+                        } else {
+                            fputs("((", g_em->out);
+                            em_expr(ve->args[ai], "string");
+                            fputs(") ? (", g_em->out);
+                            em_expr(ve->args[ai], "string");
+                            fputs(") : \"\")", g_em->out);
+                        }
+                        free(at2);
+                    }
+                    fprintf(g_em->out, "); if (__sn%d_%d >= 512) { __sv%d_%d = (", id, i, id, i);
+                    em_expr(ve, "string");
+                    fprintf(g_em->out, "); } else { __sv%d_%d = __sb%d_%d; } ro_sql_bind_text(__st%d, %d, __sv%d_%d); ",
+                            id, i, id, i, id, i + 1, id, i);
+                    free(cfmt);
+                    free(et);
+                    continue;
+                }
                 fprintf(g_em->out, "%s __sv%d_%d = (", em_ctype(et), id, i);
                 em_expr(s->sql_vals[i], et);
                 if (strcmp(et, "string") == 0)
@@ -8327,9 +8412,30 @@ static void em_stmt(Stmt *s) {
             if (strcmp(ct, "string") == 0) {
                 fprintf(g_em->out, "const char *__coll%d = ", id);
                 em_expr(s->expr, "string");
-                fprintf(g_em->out, "; for (const char *__cur%d = __coll%d; *__cur%d; ) { size_t __adv%d; int64_t v_%s = ro_utf8_decode(__cur%d, &__adv%d); __cur%d += __adv%d; ",
+                /* ASCII strings take a plain byte loop (no per-char
+                 * decode call); anything else uses the UTF-8 cursor. */
+                fprintf(g_em->out, "; if (ro_utf8_is_ascii(__coll%d)) { for (const char *__cur%d = __coll%d; *__cur%d; __cur%d++) { int64_t v_%s = (int64_t)(unsigned char)*__cur%d; ",
+                        id, id, id, id, id, s->name, id);
+                em_var_declare(s->name, "char");
+                fputc('\n', g_em->out);
+                g_em->indent++;
+                g_em->loop_depth++;
+                em_stmt(s->body);
+                g_em->loop_depth--;
+                g_em->indent--;
+                em_line("} } else {");
+                fprintf(g_em->out, "for (const char *__cur%d = __coll%d; *__cur%d; ) { size_t __adv%d; int64_t v_%s = ro_utf8_decode(__cur%d, &__adv%d); __cur%d += __adv%d; ",
                         id, id, id, id, s->name, id, id, id, id);
                 em_var_declare(s->name, "char");
+                fputc('\n', g_em->out);
+                g_em->indent++;
+                g_em->loop_depth++;
+                em_stmt(s->body);
+                g_em->loop_depth--;
+                g_em->indent--;
+                em_line("} } }");
+                em_var_pop_scope();
+                return;
             } else {
                 char *elem = em_is_array_type(ct) ? ct_inner_type(ct) : xstrdup("unknown");
                 em_emit_struct_for(ct);
@@ -10028,6 +10134,11 @@ static const char *EM_PRELUDE_HEAD =
 "#include <sys/wait.h>\n"
 "#endif\n"
 "#include <unistd.h>\n"
+"#if defined(__GNUC__) || defined(__clang__)\n"
+"#define RO_INLINE static inline __attribute__((always_inline))\n"
+"#else\n"
+"#define RO_INLINE static inline\n"
+"#endif\n"
 "#ifndef MAP_ANONYMOUS\n"
 "#if defined(__APPLE__)\n"
 "#define MAP_ANONYMOUS MAP_ANON\n"
@@ -11815,10 +11926,11 @@ static const char EM_SQL_PRELUDE[] =
 "#undef RO_SQL_SYM\n"
 "}\n"
 "static char *ro_sql_cache_sql;\n"
+"static const char *ro_sql_cache_ptr;\n"
 "static void *ro_sql_cache_stmt;\n"
 "static void ro_sql_cache_drop(void) {\n"
 "    if (ro_sql_cache_stmt) { ro_sql.p_finalize(ro_sql_cache_stmt); ro_sql_cache_stmt = NULL; }\n"
-"    free(ro_sql_cache_sql); ro_sql_cache_sql = NULL;\n"
+"    free(ro_sql_cache_sql); ro_sql_cache_sql = NULL; ro_sql_cache_ptr = NULL;\n"
 "}\n"
 "static void ro_sql_open(const char *path) {\n"
 "    ro_sql_load();\n"
@@ -11851,14 +11963,15 @@ static const char EM_SQL_PRELUDE[] =
 " * preparing per row dominated the sql import's cost. The cached\n"
 " * statement is reset (not finalized) between uses and dropped on\n"
 " * database open/close. */\n"
-"static void *ro_sql_prepare_cached(const char *sql) {\n"
-"    if (ro_sql_cache_stmt && ro_sql_cache_sql && !strcmp(ro_sql_cache_sql, sql)) {\n"
+"RO_INLINE void *ro_sql_prepare_cached(const char *sql) {\n"
+"    if (ro_sql_cache_stmt && (sql == ro_sql_cache_ptr || (ro_sql_cache_sql && !strcmp(ro_sql_cache_sql, sql)))) {\n"
 "        ro_sql.p_reset(ro_sql_cache_stmt);   /* callers rebind every parameter */\n"
 "        return ro_sql_cache_stmt;\n"
 "    }\n"
 "    ro_sql_cache_drop();\n"
 "    void *stmt = ro_sql_prepare(sql);\n"
 "    ro_sql_cache_sql = xstrdup2(sql);\n"
+"    ro_sql_cache_ptr = sql;\n"
 "    ro_sql_cache_stmt = stmt;\n"
 "    return stmt;\n"
 "}\n"
@@ -11867,7 +11980,7 @@ static const char EM_SQL_PRELUDE[] =
 "    while (ro_sql.p_step(stmt) == 100) { }\n"
 "    ro_sql.p_finalize(stmt);\n"
 "}\n"
-"static int ro_sql_step(void *stmt) {\n"
+"RO_INLINE int ro_sql_step(void *stmt) {\n"
 "    int rc = ro_sql.p_step(stmt);\n"
 "    if (rc != 100 && rc != 101) {\n"
 "        ro_sql.p_finalize(stmt);\n"
@@ -11878,13 +11991,13 @@ static const char EM_SQL_PRELUDE[] =
 "static void ro_sql_finalize(void *stmt) {\n"
 "    ro_sql.p_finalize(stmt);\n"
 "}\n"
-"static void ro_sql_bind_int(void *stmt, int idx, int64_t v) {\n"
+"RO_INLINE void ro_sql_bind_int(void *stmt, int idx, int64_t v) {\n"
 "    if (ro_sql.p_bind_int(stmt, idx, v) != 0) ro_sql_die_err();\n"
 "}\n"
-"static void ro_sql_bind_double(void *stmt, int idx, double v) {\n"
+"RO_INLINE void ro_sql_bind_double(void *stmt, int idx, double v) {\n"
 "    if (ro_sql.p_bind_double(stmt, idx, v) != 0) ro_sql_die_err();\n"
 "}\n"
-"static void ro_sql_bind_text(void *stmt, int idx, const char *v) {\n"
+"RO_INLINE void ro_sql_bind_text(void *stmt, int idx, const char *v) {\n"
 "    if (ro_sql.p_bind_text(stmt, idx, v ? v : \"\", -1, (void *)-1) != 0) ro_sql_die_err();\n"
 "}\n"
 "static RoVal ro_sql_column(void *stmt, int col) {\n"
@@ -12377,6 +12490,26 @@ static const char EM_CODE_PRELUDE[] =
 "    char *js_esc = ro_web_escape_close_borrow(js_in ? js_in : \"\", \"</script\", &js_owned);\n"
 "    int have_css = !ro_web_blank(css_esc);\n"
 "    int have_js = !ro_web_blank(js_esc);\n"
+"    if (!css_owned && !js_owned && !ro_web_find_ci(html, \"<html\")) {\n"
+"        /* Fast path: fragments need no escaping and html is a fragment:\n"
+"         * one reserved box, direct memcpy build, no buffer helpers. */\n"
+"        size_t hl1 = strlen(html);\n"
+"        size_t cl1 = strlen(css_esc), jl1 = strlen(js_esc);\n"
+"        size_t need = hl1 + cl1 + jl1 + 256;\n"
+"        RoStrHdr *fh = xmalloc(sizeof(RoStrHdr) + need + 1);\n"
+"        fh->refcount = 1; fh->cap = (int64_t)need; fh->cplen = -1;\n"
+"        char *fp = fh->data;\n"
+"        { static const char ro_web_head[] = \"<!DOCTYPE html>\\n<html>\\n<head>\\n<meta charset=\\\"utf-8\\\">\\n\"; memcpy(fp, ro_web_head, sizeof ro_web_head - 1); fp += sizeof ro_web_head - 1; }\n"
+"        if (have_css) { memcpy(fp, \"<style>\\n\", 8); fp += 8; memcpy(fp, css_esc, cl1); fp += cl1; if (!cl1 || css_esc[cl1 - 1] != '\\n') *fp++ = '\\n'; memcpy(fp, \"</style>\\n\", 9); fp += 9; }\n"
+"        memcpy(fp, \"</head>\\n<body>\\n\", 15); fp += 15;\n"
+"        memcpy(fp, html, hl1); fp += hl1;\n"
+"        if (hl1 && html[hl1 - 1] != '\\n') *fp++ = '\\n';\n"
+"        if (have_js) { memcpy(fp, \"<script>\\n\", 9); fp += 9; memcpy(fp, js_esc, jl1); fp += jl1; if (!jl1 || js_esc[jl1 - 1] != '\\n') *fp++ = '\\n'; memcpy(fp, \"</script>\\n\", 10); fp += 10; }\n"
+"        { static const char ro_web_tail[] = \"</body>\\n</html>\\n\"; memcpy(fp, ro_web_tail, sizeof ro_web_tail - 1); fp += sizeof ro_web_tail - 1; }\n"
+"        fh->len = (int64_t)(fp - fh->data);\n"
+"        *fp = 0;\n"
+"        return fh->data;\n"
+"    }\n"
 "    /* Single reserved boxed output buffer (no growth reallocs, no\n"
 "     * final copy): worst-case escape expansion is one byte per\n"
 "     * escaped close tag, i.e. <= len/7 per fragment, plus template. */\n"
@@ -12453,6 +12586,8 @@ static const char EM_HASHIT_PRELUDE[] =
 "    unsigned char digest[64];\n"
 "    int dlen;\n"
 "    int refcount;\n"
+"    char pend[8192];\n"
+"    size_t pend_len;\n"
 "} RoHash;\n"
 "typedef struct RoHashApi {\n"
 "    void *handle;\n"
@@ -12564,6 +12699,7 @@ static const char EM_HASHIT_PRELUDE[] =
 "}\n"
 "static void ro_hash_finish(RoHash *hb) {\n"
 "    if (hb->done) return;\n"
+"    if (hb->pend_len) { if (ro_hashapi.p_update(hb->ctx, hb->pend, hb->pend_len) != 1) ro_hash_die(\"state\", \"could not update the hash\"); hb->pend_len = 0; }\n"
 "    if (hb->shake) {\n"
 "        if (ro_hashapi.p_final_xof(hb->ctx, hb->digest, 32) != 1)\n"
 "            ro_hash_die(\"state\", \"could not finish the hash\");\n"
@@ -12579,8 +12715,19 @@ static const char EM_HASHIT_PRELUDE[] =
 "static void ro_hash_update(RoHash *hb, const char *data, size_t len) {\n"
 "    if (hb->done)\n"
 "        ro_hash_die(\"state\", \"hash is already finished (start a new hash to add more)\");\n"
-"    if (ro_hashapi.p_update(hb->ctx, data, len) != 1)\n"
-"        ro_hash_die(\"state\", \"could not update the hash\");\n"
+"    /* Buffer small adds and flush in 8KB runs: per-call EVP dispatch\n"
+"     * dominated the incremental-hash idiom (add-to in a loop). */\n"
+"    while (len > 0) {\n"
+"        size_t room = sizeof hb->pend - hb->pend_len;\n"
+"        if (len >= room) {\n"
+"            if (hb->pend_len) { if (ro_hashapi.p_update(hb->ctx, hb->pend, hb->pend_len) != 1) ro_hash_die(\"state\", \"could not update the hash\"); hb->pend_len = 0; }\n"
+"            if (len >= sizeof hb->pend) { if (ro_hashapi.p_update(hb->ctx, data, len) != 1) ro_hash_die(\"state\", \"could not update the hash\"); return; }\n"
+"        }\n"
+"        size_t take = len < room ? len : room;\n"
+"        memcpy(hb->pend + hb->pend_len, data, take);\n"
+"        hb->pend_len += take;\n"
+"        data += take; len -= take;\n"
+"    }\n"
 "}\n"
 "static char *ro_hash_hex(RoHash *hb) {\n"
 "    ro_hash_finish(hb);\n"
@@ -12622,6 +12769,8 @@ static const char EM_HASHIT_PRELUDE[] =
 "        free(hb);\n"
 "        ro_hash_die(\"state\", \"could not copy the hash\");\n"
 "    }\n"
+"    memcpy(hb->pend, src->pend, src->pend_len);\n"
+"    hb->pend_len = src->pend_len;\n"
 "    return hb;\n"
 "}\n"
 "static char *ro_hash_oneshot(const char *algo, const char *text) {\n"
@@ -14162,6 +14311,64 @@ static const char EM_TIME_PRELUDE[] =
 "    if (!use_now && ro_tm_last_utc == utc && ro_tm_last_tt == tt) { tmv = ro_tm_last; r = &tmv; }\n"
 "    else { r = utc ? gmtime_r(&tt, &tmv) : localtime_r(&tt, &tmv); if (r && !use_now) { ro_tm_last_tt = tt; ro_tm_last_utc = utc; ro_tm_last = tmv; } }\n"
 "    if (!r) ro_conc_die(\"state\", \"time value out of range\");\n"
+"    /* Format-plan cache: strftime re-parses the format string on\n"
+"     * every call. Compile the common numeric specs once per format\n"
+"     * (thread-local 1-entry) and render directly; anything else\n"
+"     * falls back to strftime unchanged. */\n"
+"    {\n"
+"        static _Thread_local char *ro_tfmt_str;\n"
+"        static _Thread_local char ro_tfmt_kind[128];\n"
+"        static _Thread_local int ro_tfmt_off[128];\n"
+"        static _Thread_local int ro_tfmt_len[128];\n"
+"        static _Thread_local int ro_tfmt_nops;\n"
+"        static _Thread_local int ro_tfmt_ok;\n"
+"        const char *f = fmt ? fmt : \"\";\n"
+"        if (!ro_tfmt_str || strcmp(ro_tfmt_str, f)) {\n"
+"            free(ro_tfmt_str); ro_tfmt_str = xstrdup2(f);\n"
+"            ro_tfmt_nops = 0; ro_tfmt_ok = 1;\n"
+"            size_t i = 0;\n"
+"            while (f[i] && ro_tfmt_ok) {\n"
+"                if (f[i] != '%') { size_t st = i; while (f[i] && f[i] != '%') i++; if (ro_tfmt_nops >= 128) { ro_tfmt_ok = 0; break; } ro_tfmt_kind[ro_tfmt_nops] = 'L'; ro_tfmt_off[ro_tfmt_nops] = (int)st; ro_tfmt_len[ro_tfmt_nops] = (int)(i - st); ro_tfmt_nops++; continue; }\n"
+"                i++;\n"
+"                char sp = f[i];\n"
+"                if (!sp || !strchr(\"YymdHMSjeIkps%\", sp)) { ro_tfmt_ok = 0; break; }\n"
+"                if (ro_tfmt_nops >= 128) { ro_tfmt_ok = 0; break; }\n"
+"                if (sp == '%') { ro_tfmt_kind[ro_tfmt_nops] = 'L'; ro_tfmt_off[ro_tfmt_nops] = (int)i; ro_tfmt_len[ro_tfmt_nops] = 1; }\n"
+"                else { ro_tfmt_kind[ro_tfmt_nops] = sp; ro_tfmt_off[ro_tfmt_nops] = 0; ro_tfmt_len[ro_tfmt_nops] = 0; }\n"
+"                ro_tfmt_nops++;\n"
+"                i++;\n"
+"            }\n"
+"        }\n"
+"        if (ro_tfmt_ok) {\n"
+"            char buf[1024];\n"
+"            char *p = buf;\n"
+"            int overflow = 0;\n"
+"            for (int oi = 0; oi < ro_tfmt_nops && !overflow; oi++) {\n"
+"                char k = ro_tfmt_kind[oi];\n"
+"                if (k == 'L') { int ln = ro_tfmt_len[oi]; if ((size_t)(p - buf) + (size_t)ln >= sizeof buf) { overflow = 1; break; } memcpy(p, ro_tfmt_str + ro_tfmt_off[oi], (size_t)ln); p += ln; continue; }\n"
+"                unsigned long long uv = 0; int negn = 0; char pad = '0'; int wd = 2;\n"
+"                switch (k) {\n"
+"                    case 'Y': { int y = tmv.tm_year + 1900; if (y < 0) { negn = 1; uv = (unsigned long long)(-(y + 1)) + 1; } else uv = (unsigned long long)y; wd = negn ? 1 : 4; break; }\n"
+"                    case 'y': uv = (unsigned long long)((tmv.tm_year + 1900) % 100); if (tmv.tm_year + 1900 < 0) uv = (unsigned long long)((tmv.tm_year + 1900) % 100 + 100) % 100; wd = 2; break;\n"
+"                    case 'm': uv = (unsigned long long)(tmv.tm_mon + 1); wd = 2; break;\n"
+"                    case 'd': uv = (unsigned long long)tmv.tm_mday; wd = 2; break;\n"
+"                    case 'e': uv = (unsigned long long)tmv.tm_mday; wd = 2; pad = ' '; break;\n"
+"                    case 'H': uv = (unsigned long long)tmv.tm_hour; wd = 2; break;\n"
+"                    case 'k': uv = (unsigned long long)tmv.tm_hour; wd = 2; pad = ' '; break;\n"
+"                    case 'I': { int h12 = tmv.tm_hour % 12; uv = (unsigned long long)(h12 == 0 ? 12 : h12); wd = 2; break; }\n"
+"                    case 'M': uv = (unsigned long long)tmv.tm_min; wd = 2; break;\n"
+"                    case 'S': uv = (unsigned long long)tmv.tm_sec; wd = 2; break;\n"
+"                    case 'j': uv = (unsigned long long)(tmv.tm_yday + 1); wd = 3; break;\n"
+"                    case 'p': { const char *ap = tmv.tm_hour < 12 ? \"AM\" : \"PM\"; if ((size_t)(p - buf) + 2 >= sizeof buf) { overflow = 1; break; } *p++ = ap[0]; *p++ = ap[1]; continue; }\n"
+"                    case 's': { time_t sv = tt; if (sv < 0) { negn = 1; uv = (unsigned long long)(-(sv + 1)) + 1; } else uv = (unsigned long long)sv; wd = 1; break; }\n"
+"                    default: overflow = 1; break;\n"
+"                }\n"
+"                if (overflow) break;\n"
+"                { char rev[24]; int rn = 0; if (!uv) rev[rn++] = '0'; while (uv) { rev[rn++] = (char)('0' + (int)(uv % 10)); uv /= 10; } int padn = wd > rn ? wd - rn : 0; if ((size_t)(p - buf) + (size_t)(padn + rn + negn) >= sizeof buf) { overflow = 1; break; } if (pad == ' ') { while (padn-- > 0) *p++ = ' '; if (negn) *p++ = '-'; } else { if (negn) *p++ = '-'; while (padn-- > 0) *p++ = '0'; } while (rn > 0) *p++ = rev[--rn]; }\n"
+"            }\n"
+"            if (!overflow) { *p = 0; return ro_str_box(buf); }\n"
+"        }\n"
+"    }\n"
 "    char buf[1024];\n"
 "    size_t n = strftime(buf, sizeof buf, fmt ? fmt : \"\", &tmv);\n"
 "    buf[n] = '\\0';\n"
@@ -16228,14 +16435,15 @@ static const char EM_MAP_PRELUDE[] =
 " * (8 per cache line) and compares stored hashes before any strcmp;\n"
 " * values are only loaded on a hit. A single interleaved entry struct\n"
 " * (~72 bytes with RoVal) made every probe step a new cache line. */\n"
-"typedef struct RoMap { char **keys; uint64_t *hashes; RoVal *vals; int64_t cap, count; int64_t refcount; int is_command; char *output; } RoMap;\n"
+"typedef struct { uint64_t hash; char *key; } RoMapEntry;\n"
+"typedef struct RoMap { RoMapEntry *entries; RoVal *vals; int64_t cap, count; int64_t refcount; int is_command; char *output; } RoMap;\n"
 "typedef struct RoMapKeys { char **items; int64_t count; } RoMapKeys;\n"
 "static _Noreturn void ro_map_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"range\") == 0 ? 5 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
 "    exit(code);\n"
 "}\n"
-"static uint64_t ro_map_hash(const char *s) {\n"
+"RO_INLINE uint64_t ro_map_hash(const char *s) {\n"
 "    uint64_t h = 1469598103934665603ULL;\n"
 "    for (const unsigned char *p = (const unsigned char *)s; *p; p++) { h ^= *p; h *= 1099511628211ULL; }\n"
 "    return h;\n"
@@ -16243,45 +16451,49 @@ static const char EM_MAP_PRELUDE[] =
 "static int64_t ro_map_slot(RoMap *m, const char *key, uint64_t h) {\n"
 "    size_t mask = (size_t)m->cap - 1;\n"
 "    size_t i = (size_t)h & mask;\n"
-"    while (m->keys[i]) {\n"
-"        if (m->keys[i] == key || (m->hashes[i] == h && strcmp(m->keys[i], key) == 0)) return (int64_t)i;\n"
+"    while (m->entries[i].key) {\n"
+"        if (m->entries[i].key == key || (m->entries[i].hash == h && strcmp(m->entries[i].key, key) == 0)) return (int64_t)i;\n"
 "        i = (i + 1) & mask;\n"
 "    }\n"
 "    return (int64_t)i;\n"
 "}\n"
 "static void ro_map_grow(RoMap *m) {\n"
 "    int64_t ncap = m->cap ? m->cap * 2 : 16;\n"
-"    char **nk = xmalloc(sizeof(char *) * (size_t)ncap); memset(nk, 0, sizeof(char *) * (size_t)ncap);\n"
-"    uint64_t *nh = xmalloc(sizeof(uint64_t) * (size_t)ncap); memset(nh, 0, sizeof(uint64_t) * (size_t)ncap);\n"
-"    RoVal *nv = xmalloc(sizeof(RoVal) * (size_t)ncap); memset(nv, 0, sizeof(RoVal) * (size_t)ncap);\n"
-"    char **ok = m->keys; uint64_t *oh = m->hashes; RoVal *ov = m->vals;\n"
+"    RoMapEntry *ne = xmalloc(sizeof(RoMapEntry) * (size_t)ncap);\n"
+"    memset(ne, 0, sizeof(RoMapEntry) * (size_t)ncap);\n"
+"    RoVal *nv = xmalloc(sizeof(RoVal) * (size_t)ncap);\n"
+"    memset(nv, 0, sizeof(RoVal) * (size_t)ncap);\n"
+"    RoMapEntry *old = m->entries;\n"
+"    RoVal *ov = m->vals;\n"
 "    int64_t ocap = m->cap;\n"
-"    m->keys = nk; m->hashes = nh; m->vals = nv; m->cap = ncap; m->count = 0;\n"
+"    m->entries = ne; m->vals = nv; m->cap = ncap; m->count = 0;\n"
 "    size_t mask = (size_t)ncap - 1;\n"
 "    for (int64_t i = 0; i < ocap; i++) {\n"
-"        if (!ok[i]) continue;\n"
-"        size_t j = (size_t)oh[i] & mask;\n"
-"        while (nk[j]) j = (j + 1) & mask;\n"
-"        nk[j] = ok[i]; nh[j] = oh[i]; nv[j] = ov[i];\n"
+"        if (!old[i].key) continue;\n"
+"        size_t j = (size_t)old[i].hash & mask;\n"
+"        while (ne[j].key) j = (j + 1) & mask;\n"
+"        ne[j] = old[i];\n"
+"        nv[j] = ov[i];\n"
 "        m->count++;\n"
 "    }\n"
-"    free(ok); free(oh); free(ov);\n"
+"    free(old); free(ov);\n"
 "}\n"
 "static RoMap *ro_make_map(void) {\n"
 "    RoMap *m = xmalloc(sizeof(RoMap));\n"
 "    memset(m, 0, sizeof *m);\n"
 "    m->cap = 16;\n"
-"    m->keys = xmalloc(sizeof(char *) * 16); memset(m->keys, 0, sizeof(char *) * 16);\n"
-"    m->hashes = xmalloc(sizeof(uint64_t) * 16); memset(m->hashes, 0, sizeof(uint64_t) * 16);\n"
-"    m->vals = xmalloc(sizeof(RoVal) * 16); memset(m->vals, 0, sizeof(RoVal) * 16);\n"
+"    m->entries = xmalloc(sizeof(RoMapEntry) * 16);\n"
+"    memset(m->entries, 0, sizeof(RoMapEntry) * 16);\n"
+"    m->vals = xmalloc(sizeof(RoVal) * 16);\n"
+"    memset(m->vals, 0, sizeof(RoVal) * 16);\n"
 "    m->refcount = 1;\n"
 "    return m;\n"
 "}\n"
 "static void ro_map_release(void *p) {\n"
 "    RoMap *m = (RoMap *)p;\n"
 "    if (!m || --m->refcount > 0) return;\n"
-"    for (int64_t i = 0; i < m->cap; i++) ro_release_str(m->keys[i]);\n"
-"    free(m->keys); free(m->hashes); free(m->vals);\n"
+"    for (int64_t i = 0; i < m->cap; i++) ro_release_str(m->entries[i].key);\n"
+"    free(m->entries); free(m->vals);\n"
 "    free(m->output);\n"
 "    free(m);\n"
 "}\n"
@@ -16289,8 +16501,8 @@ static const char EM_MAP_PRELUDE[] =
 "    if ((m->count + 1) * 10 > m->cap * 7) ro_map_grow(m);\n"
 "    uint64_t h = ro_map_hash(key);\n"
 "    int64_t i = ro_map_slot(m, key, h);\n"
-"    int is_new = !m->keys[i];\n"
-"    if (is_new) { m->keys[i] = key; if (key) ro_str_retain(key); m->hashes[i] = h; m->count++; }\n"
+"    int is_new = !m->entries[i].key;\n"
+"    if (is_new) { m->entries[i].key = key; if (key) ro_str_retain(key); m->entries[i].hash = h; m->count++; }\n"
 "    if (v.tag == 4 && v.s) ro_str_retain(v.s);\n"
 "    m->vals[i] = v;\n"
 "    return is_new;\n"
@@ -16299,14 +16511,14 @@ static const char EM_MAP_PRELUDE[] =
 "    if ((m->count + 1) * 10 > m->cap * 7) ro_map_grow(m);\n"
 "    uint64_t h = ro_map_hash(key);\n"
 "    int64_t i = ro_map_slot(m, key, h);\n"
-"    int is_new = !m->keys[i];\n"
-"    if (is_new) { m->keys[i] = key; if (key) ro_str_retain(key); m->hashes[i] = h; m->count++; }\n"
+"    int is_new = !m->entries[i].key;\n"
+"    if (is_new) { m->entries[i].key = key; if (key) ro_str_retain(key); m->entries[i].hash = h; m->count++; }\n"
 "    m->vals[i] = ro_int(v);\n"
 "    return is_new;\n"
 "}\n"
 "static RoVal ro_map_get(RoMap *m, const char *key) {\n"
 "    int64_t i = ro_map_slot(m, key, ro_map_hash(key));\n"
-"    if (!m->keys[i]) {\n"
+"    if (!m->entries[i].key) {\n"
 "        char buf[640];\n"
 "        snprintf(buf, sizeof buf, \"map key not found: '%s'\", key);\n"
 "        ro_map_die(\"range\", buf);\n"
@@ -16316,31 +16528,32 @@ static const char EM_MAP_PRELUDE[] =
 "}\n"
 "static RoVal ro_map_get_or(RoMap *m, const char *key, RoVal fallback) {\n"
 "    int64_t i = ro_map_slot(m, key, ro_map_hash(key));\n"
-"    if (!m->keys[i]) return fallback;\n"
+"    if (!m->entries[i].key) return fallback;\n"
 "    if (m->vals[i].tag == 4 && m->vals[i].s) ro_str_retain(m->vals[i].s);\n"
 "    return m->vals[i];\n"
 "}\n"
-"static _Bool ro_map_has(RoMap *m, const char *key) {\n"
+"RO_INLINE _Bool ro_map_has(RoMap *m, const char *key) {\n"
 "    int64_t i = ro_map_slot(m, key, ro_map_hash(key));\n"
-"    return m->keys[i] != NULL;\n"
+"    return m->entries[i].key != NULL;\n"
 "}\n"
 "static _Bool ro_map_delete(RoMap *m, const char *key) {\n"
 "    uint64_t h = ro_map_hash(key);\n"
 "    int64_t i = ro_map_slot(m, key, h);\n"
-"    if (!m->keys[i]) return 0;\n"
-"    ro_release_str(m->keys[i]);\n"
-"    m->keys[i] = NULL; m->hashes[i] = 0;\n"
+"    if (!m->entries[i].key) return 0;\n"
+"    ro_release_str(m->entries[i].key);\n"
+"    m->entries[i].key = NULL; m->entries[i].hash = 0;\n"
 "    m->count--;\n"
 "    size_t mask = (size_t)m->cap - 1;\n"
 "    size_t j = (size_t)i;\n"
 "    for (;;) {\n"
 "        j = (j + 1) & mask;\n"
-"        if (!m->keys[j]) break;\n"
-"        char *k = m->keys[j]; uint64_t hh = m->hashes[j]; RoVal v = m->vals[j];\n"
-"        m->keys[j] = NULL; m->hashes[j] = 0;\n"
+"        if (!m->entries[j].key) break;\n"
+"        RoMapEntry e = m->entries[j];\n"
+"        RoVal v = m->vals[j];\n"
+"        m->entries[j].key = NULL; m->entries[j].hash = 0;\n"
 "        m->count--;\n"
-"        int64_t ns = ro_map_slot(m, k, hh);\n"
-"        m->keys[ns] = k; m->hashes[ns] = hh; m->vals[ns] = v;\n"
+"        int64_t ns = ro_map_slot(m, e.key, e.hash);\n"
+"        m->entries[ns] = e; m->vals[ns] = v;\n"
 "        m->count++;\n"
 "    }\n"
 "    return 1;\n"
@@ -16351,9 +16564,9 @@ static const char EM_MAP_PRELUDE[] =
 "    RoMapKeys out; out.items = NULL; out.count = 0;\n"
 "    int64_t cap = 0;\n"
 "    for (int64_t i = 0; i < m->cap; i++) {\n"
-"        if (!m->keys[i]) continue;\n"
+"        if (!m->entries[i].key) continue;\n"
 "        if (out.count >= cap) { cap = cap ? cap * 2 : 8; out.items = xrealloc(out.items, sizeof(char *) * (size_t)cap); }\n"
-"        out.items[out.count++] = ro_str_box_take(xstrdup2(m->keys[i]));\n"
+"        out.items[out.count++] = ro_str_box_take(xstrdup2(m->entries[i].key));\n"
 "    }\n"
 "    if (out.count > 1) qsort(out.items, (size_t)out.count, sizeof(char *), ro_map_key_cmp);\n"
 "    return out;\n"
@@ -16368,7 +16581,7 @@ static const char EM_MAP_PRELUDE[] =
 "    switch (v.tag) { case 0: case 6: case 2: case 3: return v.i; case 1: return (int64_t)v.f;\n"
 "        case 4: return v.s ? strtoll(v.s, NULL, 10) : 0; default: return 0; }\n"
 "}\n"
-"static int64_t ro_map_get_or_i64(RoMap *m, const char *key, int64_t fallback) {\n""    int64_t i = ro_map_slot(m, key, ro_map_hash(key));\n""    if (!m->keys[i]) return fallback;\n""    return ro_val_as_i64(m->vals[i]);\n""}\n""static int64_t ro_map_get_i64(RoMap *m, const char *key) {\n""    int64_t i = ro_map_slot(m, key, ro_map_hash(key));\n""    if (!m->keys[i]) {\n""        char buf[640];\n""        snprintf(buf, sizeof buf, \"map key not found: '%s'\", key);\n""        ro_map_die(\"range\", buf);\n""    }\n""    return ro_val_as_i64(m->vals[i]);\n""}\n"
+"static int64_t ro_map_get_or_i64(RoMap *m, const char *key, int64_t fallback) {\n""    int64_t i = ro_map_slot(m, key, ro_map_hash(key));\n""    if (!m->entries[i].key) return fallback;\n""    return ro_val_as_i64(m->vals[i]);\n""}\n""static int64_t ro_map_get_i64(RoMap *m, const char *key) {\n""    int64_t i = ro_map_slot(m, key, ro_map_hash(key));\n""    if (!m->entries[i].key) {\n""        char buf[640];\n""        snprintf(buf, sizeof buf, \"map key not found: '%s'\", key);\n""        ro_map_die(\"range\", buf);\n""    }\n""    return ro_val_as_i64(m->vals[i]);\n""}\n"
 "static double ro_val_as_f64(RoVal v) {\n"
 "    switch (v.tag) { case 1: return v.f; case 0: case 6: case 2: case 3: return (double)v.i;\n"
 "        case 4: return v.s ? strtod(v.s, NULL) : 0; default: return 0; }\n"
@@ -16455,9 +16668,10 @@ static void em_prelude(void) {
           "    *adv = 1; return 0xFFFD;\n"
           "}\n"
           "static int64_t ro_utf8_len(const char *s) { if (!s) return 0; size_t blen = strlen(s); const unsigned char *p = (const unsigned char *)s; const unsigned char *end = p + blen; while (p + 8 <= end) { uint64_t w; memcpy(&w, p, 8); if (w & 0x8080808080808080ULL) break; p += 8; } while (p < end && *p < 0x80) p++; if (p == end) return (int64_t)blen; int64_t n = (int64_t)(p - (const unsigned char *)s); while (*p) { size_t a; ro_utf8_decode((const char *)p, &a); p += a; n++; } return n; }\n"
+          "static int ro_utf8_is_ascii(const char *s) { if (!s) return 1; size_t blen = strlen(s); const unsigned char *p = (const unsigned char *)s; const unsigned char *end = p + blen; while (p + 8 <= end) { uint64_t w; memcpy(&w, p, 8); if (w & 0x8080808080808080ULL) return 0; p += 8; } while (p < end) { if (*p >= 0x80) return 0; p++; } return 1; }\n"
           "/* Cached codepoint length of a boxed string: computed once into\n"
           " * the header, then O(1) — .len and index bounds stop rescanning. */\n"
-          "static int64_t ro_str_cplen(char *s) { if (!s) return 0; RoStrHdr *h = (RoStrHdr *)((char *)s - sizeof(RoStrHdr)); if (h->cplen >= 0) return h->cplen; h->cplen = ro_utf8_len(s); return h->cplen; }\n"
+          "RO_INLINE int64_t ro_str_cplen(char *s) { if (!s) return 0; RoStrHdr *h = (RoStrHdr *)((char *)s - sizeof(RoStrHdr)); if (h->cplen >= 0) return h->cplen; h->cplen = ro_utf8_len(s); return h->cplen; }\n"
           "/* `s += t` for compiled code: consume the caller's reference to s.\n"
           " * Sole owner (refcount 1, or 2 when t aliases s itself): grow in\n"
           " * place with doubling capacity — amortized O(1) per append instead\n"
@@ -16754,7 +16968,7 @@ static void em_prelude(void) {
           " * mirrors ro_format_with_spec + sb_put_padded for integers exactly\n"
           " * (sign+magnitude radix, precision = min digits, zero-pad after\n"
           " * sign/prefix, space-pad left). Returns field length. */\n"
-          "static int ro_fmt_int_field(char *out, uint64_t mag, int neg, int hex, int upper, int alt, int zero, int width, int prec) {\n"
+          "RO_INLINE int ro_fmt_int_field(char *out, uint64_t mag, int neg, int hex, int upper, int alt, int zero, int width, int prec) {\n"
           "    char rev[32]; int nd = 0;\n"
           "    const char *digits = upper ? \"0123456789ABCDEF\" : \"0123456789abcdef\";\n"
           "    int base = hex ? 16 : 10;\n"
@@ -16773,6 +16987,56 @@ static void em_prelude(void) {
           "    if (prefix) { *p++ = '0'; *p++ = upper ? 'X' : 'x'; }\n"
           "    while (zeros-- > 0) *p++ = '0';\n"
           "    while (nd > 0) *p++ = rev[--nd];\n"
+          "    return (int)(p - out);\n"
+          "}\n"
+          "/* Fixed-notation float field (the {:.p} / {:f} forms) without\n"
+          " * snprintf: exact integer arithmetic (M x 10^p x 2^shift with\n"
+          " * round-half-even on the exact remainder) for |v| < 1e15 and\n"
+          " * prec <= 20; glibc snprintf fallback inside for anything else,\n"
+          " * so results match the interpreter's %.*f bit-for-bit. */\n"
+          "static int ro_fmt_fixed(char *out, int cap, double v, int prec, int width, int zero) {\n"
+          "    char corebuf[768];\n"
+          "    int neg = signbit(v) != 0;\n"
+          "    double av = neg ? -v : v;\n"
+          "    const char *core;\n"
+          "    int corelen;\n"
+          "    if (av < 1e15 && prec <= 20) {\n"
+          "        int e = 0;\n"
+          "        double fr = frexp(av, &e);\n"
+          "        uint64_t M = (uint64_t)ldexpl((long double)fr, 53);\n"
+          "        __uint128_t num = M;\n"
+          "        for (int i = 0; i < prec; i++) num *= 10;\n"
+          "        int s = 53 - e;\n"
+          "        __uint128_t q = 0;\n"
+          "        if (s < 127) {\n"
+          "            q = num >> s;\n"
+          "            __uint128_t rem = num - (q << s);\n"
+          "            __uint128_t half = (__uint128_t)1 << (s - 1);\n"
+          "            if (rem > half || (rem == half && (q & 1))) q++;\n"
+          "        }\n"
+          "        char rev[48]; int nd = 0;\n"
+          "        if (!q) rev[nd++] = '0';\n"
+          "        while (q) { rev[nd++] = (char)('0' + (int)(q % 10)); q /= 10; }\n"
+          "        char *cp = corebuf;\n"
+          "        if (nd <= prec) *cp++ = '0';\n"
+          "        else for (int i = nd - 1; i >= prec; i--) *cp++ = rev[i];\n"
+          "        if (prec > 0) { *cp++ = '.'; for (int i = prec - 1; i >= 0; i--) *cp++ = i < nd ? rev[i] : '0'; }\n"
+          "        core = corebuf; corelen = (int)(cp - corebuf);\n"
+          "    } else {\n"
+          "        corelen = snprintf(corebuf, sizeof corebuf, \"%.*f\", prec, av);\n"
+          "        if (corelen < 0) return -1;\n"
+          "        core = corebuf;\n"
+          "    }\n"
+          "    int field = (neg ? 1 : 0) + corelen;\n"
+          "    int spaces = 0, zeros = 0;\n"
+          "    if (width > field) { if (zero) zeros = width - field; else spaces = width - field; }\n"
+          "    if (field + spaces > cap) return -1;\n"
+          "    char *p = out;\n"
+          "    while (spaces-- > 0) *p++ = ' ';\n"
+          "    if (neg) *p++ = '-';\n"
+          "    while (zeros-- > 0) *p++ = '0';\n"
+          "    memcpy(p, core, (size_t)corelen); p += corelen;\n"
+          "    *p = 0;\n"
           "    return (int)(p - out);\n"
           "}\n"
           "static char *ro_format_default(RoVal v) {\n"

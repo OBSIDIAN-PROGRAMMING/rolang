@@ -5407,7 +5407,7 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
             else
                 fprintf(g_em->out, " + (size_t)__fl%d_%d", id, ai + 1);
         }
-        fprintf(g_em->out, "; char __fb%d[512]; char *__fp%d = __fb%d; if (__tot%d >= 512) __fp%d = xmalloc(__tot%d + 1); char *__p%d = __fp%d; ",
+        fprintf(g_em->out, "; char __fb%d[512]; char *__fpb%d = __fb%d; if (__tot%d >= 512) __fpb%d = xmalloc(__tot%d + 1); char *__p%d = __fpb%d; ",
                 id, id, id, id, id, id, id, id);
         for (int si = 0; si < nseg; si++) {
             if (seglens[si] > 0) {
@@ -5439,7 +5439,7 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
         for (int ai = 0; ai < nargs; ai++)
             fprintf(g_em->out, " + (__fx%d_%d ? strlen(__fx%d_%d) : 0)",
                     id, ai + 1, id, ai + 1);
-        fprintf(g_em->out, "; char __fb%d[512]; char *__fp%d = __fb%d; if (__tot%d >= 512) __fp%d = xmalloc(__tot%d + 1); char *__p%d = __fp%d; ",
+        fprintf(g_em->out, "; char __fb%d[512]; char *__fpb%d = __fb%d; if (__tot%d >= 512) __fpb%d = xmalloc(__tot%d + 1); char *__p%d = __fpb%d; ",
                 id, id, id, id, id, id, id, id);
         for (int si = 0; si < nseg; si++) {
             if (seglens[si] > 0) {
@@ -5462,19 +5462,19 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
         }
         fprintf(g_em->out, "*__p%d = 0; int __n%d = (int)__tot%d; ", id, id, id);
     } else {
-        fprintf(g_em->out, "char __fb%d[512]; char *__fp%d = __fb%d; int __n%d = snprintf(__fb%d, sizeof __fb%d, ",
+        fprintf(g_em->out, "char __fb%d[512]; char *__fpb%d = __fb%d; int __n%d = snprintf(__fb%d, sizeof __fb%d, ",
                 id, id, id, id, id, id);
         em_c_string(cfmt.buf ? cfmt.buf : "");
-        fprintf(g_em->out, "%s); if (__n%d >= 512) { __fp%d = xmalloc((size_t)__n%d + 1); snprintf(__fp%d, (size_t)__n%d + 1, ",
+        fprintf(g_em->out, "%s); if (__n%d >= 512) { __fpb%d = xmalloc((size_t)__n%d + 1); snprintf(__fpb%d, (size_t)__n%d + 1, ",
                 arglist.buf ? arglist.buf : "", id, id, id, id, id);
         em_c_string(cfmt.buf ? cfmt.buf : "");
         fprintf(g_em->out, "%s); } ", arglist.buf ? arglist.buf : "");
     }
     if (is_sprint) {
-        fprintf(g_em->out, "char *__res%d = (__fp%d != __fb%d) ? ro_str_box_take(__fp%d) : ro_str_box(__fb%d); ",
+        fprintf(g_em->out, "char *__res%d = (__fpb%d != __fb%d) ? ro_str_box_take(__fpb%d) : ro_str_box(__fb%d); ",
                 id, id, id, id, id);
     } else {
-        fprintf(g_em->out, "fwrite(__fp%d, 1, (size_t)__n%d, %s); ", id, id, out);
+        fprintf(g_em->out, "fwrite(__fpb%d, 1, (size_t)__n%d, %s); ", id, id, out);
     }
     for (int i2 = 1; i2 < e->argc; i2++) {
         char *at = em_infer_type(e->args[i2]);
@@ -5492,7 +5492,7 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
         const ErrKind *ek = find_error_kind(e->err_kind ? e->err_kind : "unknown");
         fprintf(g_em->out, "fflush(%s); exit(%d); })", out, ek ? ek->code : 1);
     } else {
-        fprintf(g_em->out, "if (__fp%d != __fb%d) free(__fp%d); 0; })", id, id, id);
+        fprintf(g_em->out, "if (__fpb%d != __fb%d) free(__fpb%d); 0; })", id, id, id);
     }
     free(cfmt.buf);
     free(arglist.buf);

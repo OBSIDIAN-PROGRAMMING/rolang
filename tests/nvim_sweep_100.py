@@ -109,9 +109,12 @@ def recorder(unit, name, src, expect_out=None, expect_err=None,
 
 def norm_err(s):
     # curl timeout messages embed elapsed milliseconds (and two
-    # phrasings); normalize so run-to-run timing jitter is not a diff.
-    return re.sub(r"timed out after \d+ milliseconds(?: with 0 bytes received)?",
-                  "timed out", s)
+    # phrasings: "Operation timed out ... with 0 bytes received" vs
+    # "Connection timed out after ..."); normalize so run-to-run
+    # timing jitter is not a diff.
+    s = re.sub(r"timed out after \d+ milliseconds(?: with 0 bytes received)?",
+               "timed out", s)
+    return re.sub(r"(Operation|Connection) timed out", "timed out", s)
 
 
 def nvim_case(case):

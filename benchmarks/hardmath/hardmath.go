@@ -10,17 +10,17 @@ func fib(n int64) int64 {
 }
 
 func main() {
-	f := fib(33)
+	f := fib(34)
 
-	W := int64(500)
-	H := int64(500)
-	MAX_ITER := int64(280)
+	W := int64(560)
+	H := int64(560)
+	MAX_ITER := int64(350)
 	var total_iters uint64
 	var escaped int64
 	for py := int64(0); py < H; py++ {
-		y := -1.5 + 3.0*float64(py)/499.0
+		y := -1.5 + 3.0*float64(py)/559.0
 		for px := int64(0); px < W; px++ {
-			x := -2.0 + 3.0*float64(px)/499.0
+			x := -2.0 + 3.0*float64(px)/559.0
 			zx, zy := 0.0, 0.0
 			var iter int64
 			for iter < MAX_ITER && zx*zx+zy*zy <= 4.0 {
@@ -36,8 +36,8 @@ func main() {
 		}
 	}
 
-	const NB = 208
-	const STEPS = 44
+	const NB = 240
+	const STEPS = 54
 	xs := make([]int64, NB)
 	ys := make([]int64, NB)
 	vxs := make([]int64, NB)

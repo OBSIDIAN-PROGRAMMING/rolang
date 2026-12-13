@@ -1,0 +1,17 @@
+// nmap.ro -- run real nmap scans from RoLang code.
+// Run it with: rolang run examples/nmap.ro
+// Needs the nmap binary on PATH. The scan is a command map:
+// build it with map_string{...}, bind it with nmap = map_string;,
+// then nmap.output runs it (once, cached) and gives you the text.
+rolang::import::<nmap>
+rolang::import::<quickprt>
+
+stack->main() {
+    map_string { "nmap", "-p", "22,80,443", "127.0.0.1" };
+    nmap = map_string;
+    prt_("{}", nmap.output);
+    map_string { "nmap", "-sV", "--top-ports", "5", "127.0.0.1" };
+    nmap = map_string;
+    prt_("{}", nmap.output);
+  }
+}

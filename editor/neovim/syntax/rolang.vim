@@ -48,6 +48,8 @@ syn match roErrorMark "?"
 syn match roCatchMarker "\<\(catch_error\|end_catch\)\ze\s*("
 " colorgirl mod: color_*/style_* ANSI variables
 syn match roColorVar "\<\(color\|style\)_[a-z_]*"
+" nmap import: map_string{...} command maps
+syn match roIoBuiltin "\<map_string\ze\s*{"
 " io builtins and Result constructors
 syn match roIoBuiltin "\<\(readln\|read_file\|write_file\|file_exists\|parse_i64\|parse_f64\|chr\|ord\|name_and_start_wifi\|name_and_start_blues\|start_wifi_hotspot\|stop_wifi_hotspot\|wifi_hotspot_active\|set_bluetooth_discoverable\|bluetooth_name\|regex_match\|regex_find\|regex_groups\|compressed\|decompressed\|http_get\|http_post\|http_status\|make_uuid\|sprint\|sqrt\|pow\|floor\|ceil\|abs\|min\|max\|make_map\|map_put\|map_get_or\|map_get\|map_has\|map_delete\|map_len\|map_keys\|hostname\|ex_cmd\|ex_cmd_\|ex_lang\|set_client\|set_server\|create_file\|open_file\|write_file_newline\|close_file\|read_text\|list_files\|open_database\|close_database\|create_backend\|on_get\|on_post\|on_put\|on_delete\|on_patch\|on_route\|on_not_found\|listen_on\|serve_requests\|allow_any_origin\|log_requests\|require_api_key\|limit_requests\|limit_body\|add_health_check\|serve_files\|request_method\|request_path\|request_param\|request_query_or\|request_query\|request_header\|request_body\|request_ip\|reply_text\|reply_json\|reply_error\|reply_status\|reply_header\|reply_redirect\|backend_get\|backend_post\|backend_status\|start_coding\|end_code\|build_web_page\)\ze\s*("
 syn match roIoBuiltin "\<ok\ze\s*("

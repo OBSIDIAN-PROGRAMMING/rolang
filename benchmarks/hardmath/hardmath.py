@@ -2,12 +2,12 @@
 import sys
 sys.setrecursionlimit(100000)
 
-FIBN = 33
-W = 500
-H = 500
-MAX_ITER = 280
-NB = 208
-STEPS = 44
+FIBN = 34
+W = 560
+H = 560
+MAX_ITER = 350
+NB = 240
+STEPS = 54
 
 
 def fib(n):
@@ -76,9 +76,9 @@ def main():
     total_iters = 0
     escaped = 0
     for py in range(H):
-        y = -1.5 + 3.0 * py / 499.0
+        y = -1.5 + 3.0 * py / 559.0
         for px in range(W):
-            x = -2.0 + 3.0 * px / 499.0
+            x = -2.0 + 3.0 * px / 559.0
             zx = 0.0
             zy = 0.0
             it = 0

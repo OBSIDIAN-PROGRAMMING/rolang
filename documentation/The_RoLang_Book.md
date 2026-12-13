@@ -1,8 +1,8 @@
 # The RoLang Book
 
-### Learn RoLang by running it: core syntax, twenty-four imports, seven mods, and one very large program
+### Learn RoLang by running it: core syntax, twenty-five imports, seven mods, and one very large program
 
-*RoLang 1.7.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
+*RoLang 1.8.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
 ![RoLang at a glance: core, imports, mods](images/language-map.svg)
 
@@ -352,7 +352,7 @@ megaproject uses a `./report` module exactly like this.
 
 ---
 
-## Chapter 4 — The twenty-four imports
+## Chapter 4 — The twenty-five imports
 
 ![Core, imports and mods](images/language-map.svg)
 
@@ -903,6 +903,24 @@ and reply (`reply_json(200, value)`, `reply_text(status, text)`,
 serves a fixed number of requests and returns — how the tests
 exercise it. See SPEC §10.31 and `examples/backend.ro`.
 
+### 4.24 `nmap` — network scans as command maps
+
+`rolang::import::<nmap>` runs the real `nmap` binary through a
+command map. Build the argument vector with `map_string{...}`,
+bind it with `nmap = map_string;`, and read `.output` to execute
+and capture the scan (cached — repeated reads scan once):
+
+```ro
+map_string{"nmap", "-A", "192.168.1.1"};
+nmap = map_string;
+prt_("{}", nmap.output);
+```
+
+Every nmap flag works (`-sV`, `-p 80,443`, `--top-ports 100`,
+`-oN file`, `--script vuln`); arguments are passed directly to
+`execvp` with no shell. A missing binary is `error[state]`.
+See `examples/nmap.ro` and SPEC §10.32.
+
 ## Chapter 5 — The seven mods
 
 Mods are broader than imports: `rolang::mod::<name>`. Exactly
@@ -1271,7 +1289,7 @@ SPEC §10.32.
 ## Chapter 6 — The megaproject: everything at once
 
 [`examples/megaproject/main.ro`](../examples/megaproject/main.ro)
-is a large systems program that uses **twenty-two of the twenty-four imports, five of the seven
+is a large systems program that uses **twenty-two of the twenty-five imports, five of the seven
 mods, and a local module** (`./report`) in one program:
 configuration from JSON, hashing, SQLite, a socket loopback
 between a worker thread and the main thread, threads/processes/
@@ -1412,8 +1430,10 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/megaproject/report.ro`](../examples/megaproject/report.ro) | report.ro -- helper module for the megaproject (see main.ro) |
 | [`examples/modules.ro`](../examples/modules.ro) | modules.ro -- multi-file programs with `rolang::import::<./path>` |
 | [`examples/modules_lib.ro`](../examples/modules_lib.ro) | modules_lib.ro -- a module imported by modules.ro (not run directly) |
+| [`examples/nmap.ro`](../examples/nmap.ro) | nmap.ro -- run real nmap scans from RoLang code |
 | [`examples/port_scanner.ro`](../examples/port_scanner.ro) | port_scanner.ro -- simple TCP port scanner |
 | [`examples/raspberrypi.ro`](../examples/raspberrypi.ro) | raspberrypi.ro -- GPIO, camera and display on a Raspberry Pi, in English |
+| [`examples/rr.ro`](../examples/rr.ro) | rr.ro -- talk to a real web server with a socket client (socket import) |
 | [`examples/sentinel.ro`](../examples/sentinel.ro) | sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.3 |
 | [`examples/showcase.ro`](../examples/showcase.ro) | showcase.ro -- everything RoLang can do so far, in one program |
 | [`examples/socket.ro`](../examples/socket.ro) | socket.ro -- a tiny TCP server with English-like socket syntax |
@@ -4886,6 +4906,29 @@ pub build-> add_to_counter(by: i64) -> i64 {
 ```
 </details>
 
+<details><summary><code>examples/nmap.ro</code> — nmap.ro -- run real nmap scans from RoLang code</summary>
+
+```ro
+// nmap.ro -- run real nmap scans from RoLang code.
+// Run it with: rolang run examples/nmap.ro
+// Needs the nmap binary on PATH. The scan is a command map:
+// build it with map_string{...}, bind it with nmap = map_string;,
+// then nmap.output runs it (once, cached) and gives you the text.
+rolang::import::<nmap>
+rolang::import::<quickprt>
+
+stack->main() {
+    map_string { "nmap", "-p", "22,80,443", "127.0.0.1" };
+    nmap = map_string;
+    prt_("{}", nmap.output);
+    map_string { "nmap", "-sV", "--top-ports", "5", "127.0.0.1" };
+    nmap = map_string;
+    prt_("{}", nmap.output);
+  }
+}
+```
+</details>
+
 <details><summary><code>examples/port_scanner.ro</code> — port_scanner.ro -- simple TCP port scanner</summary>
 
 ```ro
@@ -4951,6 +4994,33 @@ stack->main() {
       }
     }
     prt_("done");
+  }
+}
+```
+</details>
+
+<details><summary><code>examples/rr.ro</code> — rr.ro -- talk to a real web server with a socket client (socket import)</summary>
+
+```ro
+// rr.ro -- talk to a real web server with a socket client (socket import).
+// Run it with: rolang run examples/rr.ro
+// Sends an HTTP GET to google.com:80 and prints the first response chunk.
+// (A bare "ping" gets no answer: port 80 speaks HTTP, so the request
+// must be a complete HTTP request — timeout 5 keeps the receive bounded.)
+rolang::import::<quickprt>
+rolang::import::<socket>
+
+stack->main() {
+    set_client("google.com:80") {
+        connect;
+        timeout 5;
+        send "GET / HTTP/1.0\r\nHost: google.com\r\n\r\n";
+        receive as reply;
+        prt_("client got: {}", reply);
+        close;
+      }
+    }
+    prt_("client done");
   }
 }
 ```

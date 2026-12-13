@@ -598,6 +598,14 @@ module.exports = grammar({
 
     json_literal: $ => seq('json', choice($.json_object, $.json_array)),
 
+    map_string_literal: $ => prec(2, seq(
+      'map_string',
+      '{',
+      commaSep($.expression),
+      optional(','),
+      '}',
+    )),
+
     json_object: $ => seq(
       '{',
       commaSep(seq(choice($.string_literal, $.identifier), ':', $.expression)),
@@ -950,11 +958,13 @@ module.exports = grammar({
       $.string_literal,
       $.char_literal,
       $.bool_literal,
+      'map_string',
       $.identifier,
       seq($.identifier, seq('<', commaSep($.type), '>')),
       $.enum_value,
       $.color_mod_expression,
       $.json_literal,
+      $.map_string_literal,
       $.array_literal,
       $.lambda_literal,
       $.parenthesized_expression,

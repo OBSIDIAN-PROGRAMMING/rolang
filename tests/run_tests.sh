@@ -134,8 +134,8 @@ cat > "$TMP/badimport.ro" <<'EOF'
 rolang::import::<fmt>
 stack->main() {}}
 EOF
-expect_error "unknown import is rejected (only quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map, backend and catch_error exist)" "$TMP/badimport.ro" \
-    "twenty-four imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map, backend and catch_error"
+expect_error "unknown import is rejected (only quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map, backend, catch_error and nmap exist)" "$TMP/badimport.ro" \
+    "twenty-five imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map, backend, catch_error and nmap"
 
 # --- wifi/blues imports: name and start this machine's radios -------
 # The fake-tool tests stub nmcli/bluetoothctl, i.e. the Linux backends;
@@ -3336,6 +3336,130 @@ stack->main() {
 EOF
 printf '\033[93mx\033[0m\n' > "$TMP/cg_alias.expected"
 expect_run "colorgirl: sunny::mod::<neon> alias definition" "$TMP/cg_alias.ro" "$TMP/cg_alias.expected"
+
+# --- nmap import: command maps (SPEC 10.32) -------------------------------
+if command -v nmap >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+NM_PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+NM_CLOSED=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+python3 -m http.server "$NM_PORT" --bind 127.0.0.1 >/dev/null 2>&1 &
+NMAPPID=$!
+sleep 1
+cat > "$TMP/nmap1.ro" <<EOF
+rolang::import::<nmap>
+rolang::import::<quickprt>
+stack->main() {
+    map_string{"nmap", "-p", "$NM_PORT", "127.0.0.1"};
+    nmap = map_string;
+    prt_(nmap.output);
+}}
+EOF
+timeout 120 "$BIN" run "$TMP/nmap1.ro" >"$TMP/nm.out" 2>"$TMP/nm.err"; nmrc=$?
+if [ "$nmrc" = 0 ] && grep -qF "$NM_PORT/tcp open" "$TMP/nm.out"; then
+    pass "nmap: map_string ritual + .output scans an open port (interp)"
+else
+    bad "nmap ritual (exit=$nmrc)"; head -3 "$TMP/nm.out" "$TMP/nm.err"
+fi
+if timeout 120 "$BIN" compile "$TMP/nmap1.ro" -o "$TMP/nmap1.bin" >/dev/null 2>&1 \
+   && timeout 120 "$TMP/nmap1.bin" >"$TMP/nm2.out" 2>/dev/null \
+   && grep -qF "$NM_PORT/tcp open" "$TMP/nm2.out"; then
+    pass "nmap: compiled binary scans too"
+else
+    bad "nmap: compiled binary"
+fi
+cat > "$TMP/nmap2.ro" <<EOF
+rolang::import::<nmap>
+rolang::import::<quickprt>
+stack->main() {
+    nmap = map_string{"nmap", "-sV", "-p", "$NM_PORT", "127.0.0.1"};
+    prt_("{}", nmap.output);
+}}
+EOF
+timeout 180 "$BIN" run "$TMP/nmap2.ro" >"$TMP/nm.out" 2>"$TMP/nm.err"; nmrc=$?
+if [ "$nmrc" = 0 ] && grep -qE "$NM_PORT/tcp open +http" "$TMP/nm.out"; then
+    pass "nmap: -sV service detection over .output"
+else
+    bad "nmap -sV (exit=$nmrc)"; head -3 "$TMP/nm.out" "$TMP/nm.err"
+fi
+cat > "$TMP/nmap3.ro" <<EOF
+rolang::import::<nmap>
+rolang::import::<quickprt>
+stack->main() {
+    nmap = map_string{"nmap", "-p", "$NM_CLOSED", "127.0.0.1"};
+    prt_("{}", nmap.output);
+}}
+EOF
+timeout 120 "$BIN" run "$TMP/nmap3.ro" >"$TMP/nm.out" 2>"$TMP/nm.err"; nmrc=$?
+if [ "$nmrc" = 0 ] && grep -qF "$NM_CLOSED/tcp closed" "$TMP/nm.out"; then
+    pass "nmap: closed port reported"
+else
+    bad "nmap closed port (exit=$nmrc)"; head -3 "$TMP/nm.out" "$TMP/nm.err"
+fi
+cat > "$TMP/nmap4.ro" <<EOF
+rolang::import::<nmap>
+rolang::import::<quickprt>
+stack->main() {
+    nmap = map_string{"nmap", "-A", "-p", "$NM_PORT", "127.0.0.1"};
+    prt_("{}", nmap.output);
+}}
+EOF
+timeout 300 "$BIN" run "$TMP/nmap4.ro" >"$TMP/nm.out" 2>"$TMP/nm.err"; nmrc=$?
+if [ "$nmrc" = 0 ] && grep -qF "$NM_PORT/tcp open" "$TMP/nm.out"; then
+    pass "nmap: -A aggressive scan completes"
+else
+    bad "nmap -A (exit=$nmrc)"; head -3 "$TMP/nm.out" "$TMP/nm.err"
+fi
+cat > "$TMP/nmap5.ro" <<'EOF'
+rolang::import::<nmap>
+rolang::import::<quickprt>
+stack->main() {
+    nmap = map_string{"nmap", "--top-ports", "5", "127.0.0.1"};
+    prt_("{}", nmap.output);
+}}
+EOF
+timeout 180 "$BIN" run "$TMP/nmap5.ro" >"$TMP/nm.out" 2>"$TMP/nm.err"; nmrc=$?
+if [ "$nmrc" = 0 ] && grep -qF "80/tcp" "$TMP/nm.out"; then
+    pass "nmap: --top-ports scan"
+else
+    bad "nmap --top-ports (exit=$nmrc)"; head -3 "$TMP/nm.out" "$TMP/nm.err"
+fi
+cat > "$TMP/nmap6.ro" <<'EOF'
+rolang::import::<nmap>
+rolang::import::<quickprt>
+stack->main() {
+    nmap = map_string{"definitely_not_a_real_cmd_xyz"};
+    prt_("{}", nmap.output);
+}}
+EOF
+timeout 60 "$BIN" run "$TMP/nmap6.ro" >"$TMP/nm.out" 2>"$TMP/nm.err"; nmrc=$?
+if [ "$nmrc" = 10 ] && grep -qF "error[state]: could not run" "$TMP/nm.err"; then
+    pass "nmap: missing binary is error[state], exit 10"
+else
+    bad "nmap missing binary (exit=$nmrc)"; cat "$TMP/nm.err"
+fi
+kill "$NMAPPID" 2>/dev/null
+else
+    pass "nmap tests (skipped: no nmap/python3)"
+fi
+cat > "$TMP/nmap_noimport.ro" <<'EOF'
+rolang::import::<quickprt>
+stack->main() {
+    nmap = map_string{"nmap", "-p", "80", "127.0.0.1"};
+    prt_("{}", nmap.output);
+}}
+EOF
+expect_error "map_string without the nmap import is rejected" "$TMP/nmap_noimport.ro" \
+    "needs the nmap import"
+cat > "$TMP/nmap_plainmap.ro" <<'EOF'
+rolang::import::<nmap>
+rolang::import::<quickprt>
+rolang::import::<map>
+stack->main() {
+    let m := make_map();
+    prt_("{}", m.output);
+}}
+EOF
+expect_error ".output on a plain map is rejected" "$TMP/nmap_plainmap.ro" \
+    "needs a map_string{...} command map"
 
 # --- string compound assignment (+= on var / field / element) -------------
 cat > "$TMP/strcat.ro" <<'EOF'

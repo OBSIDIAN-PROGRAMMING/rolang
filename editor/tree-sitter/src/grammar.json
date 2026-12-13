@@ -5132,6 +5132,64 @@
         }
       ]
     },
+    "map_string_literal": {
+      "type": "PREC",
+      "value": 2,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "map_string"
+          },
+          {
+            "type": "STRING",
+            "value": "{"
+          },
+          {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "expression"
+              },
+              {
+                "type": "REPEAT",
+                "content": {
+                  "type": "SEQ",
+                  "members": [
+                    {
+                      "type": "STRING",
+                      "value": ","
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "expression"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "STRING",
+                "value": ","
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          },
+          {
+            "type": "STRING",
+            "value": "}"
+          }
+        ]
+      }
+    },
     "json_object": {
       "type": "SEQ",
       "members": [
@@ -7365,6 +7423,10 @@
           "name": "bool_literal"
         },
         {
+          "type": "STRING",
+          "value": "map_string"
+        },
+        {
           "type": "SYMBOL",
           "name": "identifier"
         },
@@ -7426,6 +7488,10 @@
         {
           "type": "SYMBOL",
           "name": "json_literal"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "map_string_literal"
         },
         {
           "type": "SYMBOL",

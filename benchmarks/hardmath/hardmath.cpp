@@ -8,15 +8,15 @@ static int64_t fib(int64_t n) {
 }
 
 int main() {
-    int64_t f = fib(33);
+    int64_t f = fib(34);
 
-    const int64_t W = 500, H = 500, MAX_ITER = 280;
+    const int64_t W = 560, H = 560, MAX_ITER = 350;
     uint64_t total_iters = 0;
     int64_t escaped = 0;
     for (int64_t py = 0; py < H; py++) {
-        double y = -1.5 + 3.0 * py / 499.0;
+        double y = -1.5 + 3.0 * py / 559.0;
         for (int64_t px = 0; px < W; px++) {
-            double x = -2.0 + 3.0 * px / 499.0;
+            double x = -2.0 + 3.0 * px / 559.0;
             double zx = 0.0, zy = 0.0;
             int64_t iter = 0;
             while (iter < MAX_ITER && zx * zx + zy * zy <= 4.0) {
@@ -30,7 +30,7 @@ int main() {
         }
     }
 
-    const int64_t NB = 208, STEPS = 44;
+    const int64_t NB = 240, STEPS = 54;
     std::vector<int64_t> xs(NB), ys(NB), vxs(NB, 0), vys(NB, 0), axs(NB), ays(NB);
     uint64_t seed = 88172645463325252ULL;
     for (int64_t i = 0; i < NB; i++) {

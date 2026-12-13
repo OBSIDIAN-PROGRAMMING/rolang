@@ -1948,6 +1948,48 @@ says which lines to add. The code mod alone may capture
 html/css/javascript blocks and return them as `code` values — only
 `build_web_page` (and the IDE button) require the pair.
 
+### 10.32 Nmap — network scans as command maps
+
+Requires `rolang::import::<nmap>` and the `nmap` binary on
+`PATH`. A **command map** is built with a `map_string{...}`
+literal whose elements are the argument vector (all strings;
+the first element is the program, usually `"nmap"`). The
+canonical three-line idiom is:
+
+```ro
+rolang::import::<nmap>
+rolang::import::<quickprt>
+
+stack->main() {
+    map_string{"nmap", "-A", "192.168.1.1"};
+    nmap = map_string;
+    prt_("{}", nmap.output);
+}}
+```
+
+- `map_string{<expr>, ...}` — a `map` value flagged as a command
+  map. As a statement (`map_string{...};`) it also defines the
+  variable `map_string` holding the command map, so the idiom
+  above works verbatim; `let cmd := map_string{...};` is the
+  same value directly.
+- `nmap = map_string;` — defines the variable `nmap` (the first
+  assignment to `nmap` under this import is a definition, like
+  `let`; later assignments rebind it).
+- `<cmdmap>.output` — runs the command (fork/execvp, stdout and
+  stderr merged), caches the capture, and returns it as a string.
+  `.output` on a plain `make_map()` map, or any use without the
+  import, is a compile error; running a program that is not
+  installed is `error[state]` (exit 10) in both engines.
+  Repeated `.output` reads return the cached capture without
+  re-running.
+
+Any nmap flags work (`-A`, `-sV`, `-p 80,443`, `-sn`,
+`--top-ports 100`, `-oN file`, `--script ...`); elements may be
+computed strings. There is no shell: arguments are passed
+directly to `execvp`, so metacharacters are inert. Interpreted
+and compiled output are identical apart from nmap's own timing
+lines.
+
 ## 11. Static checking (`rolang check`)
 
 `rolang check` parses the program and statically verifies, before

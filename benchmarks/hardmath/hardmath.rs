@@ -6,15 +6,15 @@ fn fib(n: i64) -> i64 {
 }
 
 fn main() {
-    let f = fib(33);
+    let f = fib(34);
 
-    let (w, h, max_iter): (i64, i64, i64) = (500, 500, 280);
+    let (w, h, max_iter): (i64, i64, i64) = (560, 560, 350);
     let mut total_iters: u64 = 0;
     let mut escaped: i64 = 0;
     for py in 0..h {
-        let y = -1.5 + 3.0 * py as f64 / 499.0;
+        let y = -1.5 + 3.0 * py as f64 / 559.0;
         for px in 0..w {
-            let x = -2.0 + 3.0 * px as f64 / 499.0;
+            let x = -2.0 + 3.0 * px as f64 / 559.0;
             let (mut zx, mut zy) = (0.0f64, 0.0f64);
             let mut iter: i64 = 0;
             while iter < max_iter && zx * zx + zy * zy <= 4.0 {
@@ -30,8 +30,8 @@ fn main() {
         }
     }
 
-    const NB: usize = 208;
-    const STEPS: i64 = 44;
+    const NB: usize = 240;
+    const STEPS: i64 = 54;
     let mut xs = vec![0i64; NB];
     let mut ys = vec![0i64; NB];
     let mut vxs = vec![0i64; NB];

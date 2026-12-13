@@ -1544,6 +1544,21 @@
     }
   },
   {
+    "type": "map_string_literal",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "match_arm",
     "named": true,
     "fields": {},
@@ -1867,6 +1882,10 @@
         },
         {
           "type": "lambda_literal",
+          "named": true
+        },
+        {
+          "type": "map_string_literal",
           "named": true
         },
         {
@@ -3279,6 +3298,10 @@
   },
   {
     "type": "map",
+    "named": false
+  },
+  {
+    "type": "map_string",
     "named": false
   },
   {

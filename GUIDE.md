@@ -29,7 +29,7 @@ RoLang mixes three languages you may know:
 | Rust | immutable `let`, `let mut`, `fn`-style typed signatures with `->`, ranges `0..10`, `{}` placeholders |
 | Go | `:=` short declarations, `defer`, `for init; cond; post`, the `string` type |
 | C | semicolons, `++`/`--`, `+=`, operator precedence, `main`'s return value as exit code |
-| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build->class` (Rust `impl`, renamed), exactly twenty-four imports |
+| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build->class` (Rust `impl`, renamed), exactly twenty-five imports |
 
 ### Your first program
 
@@ -55,7 +55,7 @@ Rules baked into those 5 lines:
 
 ---
 
-## 1. Imports — there are only twenty-four
+## 1. Imports — there are only twenty-five
 
 ```ro
 rolang::import::<quickprt>  // prt_, prt, eprt_, eprt
@@ -82,6 +82,7 @@ rolang::import::<uuid>       // make_uuid() (§10.27)
 rolang::import::<map>        // make_map/map_put/map_get/map_keys (§10.28)
 rolang::import::<backend>    // REST servers + microservice clients: create_backend/on_get/listen_on/request_*/reply_* (§10.31)
 rolang::import::<catch_error> // catch_error(main); ... end_catch(main); — report EVERY error before running (§10.29)
+rolang::import::<nmap>       // map_string{"nmap", ...} command maps; nmap.output runs the scan (§10.31)
 rolang::import::<./lib>     // a module file (§11)
 ```
 
@@ -1755,6 +1756,33 @@ stack->main() {
 
 See [`examples/colorgirl.ro`](examples/colorgirl.ro) and SPEC
 §10.30 for the full table.
+
+---
+
+## Nmap — scans as command maps (`rolang::import::<nmap>`)
+
+Build a command map with `map_string{...}` (the argument vector,
+first element the program), bind it with `nmap = map_string;`,
+and read `.output` to run it and capture everything it prints:
+
+```ro
+rolang::import::<nmap>
+rolang::import::<quickprt>
+
+stack->main() {
+    map_string{"nmap", "-A", "192.168.1.0/24"};
+    nmap = map_string;
+    prt_("{}", nmap.output);
+}}
+```
+
+Any nmap flags work (`-sV` service detection, `-p 80,443`,
+`--top-ports 100`, `-oN file`, `--script vuln`); arguments may be
+computed strings, and there is no shell — `execvp` runs the
+vector directly. The capture is cached, so reading `.output`
+twice scans once. Needs the `nmap` binary on `PATH`; a missing
+binary is `error[state]`. See [`examples/nmap.ro`](examples/nmap.ro)
+and SPEC §10.32.
 
 ---
 

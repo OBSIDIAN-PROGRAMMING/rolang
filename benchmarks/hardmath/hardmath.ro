@@ -74,17 +74,17 @@ build-> nbody(nb: i64, steps: i64) -> u64 {
 }
 
 stack->main() {
-    let w: i64 = 500;
-    let h: i64 = 500;
-    let max_iter: i64 = 280;
+    let w: i64 = 560;
+    let h: i64 = 560;
+    let max_iter: i64 = 350;
     let mut total_iters: u64 = 0;
     let mut escaped: i64 = 0;
     let mut py: i64 = 0;
     while py < h / 2 {
-        let y: f64 = -1.5 + 3.0 * py / 499.0;
+        let y: f64 = -1.5 + 3.0 * py / 559.0;
         let mut px: i64 = 0;
         while px < w {
-            let x: f64 = -2.0 + 3.0 * px / 499.0;
+            let x: f64 = -2.0 + 3.0 * px / 559.0;
             let q: f64 = (x - 0.25) * (x - 0.25) + y * y;
             let mut iter: i64 = 0;
             if x * x + y * y <= 0.0625 || q * (q + (x - 0.25)) <= 0.25 * y * y {
@@ -113,6 +113,6 @@ stack->main() {
         py += 1;
       }
     }
-    prt_("fib={} mandel_iters={} escaped={} nbody={}", fib(33), total_iters * 2, escaped * 2, nbody(208, 44));
+    prt_("fib={} mandel_iters={} escaped={} nbody={}", fib(34), total_iters * 2, escaped * 2, nbody(240, 54));
   }
 }

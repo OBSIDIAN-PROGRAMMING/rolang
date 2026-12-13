@@ -1,0 +1,21 @@
+// rr.ro -- talk to a real web server with a socket client (socket import).
+// Run it with: rolang run examples/rr.ro
+// Sends an HTTP GET to google.com:80 and prints the first response chunk.
+// (A bare "ping" gets no answer: port 80 speaks HTTP, so the request
+// must be a complete HTTP request — timeout 5 keeps the receive bounded.)
+rolang::import::<quickprt>
+rolang::import::<socket>
+
+stack->main() {
+    set_client("google.com:80") {
+        connect;
+        timeout 5;
+        send "GET / HTTP/1.0\r\nHost: google.com\r\n\r\n";
+        receive as reply;
+        prt_("client got: {}", reply);
+        close;
+      }
+    }
+    prt_("client done");
+  }
+}

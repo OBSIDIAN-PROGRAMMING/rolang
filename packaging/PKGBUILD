@@ -12,7 +12,7 @@ makedepends=('gcc' 'make')
 depends=('glibc' 'zlib')
 # Regenerate after tagging: sha256sum of the v${pkgver} source tarball.
 source=("$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('d0979ba1946eef4d7f9ee97900d6073afecf8d3a33513049655ae337aa7b8f6a')
 
 build() {
     cd "$srcdir/rolang-$pkgver"

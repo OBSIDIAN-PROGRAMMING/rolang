@@ -136,7 +136,7 @@ Ten systems-style programs, each raced to a 100-win streak
 - [`wordfreq/`](wordfreq/) — vocabulary token counter:
   **100 in a row** (0.271s vs C 0.428s).
 - [`errorrate/`](errorrate/) — combined-log error rates:
-  in progress.
+  **100 in a row** (0.219s vs Rust 0.325s).
 
 ## Torture suite (100 hostile reviewer attacks)
 

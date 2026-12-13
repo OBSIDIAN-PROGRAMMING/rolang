@@ -5156,11 +5156,11 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
     }
     int id = em_tmp();
     StrBuf seg = {0};
-    fputs("({ StrBuf __fp", g_em->out);
-    fprintf(g_em->out, "%d = {0}; __fp%d.buf = xmalloc(128); __fp%d.cap = 128; ", id, id, id);
+    fputs("({ StrBuf __fb", g_em->out);
+    fprintf(g_em->out, "%d = {0}; __fb%d.buf = xmalloc(128); __fb%d.cap = 128; ", id, id, id);
     for (int i = 1; i < e->argc; i++) {
         char *at = em_infer_type(e->args[i]);
-        fprintf(g_em->out, "%s __fa%d_%d = ", em_ctype(at), id, i);
+        fprintf(g_em->out, "%s __fx%d_%d = ", em_ctype(at), id, i);
         em_expr(e->args[i], at);
         fputs("; ", g_em->out);
         free(at);
@@ -5171,7 +5171,7 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
         if (fmt[i] == '}' && fmt[i + 1] == '}') { sb_putc(&seg, '}'); i += 2; continue; }
         if (fmt[i] == '{') {
             if (seg.buf && seg.len) {
-                fputs("sb_puts(&__fp", g_em->out);
+                fputs("sb_puts(&__fb", g_em->out);
                 fprintf(g_em->out, "%d, ", id);
                 em_c_string(seg.buf);
                 fputs("); ", g_em->out);
@@ -5180,7 +5180,7 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
             }
             char *at = em_infer_type(e->args[argi]);
             char *fn = em_elem_fmt_name(at);
-            fprintf(g_em->out, "%s(&__fp%d, &__fa%d_%d); ", fn, id, id, argi);
+            fprintf(g_em->out, "%s(&__fb%d, &__fx%d_%d); ", fn, id, id, argi);
             free(at);
             free(fn);
             argi++;
@@ -5191,7 +5191,7 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
         i++;
     }
     if (seg.buf && seg.len) {
-        fputs("sb_puts(&__fp", g_em->out);
+        fputs("sb_puts(&__fb", g_em->out);
         fprintf(g_em->out, "%d, ", id);
         em_c_string(seg.buf);
         fputs("); ", g_em->out);
@@ -5201,18 +5201,18 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
         char *at = em_infer_type(e->args[i]);
         if (at && em_is_owned_type(at) && em_produces_owned(e->args[i])) {
             char tb[64];
-            snprintf(tb, sizeof tb, "__fa%d_%d", id, i);
+            snprintf(tb, sizeof tb, "__fx%d_%d", id, i);
             char *rel = em_release_call(at, tb);
             if (rel) { fprintf(g_em->out, "%s; ", rel); free(rel); }
         }
         free(at);
     }
     if (is_sprint) {
-        fprintf(g_em->out, "ro_str_box_take(__fp%d.buf ? __fp%d.buf : xstrdup2(\"\")); })", id, id);
+        fprintf(g_em->out, "ro_str_box_take(__fb%d.buf ? __fb%d.buf : xstrdup2(\"\")); })", id, id);
     } else {
-        fprintf(g_em->out, "fwrite(__fp%d.buf ? __fp%d.buf : \"\", 1, __fp%d.len, %s); ", id, id, id, out);
+        fprintf(g_em->out, "fwrite(__fb%d.buf ? __fb%d.buf : \"\", 1, __fb%d.len, %s); ", id, id, id, out);
         if (newline) fprintf(g_em->out, "fputc('\\n', %s); ", out);
-        fprintf(g_em->out, "free(__fp%d.buf); 0; })", id);
+        fprintf(g_em->out, "free(__fb%d.buf); 0; })", id);
     }
     return 1;
 }

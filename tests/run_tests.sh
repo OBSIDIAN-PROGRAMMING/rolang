@@ -3795,7 +3795,7 @@ fi
 # live view: editing the source and re-previewing updates the page (this is
 # what RoStudio's Web Dev button does on its debounce while you type).
 cp "$ROOT/examples/web_dev.ro" "$TMP/webdev_live.ro"
-sed -i 's/Hello from RoLang/Hello live world/' "$TMP/webdev_live.ro"
+sed -i.bak 's/Hello from RoLang/Hello live world/' "$TMP/webdev_live.ro" && rm -f "$TMP/webdev_live.ro.bak"
 if "$BIN" preview "$TMP/webdev_live.ro" -o "$TMP/webdev_live.html" >/dev/null 2>&1 \
    && grep -qF "<h1 id=\"title\">Hello live world</h1>" "$TMP/webdev_live.html"; then
     pass "web_dev: preview re-run picks up source edits (live view)"

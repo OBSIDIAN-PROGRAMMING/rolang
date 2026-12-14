@@ -1,4 +1,4 @@
-// code.ro -- write real Python, C, Go, Rust, C++ or C# inside RoLang (code mod).
+// code.ro -- write real code in any language inside RoLang (code mod).
 // Run it with: rolang run examples/code.ro
 // start_coding("python") { ... } captures the block verbatim, runs it
 // with that language's toolchain, and end_code() returns the captured
@@ -26,6 +26,12 @@ stack->main() {
         package main
         import "fmt"
         func main() { fmt.Println("hello from go", 41+1) }
+    }
+    start_coding("ruby") {
+        puts "hello from ruby #{41 + 1}"
+    }
+    start_coding("lua") {
+        print("hello from lua " .. (41 + 1))
     }
     prt_("done");
   }

@@ -1,0 +1,47 @@
+// code_random.ro -- every run picks a random language, writes the little
+// program with the code mod, runs it, and prints the source that ran.
+rolang::mod::<code>
+rolang::import::<quickprt>
+rolang::import::<time>
+rolang::import::<systemproc>
+
+build-> pick() -> code {
+    now in nanoseconds as ns;
+    process id as pid;
+    let n := (ns + pid) % 5;
+    if n == 0 {
+        start_coding("python") {
+            print("python says", 6 * 7)
+        }
+      }
+    } else if n == 1 {
+        start_coding("ruby") {
+            puts "ruby says #{6 * 7}"
+        }
+      }
+    } else if n == 2 {
+        start_coding("lua") {
+            print("lua says " .. 6 * 7)
+        }
+      }
+    } else if n == 3 {
+        start_coding("bash") {
+            echo "bash says $((6 * 7))"
+        }
+      }
+    } else {
+        start_coding("awk") {
+            BEGIN { print "awk says", 6 * 7 }
+        }
+      }
+    }
+    end_code();
+  }
+}
+
+stack->main() {
+    let src := pick();
+    prt_("--- the code that ran ---");
+    prt_("{}", src);
+  }
+}

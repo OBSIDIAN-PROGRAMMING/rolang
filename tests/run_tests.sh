@@ -4250,17 +4250,25 @@ stack->main() {
 EOF
 expect_error "code mod: start_coding without mod is rejected" "$TMP/code_nomod.ro" \
     "rolang::mod::<code>"
-cat > "$TMP/code_badlang.ro" <<'EOF'
+cat > "$TMP/code_anylang.ro" <<'EOF'
 rolang::mod::<code>
-stack->main() {
-    start_coding("java") {
-        x
+rolang::import::<quickprt>
+build-> grab() -> code {
+    start_coding("brainfuck") {
+        +++++[>++++<-]>.
     }
+    end_code();
+  }
+}
+stack->main() {
+    let c := grab();
+    prt_("captured={} len={}", c.contains("+++++"), c.len > 0);
   }
 }
 EOF
-expect_error "code mod: unknown language is rejected" "$TMP/code_badlang.ro" \
-    "start_coding supports python, c, c++, c#, golang, rust, html, css and javascript"
+printf 'captured=true len=true\n' > "$TMP/code_anylang.expected"
+expect_run "code mod: any language name is accepted (capture-only without a runner)" \
+    "$TMP/code_anylang.ro" "$TMP/code_anylang.expected"
 
 # --- web_dev mod: build_web_page + live preview (SPEC 10.32) ------------------
 cat > "$TMP/webdev.expected" <<'EOF'

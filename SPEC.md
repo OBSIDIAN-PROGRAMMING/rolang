@@ -1089,18 +1089,29 @@ to the common indent), runs it with that language's real
 toolchain, inheriting stdout/stderr, and remembers the source as
 the current `code` value. `end_code();` then returns that `code`
 value from the enclosing function when its return type is `code`
-(otherwise it is a no-op marker). Supported languages (aliases in
-parentheses): `python` (`py`), `c`, `c++` (`cpp`), `c#`
-(`cs`/`csharp`), `golang` (`go`), `rust` (`rs`), `html` (`htm`),
-`css`, `javascript` (`js`) — anything else is an error naming them.
-The three web languages are **capture-only**: they have no toolchain
-to run, so the block is remembered as the current `code` value and
-nothing executes (see the web_dev mod, §10.32, which binds them into
-a page). Their capture is web-aware: in HTML/CSS a `#` (selector or
-hex color) and `//` (URLs) are plain text, HTML `<!-- ... -->`
+(otherwise it is a no-op marker).
+
+**Any language name is accepted.** Known spellings have aliases
+(`python`/`py`/`python3`, `c++`/`cpp`, `c#`/`cs`/`csharp`,
+`golang`/`go`, `rust`/`rs`, `html`/`htm`, `javascript`/`js`,
+`ruby`/`rb`, `typescript`/`ts`, `bash`/`sh`/`shell`, `guile`/
+`scheme`, ...). Languages with a built-in runner are `python`, `c`,
+`c++`, `c#`, `golang`, `rust`, `ruby`, `perl`, `php`, `lua`, `node`,
+`typescript`, `bash`, `awk`, `guile`, `r`, `elixir`, `julia`,
+`dart`, `swift`, `haskell`, `nim`, `zig`, `crystal`, `tcl`,
+`racket`, `ocaml`, `scala`, `groovy`, `clojure`, `kotlin` and
+`java`. A name that is not in that table is run as
+`<name> <file>.<name>` when an executable of that name is on PATH;
+data and markup languages (`html`, `css`, `javascript`, `json`,
+`xml`, `yaml`, `toml`, `markdown`, `sql`, ...) are **capture-only**,
+and so is any language with no runner: the block is remembered as
+the current `code` value and nothing executes. The web triple
+(`html`/`css`/`javascript`) is what the web_dev mod (§10.32) binds
+into a page; their capture is web-aware: in HTML/CSS a `#` (selector
+or hex color) and `//` (URLs) are plain text, HTML `<!-- ... -->`
 comments and JavaScript backtick template literals and regex
-literals carry their braces as text. `code` is a string-backed type: it
-assigns to/from `string`, supports `.len`/indexing/printing like
+literals carry their braces as text. `code` is a string-backed type:
+it assigns to/from `string`, supports `.len`/indexing/printing like
 a string, and a function may declare `-> code`.
 
 ```ro
@@ -1118,12 +1129,15 @@ let src: code = code_editor();   // runs the Python, returns its source
 Execution model (identical in the interpreter and compiled
 binaries): compiled languages (c, c++, rust, golang, c#) are built
 once per unique source and cached by content hash under
-`$TMPDIR/rolang_code_cache`, so repeat runs skip recompiling
-(shared between the interpreter and native binaries) and exec
-the cached binary directly, with no shell layer; the captured
-source is written to a temp file and built
-— with `python3`, `cc`, `c++`, `rustc`, `go build`, or
-`dotnet build` on a generated project. Compile failures are `error[state]`
+`$XDG_CACHE_HOME/rolang_code_cache` (default
+`~/.cache/rolang_code_cache`, mode 0700), so repeat runs skip
+recompiling (shared between the interpreter and native binaries)
+and exec the cached binary directly, with no shell layer; the
+captured source is written to a private `mkdtemp` directory (0700)
+and built with fork/exec
+— `python3`, `cc`, `c++`, `rustc`, `go build`, or `dotnet build`
+on a generated project (script languages run their interpreter on
+the file). Compile failures are `error[state]`
 `could not compile <lang> code`; a nonzero foreign exit is
 `error[state]` `<lang> code exited with <n>` (both exit 10).
 The foreign block's own braces are balanced as written; the

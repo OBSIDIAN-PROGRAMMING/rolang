@@ -1102,7 +1102,11 @@ rolang::mod::<raspberrypi>
 `start_coding("lang") { ... }` captures the block verbatim,
 runs it with the real toolchain, and `end_code();` returns the
 captured source as a `code` value from a `-> code` function.
-Languages: `python`, `c`, `c++`, `c#`, `golang`, `rust`
+Any language name is accepted: `python`, `c`, `c++`, `c#`,
+`golang`, `rust`, `ruby`, `lua`, `node`, `bash`, `java` and many
+more run, while data/markup languages (`html`, `css`, `javascript`,
+`json`, `xml`, `yaml`, `toml`, `markdown`, `sql`) are captured
+without executing, as is any language with no runner installed
 (compiled foreign code is cached by content hash).
 
 ```ro
@@ -1469,7 +1473,8 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/classes.ro`](../examples/classes.ro) | classes.ro -- classes like Rust structs + impl, but RoLang style: |
 | [`examples/cli.ro`](../examples/cli.ro) | cli.ro -- build a command-line tool with English-like syntax (CLI import) |
 | [`examples/closures.ro`](../examples/closures.ro) | closures.ro -- capture-by-value, mutable cells, recursive lambdas |
-| [`examples/code.ro`](../examples/code.ro) | code.ro -- write real Python, C, Go, Rust, C++ or C# inside RoLang (code mod) |
+| [`examples/code.ro`](../examples/code.ro) | code.ro -- write real code in any language inside RoLang (code mod) |
+| [`examples/code_random.ro`](../examples/code_random.ro) | code_random.ro -- every run picks a random language, writes the little |
 | [`examples/colorgirl.ro`](../examples/colorgirl.ro) | colorgirl.ro -- ANSI colors and text styles, ready-made |
 | [`examples/concurrency.ro`](../examples/concurrency.ro) | concurrency.ro -- threads, processes and async tasks in English: |
 | [`examples/control.ro`](../examples/control.ro) | control.ro -- every loop form, break/continue, defer ordering, deep recursion |
@@ -2017,10 +2022,10 @@ stack->main() {
 ```
 </details>
 
-<details><summary><code>examples/code.ro</code> — code.ro -- write real Python, C, Go, Rust, C++ or C# inside RoLang (code mod)</summary>
+<details><summary><code>examples/code.ro</code> — code.ro -- write real code in any language inside RoLang (code mod)</summary>
 
 ```ro
-// code.ro -- write real Python, C, Go, Rust, C++ or C# inside RoLang (code mod).
+// code.ro -- write real code in any language inside RoLang (code mod).
 // Run it with: rolang run examples/code.ro
 // start_coding("python") { ... } captures the block verbatim, runs it
 // with that language's toolchain, and end_code() returns the captured
@@ -2049,7 +2054,66 @@ stack->main() {
         import "fmt"
         func main() { fmt.Println("hello from go", 41+1) }
     }
+    start_coding("ruby") {
+        puts "hello from ruby #{41 + 1}"
+    }
+    start_coding("lua") {
+        print("hello from lua " .. (41 + 1))
+    }
     prt_("done");
+  }
+}
+```
+</details>
+
+<details><summary><code>examples/code_random.ro</code> — code_random.ro -- every run picks a random language, writes the little</summary>
+
+```ro
+// code_random.ro -- every run picks a random language, writes the little
+// program with the code mod, runs it, and prints the source that ran.
+rolang::mod::<code>
+rolang::import::<quickprt>
+rolang::import::<time>
+rolang::import::<systemproc>
+
+build-> pick() -> code {
+    now in nanoseconds as ns;
+    process id as pid;
+    let n := (ns + pid) % 5;
+    if n == 0 {
+        start_coding("python") {
+            print("python says", 6 * 7)
+        }
+      }
+    } else if n == 1 {
+        start_coding("ruby") {
+            puts "ruby says #{6 * 7}"
+        }
+      }
+    } else if n == 2 {
+        start_coding("lua") {
+            print("lua says " .. 6 * 7)
+        }
+      }
+    } else if n == 3 {
+        start_coding("bash") {
+            echo "bash says $((6 * 7))"
+        }
+      }
+    } else {
+        start_coding("awk") {
+            BEGIN { print "awk says", 6 * 7 }
+        }
+      }
+    }
+    end_code();
+  }
+}
+
+stack->main() {
+    let src := pick();
+    prt_("--- the code that ran ---");
+    prt_("{}", src);
   }
 }
 ```
@@ -5097,9 +5161,10 @@ pub build-> add_to_counter(by: i64) -> i64 {
 
 ```ro
 // netty.ro -- the networking toolkit in English: interfaces, IP and
-// subnet math, name resolution and port probes. One import instead of
-// the dozen Python libraries (netifaces, psutil, ipaddress, socket,
-// pcapy...), and nothing is crafted or injected: it only reads.
+// subnet math, name resolution, port probes, packet parsing/crafting
+// and capture decoding. One import instead of the dozen Python
+// libraries (netifaces, psutil, ipaddress, socket, scapy, pcapy...).
+// It never sends crafted packets or intercepts traffic.
 //
 // Run it with: rolang run examples/netty.ro
 // It starts its own backend on 127.0.0.1:18151, probes it, and asks it
@@ -5176,6 +5241,22 @@ stack->main() {
     netty in subnet "10.1.2.3" inside "10.0.0.0/8" as tenish;
     prt_("statement subnet: {}", tenish);
     prt_("ipv4 10.1.2.3 = {} back = {}", parse_ipv4("10.1.2.3"), int_to_ip(167838211));
+    prt_("hostmask of /24: {} loopback: {} multicast: {}",
+         hostmask("192.168.1.0/24"), is_loopback("127.0.0.1"), is_multicast("224.0.0.1"));
+
+    // More system facts (psutil): the default route and traffic totals.
+    prt_("gateway: {}", default_gateway());
+    prt_("bytes sent >= 0: {} received >= 0: {}", bytes_sent() >= 0, bytes_received() >= 0);
+
+    // Packets as bytes (scapy / construct): craft a datagram, then read
+    // it back with the same field names Wireshark shows.
+    let datagram := craft_udp("10.0.0.1", "10.0.0.2", 40000, 53, "hello");
+    prt_("crafted: {}", packet_summary(datagram));
+    prt_("fields: {}:{} -> {}:{} proto={} ttl={}",
+         packet_field(datagram, "src"), packet_field(datagram, "sport"),
+         packet_field(datagram, "dst"), packet_field(datagram, "dport"),
+         packet_field(datagram, "proto"), packet_field(datagram, "ttl"));
+    prt_("hex round trip: {}", text_of(hex_of("Otter")) == "Otter");
   }
 }
 ```

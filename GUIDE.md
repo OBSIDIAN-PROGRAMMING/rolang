@@ -1377,13 +1377,18 @@ stack->main() {
 }
 ```
 
-The block runs with the real toolchain (`python3`, `cc`, `c++`,
-`dotnet`, `go run`, `rustc`) inheriting your terminal, for
-`python`, `c`, `c++`, `c#`, `golang` or `rust` — write each
-snippet in its own syntax, in the same RoLang function:
-`start_coding("go") { … }`, `start_coding("rust") { … }` and so
-on. A foreign program that fails gives `error[state]` (exit 10).
-See [`examples/code.ro`](examples/code.ro).
+Any language name works. With a toolchain installed the block runs
+for real — `python`, `c`, `c++`, `c#`, `golang`, `rust`, `ruby`,
+`perl`, `lua`, `node`, `typescript`, `bash`, `awk`, `guile`, `java`
+and many more (aliases like `py`, `go`, `rs`, `rb`, `js`, `ts`,
+`sh` are accepted) — write each snippet in its own syntax, in the
+same RoLang function: `start_coding("go") { … }`,
+`start_coding("rust") { … }` and so on. A language with no runner
+(and every data/markup language) is simply captured, so
+`start_coding("brainfuck") { … }` still yields the source as a
+`code` value. A foreign program that fails gives `error[state]`
+(exit 10). See [`examples/code.ro`](examples/code.ro) and
+[`examples/code_random.ro`](examples/code_random.ro).
 
 The code mod also captures the three web languages — `html`, `css`
 and `javascript` (aliases `htm`, `js`) — without running anything:

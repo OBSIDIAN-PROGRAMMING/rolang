@@ -749,6 +749,22 @@ static const struct { const char *word; TokType type; } KEYWORDS[] = {
     { "defer", KW_DEFER }, { "true", KW_TRUE }, { "false", KW_FALSE },
 };
 
+/* Languages whose `#` starts a line comment. Elsewhere a `#` is
+ * ordinary code (C/C++ preprocessor, Rust attributes, JSON keys...),
+ * so the braces after it must still be balanced when capturing. */
+static int code_lang_hash_comments(const char *lang) {
+    static const char *HASH[] = {
+        "python", "py", "ruby", "rb", "perl", "pl", "bash", "sh",
+        "r", "julia", "jl", "elixir", "exs", "nim", "crystal", "cr",
+        "awk", "tcl", "yaml", "yml", "toml", "markdown", "md", "sql",
+        "php", "powershell", "ps1", "coffee", NULL
+    };
+    if (!lang) return 0;
+    for (int i = 0; HASH[i]; i++)
+        if (strcmp(lang, HASH[i]) == 0) return 1;
+    return 0;
+}
+
 /* Dedent a captured foreign-code block: drop leading/trailing blank
  * lines and strip the common leading indent (so Python code written
  * indented inside start_coding { } extracts cleanly). */
@@ -888,7 +904,6 @@ static TokenVec lex(const char *src) {
                                     int lang_is_css = lang.buf && strcmp(lang.buf, "css") == 0;
                                     int lang_is_js = lang.buf && (strcmp(lang.buf, "javascript") == 0 || strcmp(lang.buf, "js") == 0);
                                     int lang_is_go = lang.buf && (strcmp(lang.buf, "golang") == 0 || strcmp(lang.buf, "go") == 0);
-                                    int lang_is_web = lang_is_html || lang_is_css || lang_is_js;
                                     while (i <= j) ADV();
                                     StrBuf raw = {0};
                                     int depth = 1;
@@ -983,7 +998,7 @@ static TokenVec lex(const char *src) {
                                             if (s[i]) { sb_putc(&raw, '*'); ADV(); sb_putc(&raw, '/'); ADV(); }
                                             continue;
                                         }
-                                        if (ch == '#' && !lang_is_web) {
+                                        if (ch == '#' && code_lang_hash_comments(lang.buf)) {
                                             while (s[i] && s[i] != '\n') { sb_putc(&raw, (char)s[i]); ADV(); }
                                             continue;
                                         }
@@ -7533,6 +7548,69 @@ static Stmt *parse_colorgirl_def_stmt(Parser *p, Token *t) {
     return s;
 }
 
+/* ---- Code mod language names -------------------------------------
+ * start_coding accepts ANY language name. Known spellings map to one
+ * canonical name (so "py", "python3" and "python" agree); everything
+ * else is lowercased and sanitized into a safe token that doubles as
+ * the source file extension and, when an executable of that name is on
+ * PATH, the interpreter to run. */
+static void code_lang_normalize(const char *raw, char *out, size_t cap) {
+    size_t n = 0;
+    int last_space = 1;
+    for (const char *p = raw; *p && n + 1 < cap; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            if (!last_space) { out[n++] = ' '; last_space = 1; }
+            continue;
+        }
+        last_space = 0;
+        if (c >= 'A' && c <= 'Z') c = (unsigned char)(c - 'A' + 'a');
+        int ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                 c == '+' || c == '#' || c == '-' || c == '_';
+        out[n++] = ok ? (char)c : '_';
+    }
+    while (n > 0 && out[n - 1] == ' ') n--;
+    out[n] = 0;
+    if (n == 0) snprintf(out, cap, "text");
+}
+
+static const char *code_lang_alias(const char *name) {
+    static const struct { const char *from, *to; } A[] = {
+        {"py", "python"}, {"python3", "python"},
+        {"cpp", "c++"}, {"cxx", "c++"}, {"cplusplus", "c++"},
+        {"cs", "c#"}, {"csharp", "c#"}, {"c sharp", "c#"},
+        {"go", "golang"},
+        {"rs", "rust"},
+        {"htm", "html"},
+        {"js", "javascript"}, {"nodejs", "node"},
+        {"ts", "typescript"},
+        {"rb", "ruby"},
+        {"pl", "perl"},
+        {"sh", "bash"}, {"shell", "bash"}, {"zsh", "bash"},
+        {"yml", "yaml"}, {"md", "markdown"},
+        {"scheme", "guile"},
+        {"rscript", "r"},
+        {"objc", "objective-c"}, {"m", "objective-c"},
+        {"fs", "f#"}, {"fsharp", "f#"},
+        {"kt", "kotlin"}, {"kts", "kotlin"},
+        {"hs", "haskell"},
+        {"ex", "elixir"}, {"exs", "elixir"},
+        {"jl", "julia"},
+        {"ml", "ocaml"},
+        {"clj", "clojure"},
+        {"cr", "crystal"},
+    };
+    for (size_t i = 0; i < sizeof A / sizeof A[0]; i++)
+        if (strcmp(name, A[i].from) == 0) return A[i].to;
+    return name;
+}
+
+static char *code_lang_canon(const char *raw) {
+    char norm[64];
+    code_lang_normalize(raw ? raw : "", norm, sizeof norm);
+    return xstrdup(code_lang_alias(norm));
+}
+
 static Stmt *parse_stmt_inner(Parser *p);
 static Stmt *parse_stmt(Parser *p) {
     if (++p->depth > 1000)
@@ -7549,22 +7627,8 @@ static Stmt *parse_stmt_inner(Parser *p) {
         const char *nl = strchr(txt, '\n');
         char *lang_raw = nl ? xstrndup(txt, (size_t)(nl - txt)) : xstrdup(txt);
         const char *code = nl ? nl + 1 : "";
-        const char *canon = NULL;
-        if (strcmp(lang_raw, "python") == 0 || strcmp(lang_raw, "py") == 0) canon = "python";
-        else if (strcmp(lang_raw, "c") == 0) canon = "c";
-        else if (strcmp(lang_raw, "c++") == 0 || strcmp(lang_raw, "cpp") == 0) canon = "c++";
-        else if (strcmp(lang_raw, "c#") == 0 || strcmp(lang_raw, "cs") == 0 ||
-                 strcmp(lang_raw, "csharp") == 0) canon = "c#";
-        else if (strcmp(lang_raw, "golang") == 0 || strcmp(lang_raw, "go") == 0) canon = "golang";
-        else if (strcmp(lang_raw, "rust") == 0 || strcmp(lang_raw, "rs") == 0) canon = "rust";
-        else if (strcmp(lang_raw, "html") == 0 || strcmp(lang_raw, "htm") == 0) canon = "html";
-        else if (strcmp(lang_raw, "css") == 0) canon = "css";
-        else if (strcmp(lang_raw, "javascript") == 0 || strcmp(lang_raw, "js") == 0) canon = "javascript";
-        if (!canon)
-            fail_at(t->line, "unknown code language '%s': start_coding supports python, c, c++, c#, golang, rust, html, css and javascript",
-                    lang_raw);
         Stmt *s = new_stmt(ST_CODE_BLOCK, t);
-        s->name = xstrdup(canon);
+        s->name = code_lang_canon(lang_raw);
         s->code_text = xstrdup(code);
         free(lang_raw);
         return s;
@@ -19196,11 +19260,383 @@ static unsigned long long code_hash64(const char *lang, const char *code) {
     return (unsigned long long)h;
 }
 
+/* mkdir -p, so a fresh $XDG_CACHE_HOME works. */
+static void code_mkdir_p(const char *path, mode_t mode) {
+    char buf[1024];
+    snprintf(buf, sizeof buf, "%s", path);
+    for (char *p = buf + 1; *p; p++) {
+        if (*p != '/') continue;
+        *p = 0;
+        mkdir(buf, mode);
+        *p = '/';
+    }
+    mkdir(buf, mode);
+}
+
+/* Compiled foreign code is cached by content hash. The cache lives in
+ * the user's own cache directory (0700), never in shared /tmp: a
+ * world-writable cache would let another user plant a binary that we
+ * later exec by hash. */
 static void code_cache_dir(char *out, size_t cap) {
+    const char *xdg = getenv("XDG_CACHE_HOME");
+    const char *home = getenv("HOME");
+    if (xdg && xdg[0]) snprintf(out, cap, "%s/rolang_code_cache", xdg);
+    else if (home && home[0]) snprintf(out, cap, "%s/.cache/rolang_code_cache", home);
+    else {
+        const char *tmp = getenv("TMPDIR");
+        if (!tmp || !tmp[0]) tmp = "/tmp";
+        snprintf(out, cap, "%s/rolang_code_cache", tmp);
+    }
+    code_mkdir_p(out, 0700);
+#if !defined(_WIN32)
+    struct stat st;
+    if (lstat(out, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != getuid())
+        code_die_msg("the code cache path is not a directory owned by you");
+    if (st.st_mode & 077) chmod(out, 0700);
+#endif
+}
+
+/* Every foreign block runs in its own private temp directory (0700),
+ * created with mkdtemp: predictable file names in shared /tmp would
+ * invite symlink attacks and expose the source to other users. */
+static void code_temp_dir(char *out, size_t cap) {
     const char *tmp = getenv("TMPDIR");
     if (!tmp || !tmp[0]) tmp = "/tmp";
-    snprintf(out, cap, "%s/rolang_code_cache", tmp);
-    mkdir(out, 0777);
+#if defined(_WIN32)
+    static int counter;
+    snprintf(out, cap, "%s/rolang_code_%ld_%d", tmp, (long)getpid(), counter++);
+    mkdir(out, 0700);
+#else
+    snprintf(out, cap, "%s/rolang_code_XXXXXX", tmp);
+    if (!mkdtemp(out)) code_die_msg("could not create a temporary code directory");
+#endif
+}
+
+/* Languages the code mod knows how to run as scripts: source file
+ * extension plus the interpreter argv (prog, optional pre-flag, file).
+ * Anything not listed still works when an executable with the language
+ * name is on PATH (start_coding("guile") runs `guile file.guile`), and
+ * is captured without executing when there is no runner at all.
+ * Mirrors the table in the emit.c prelude. */
+typedef struct {
+    const char *lang;
+    const char *ext;
+    const char *prog;
+    const char *pre;   /* flag between prog and the file, or NULL */
+} CodeScript;
+
+static const CodeScript CODE_SCRIPTS[] = {
+    {"ruby", "rb", "ruby", NULL},
+    {"perl", "pl", "perl", NULL},
+    {"php", "php", "php", NULL},
+    {"lua", "lua", "lua", NULL},
+    {"node", "js", "node", NULL},
+    {"typescript", "ts", "node", NULL},
+    {"bash", "sh", "bash", NULL},
+    {"awk", "awk", "awk", "-f"},
+    {"guile", "scm", "guile", "--no-auto-compile"},
+    {"r", "R", "Rscript", NULL},
+    {"elixir", "exs", "elixir", NULL},
+    {"julia", "jl", "julia", NULL},
+    {"dart", "dart", "dart", NULL},
+    {"swift", "swift", "swift", NULL},
+    {"haskell", "hs", "runghc", NULL},
+    {"nim", "nim", "nim", "r"},
+    {"zig", "zig", "zig", "run"},
+    {"crystal", "cr", "crystal", NULL},
+    {"tcl", "tcl", "tclsh", NULL},
+    {"racket", "rkt", "racket", NULL},
+    {"ocaml", "ml", "ocaml", NULL},
+    {"scala", "scala", "scala", NULL},
+    {"groovy", "groovy", "groovy", NULL},
+    {"clojure", "clj", "clojure", NULL},
+    {"kotlin", "kts", "kotlin", NULL},
+};
+
+/* Data and markup languages: always captured, never executed, even
+ * when a program with the same name happens to be installed. */
+static int code_is_capture_lang(const char *lang) {
+    static const char *CAP[] = {
+        "html", "css", "javascript", "json", "xml", "yaml", "toml",
+        "markdown", "text", "txt", "csv", "svg", "sql", "sqlite",
+        "sqlite3", "mermaid", "graphql", "diff", "ini", "properties",
+        NULL
+    };
+    for (int i = 0; CAP[i]; i++)
+        if (strcmp(lang, CAP[i]) == 0) return 1;
+    return 0;
+}
+
+static const CodeScript *code_script_for(const char *lang) {
+    for (size_t i = 0; i < sizeof CODE_SCRIPTS / sizeof CODE_SCRIPTS[0]; i++)
+        if (strcmp(lang, CODE_SCRIPTS[i].lang) == 0) return &CODE_SCRIPTS[i];
+    return NULL;
+}
+
+static int code_in_path(const char *prog) {
+    if (!prog || !*prog) return 0;
+    if (strchr(prog, '/')) return access(prog, X_OK) == 0;
+    const char *path = getenv("PATH");
+    if (!path) path = "/usr/local/bin:/usr/bin:/bin";
+    const char *p = path;
+    for (;;) {
+        const char *colon = strchr(p, ':');
+        size_t dlen = colon ? (size_t)(colon - p) : strlen(p);
+        char full[1024];
+        if (dlen == 0) snprintf(full, sizeof full, "./%s", prog);
+        else snprintf(full, sizeof full, "%.*s/%s", (int)dlen, p, prog);
+        if (access(full, X_OK) == 0) return 1;
+        if (!colon) break;
+        p = colon + 1;
+    }
+    return 0;
+}
+
+static void code_run_foreign(const char *lang, const char *code) {
+    free(g_code_current);
+    g_code_current = xstrdup(code ? code : "");
+    /* Data and markup languages are captured, never executed: they
+     * are bound into a page by build_web_page (web_dev mod) or just
+     * returned as `code` values. */
+    if (code_is_capture_lang(lang))
+        return;
+    char base[256];
+    code_temp_dir(base, sizeof base);
+    char cmd[1536];
+    if (strcmp(lang, "python") == 0) {
+        if (!code_in_path("python3")) {
+            rmdir(base);
+            code_die_msg("could not run python code: python3 not found on PATH");
+        }
+        char path[320];
+        snprintf(path, sizeof path, "%s/main.py", base);
+        code_write_file(path, code);
+        snprintf(cmd, sizeof cmd, "python3 '%s'", path);
+        char *py_argv[] = { "python3", path, NULL };
+        int rc = code_spawn("python3", py_argv, cmd);
+        unlink(path);
+        rmdir(base);
+        if (rc != 0) {
+            char buf[256];
+            snprintf(buf, sizeof buf, "python code exited with %d", rc);
+            code_die_msg(buf);
+        }
+        return;
+    }
+    if (strcmp(lang, "c") == 0 || strcmp(lang, "c++") == 0 ||
+        strcmp(lang, "rust") == 0 || strcmp(lang, "golang") == 0) {
+        const char *ext = strcmp(lang, "c") == 0 ? "c" :
+                          strcmp(lang, "c++") == 0 ? "cpp" :
+                          strcmp(lang, "rust") == 0 ? "rs" : "go";
+        char cdir[512];
+        code_cache_dir(cdir, sizeof cdir);
+        char cachebin[640];
+        snprintf(cachebin, sizeof cachebin, "%s/%016llx.bin", cdir,
+                 code_hash64(lang, code));
+        char runpath_buf[640];
+        const char *runpath = cachebin;
+        int tmpused = 0;
+        if (access(cachebin, X_OK) != 0) {
+            char path[320];
+            snprintf(path, sizeof path, "%s/main.%s", base, ext);
+            code_write_file(path, code);
+            char tmpbin[704];
+            snprintf(tmpbin, sizeof tmpbin, "%s.tmp%ld", cachebin, (long)getpid());
+            /* Compile with fork/exec too: no shell means no quoting
+             * bugs and no injection through temp paths. */
+            const char *cprog;
+            char *cargv[8];
+            int n = 0;
+            if (strcmp(lang, "rust") == 0) {
+                static char rustc_path[512];
+                cprog = "rustc";
+                if (!code_in_path("rustc")) {
+                    const char *home = getenv("HOME");
+                    if (home && home[0]) {
+                        snprintf(rustc_path, sizeof rustc_path, "%s/.cargo/bin/rustc", home);
+                        if (access(rustc_path, X_OK) == 0) cprog = rustc_path;
+                    }
+                }
+                cargv[n++] = (char *)cprog;
+                cargv[n++] = "-O";
+                cargv[n++] = "-o";
+                cargv[n++] = tmpbin;
+                cargv[n++] = path;
+                cargv[n] = NULL;
+                snprintf(cmd, sizeof cmd, "export PATH=\"$HOME/.cargo/bin:$PATH\"; rustc -O -o '%s' '%s'", tmpbin, path);
+            } else if (strcmp(lang, "c++") == 0) {
+                cprog = "c++";
+                cargv[n++] = "c++";
+                cargv[n++] = "-O2";
+                cargv[n++] = "-std=c++17";
+                cargv[n++] = "-o";
+                cargv[n++] = tmpbin;
+                cargv[n++] = path;
+                cargv[n] = NULL;
+                snprintf(cmd, sizeof cmd, "c++ -O2 -std=c++17 -o '%s' '%s'", tmpbin, path);
+            } else if (strcmp(lang, "golang") == 0) {
+                cprog = "go";
+                cargv[n++] = "go";
+                cargv[n++] = "build";
+                cargv[n++] = "-o";
+                cargv[n++] = tmpbin;
+                cargv[n++] = path;
+                cargv[n] = NULL;
+                snprintf(cmd, sizeof cmd, "go build -o '%s' '%s'", tmpbin, path);
+            } else {
+                cprog = "cc";
+                cargv[n++] = "cc";
+                cargv[n++] = "-O2";
+                cargv[n++] = "-o";
+                cargv[n++] = tmpbin;
+                cargv[n++] = path;
+                cargv[n++] = "-lm";
+                cargv[n] = NULL;
+                snprintf(cmd, sizeof cmd, "cc -O2 -o '%s' '%s' -lm", tmpbin, path);
+            }
+            if (!code_in_path(cprog)) {
+                unlink(path);
+                rmdir(base);
+                char buf[320];
+                snprintf(buf, sizeof buf, "could not compile %s code: %s not found on PATH", lang, cprog);
+                code_die_msg(buf);
+            }
+            int crc = code_spawn(cprog, cargv, cmd);
+            unlink(path);
+            if (crc != 0) {
+                unlink(tmpbin);
+                rmdir(base);
+                char buf[256];
+                snprintf(buf, sizeof buf, "could not compile %s code", lang);
+                code_die_msg(buf);
+            }
+            if (rename(tmpbin, cachebin) == 0) {
+                runpath = cachebin;
+            } else {
+                snprintf(runpath_buf, sizeof runpath_buf, "%s", tmpbin);
+                runpath = runpath_buf;
+                tmpused = 1;
+            }
+        }
+        rmdir(base);
+        snprintf(cmd, sizeof cmd, "'%s'", runpath);
+        char *run_argv[] = { (char *)runpath, NULL };
+        int rc = code_spawn(runpath, run_argv, cmd);
+        if (tmpused) unlink(runpath);
+        if (rc != 0) {
+            char buf[256];
+            snprintf(buf, sizeof buf, "%s code exited with %d", lang, rc);
+            code_die_msg(buf);
+        }
+        return;
+    }
+    if (strcmp(lang, "c#") == 0) {
+        if (!code_in_path("dotnet")) {
+            rmdir(base);
+            code_die_msg("could not compile c# code: dotnet not found on PATH");
+        }
+        char cdir[512];
+        code_cache_dir(cdir, sizeof cdir);
+        char hashdir[640], dll[704];
+        snprintf(hashdir, sizeof hashdir, "%s/cs_%016llx", cdir, code_hash64(lang, code));
+        snprintf(dll, sizeof dll, "%s/code.dll", hashdir);
+        if (access(dll, F_OK) != 0) {
+            char csproj[320], prog[320];
+            mkdir(hashdir, 0700);
+            snprintf(csproj, sizeof csproj, "%s/code.csproj", base);
+            snprintf(prog, sizeof prog, "%s/Program.cs", base);
+            code_write_file(csproj,
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n"
+                "  <PropertyGroup>\n"
+                "    <OutputType>Exe</OutputType>\n"
+                "    <TargetFramework>net10.0</TargetFramework>\n"
+                "    <ImplicitUsings>disable</ImplicitUsings>\n"
+                "    <Nullable>disable</Nullable>\n"
+                "  </PropertyGroup>\n"
+                "</Project>\n");
+            code_write_file(prog, code);
+            snprintf(cmd, sizeof cmd, "dotnet build '%s' -c Release -o '%s' >/dev/null 2>&1", csproj, hashdir);
+            int crc = code_decode_status(system(cmd));
+            unlink(csproj);
+            unlink(prog);
+            rmdir(base);
+            if (crc != 0 || access(dll, F_OK) != 0)
+                code_die_msg("could not compile c# code");
+        } else {
+            rmdir(base);
+        }
+        snprintf(cmd, sizeof cmd, "dotnet '%s'", dll);
+        char *cs_argv[] = { "dotnet", dll, NULL };
+        int rc = code_spawn("dotnet", cs_argv, cmd);
+        if (rc != 0) {
+            char buf[256];
+            snprintf(buf, sizeof buf, "c# code exited with %d", rc);
+            code_die_msg(buf);
+        }
+        return;
+    }
+    /* Java runs as a single source file (JEP 330): the file must end
+     * in .java, the public type's name need not match it. */
+    if (strcmp(lang, "java") == 0) {
+        if (!code_in_path("java")) {
+            rmdir(base);
+            code_die_msg("could not run java code: java not found on PATH");
+        }
+        char path[320];
+        snprintf(path, sizeof path, "%s/Main.java", base);
+        code_write_file(path, code);
+        snprintf(cmd, sizeof cmd, "java '%s'", path);
+        char *java_argv[] = { "java", path, NULL };
+        int rc = code_spawn("java", java_argv, cmd);
+        unlink(path);
+        rmdir(base);
+        if (rc != 0) {
+            char buf[256];
+            snprintf(buf, sizeof buf, "java code exited with %d", rc);
+            code_die_msg(buf);
+        }
+        return;
+    }
+    /* Everything else: a known script runner, an executable named
+     * after the language, or capture-only when there is no runner. */
+    const CodeScript *sc = code_script_for(lang);
+    const char *ext, *prog, *pre = NULL;
+    if (sc) {
+        ext = sc->ext;
+        prog = sc->prog;
+        pre = sc->pre;
+    } else if (!code_is_capture_lang(lang) && code_in_path(lang)) {
+        ext = lang;
+        prog = lang;
+    } else {
+        rmdir(base);
+        return;   /* no runner: the block is still the current code value */
+    }
+    if (!code_in_path(prog)) {
+        rmdir(base);
+        char buf[320];
+        snprintf(buf, sizeof buf, "could not run %s code: %s not found on PATH", lang, prog);
+        code_die_msg(buf);
+    }
+    char path[320];
+    snprintf(path, sizeof path, "%s/main.%s", base, ext);
+    code_write_file(path, code);
+    char *run_argv[4];
+    int ai = 0;
+    run_argv[ai++] = (char *)prog;
+    if (pre) run_argv[ai++] = (char *)pre;
+    run_argv[ai++] = path;
+    run_argv[ai] = NULL;
+    if (pre) snprintf(cmd, sizeof cmd, "%s %s '%s'", prog, pre, path);
+    else snprintf(cmd, sizeof cmd, "%s '%s'", prog, path);
+    int rc = code_spawn(prog, run_argv, cmd);
+    unlink(path);
+    rmdir(base);
+    if (rc != 0) {
+        char buf[256];
+        snprintf(buf, sizeof buf, "%s code exited with %d", lang, rc);
+        code_die_msg(buf);
+    }
 }
 
 /* ---- Web dev mod (SPEC 10.32; mirrors the generated-C runtime in
@@ -19363,132 +19799,6 @@ static Value eval_webdev_call(Expr *e, Frame *fr) {
     g_web_page_built = 1;
     web_write_preview(page);
     return val_string_take(page);
-}
-
-static void code_run_foreign(const char *lang, const char *code) {
-    free(g_code_current);
-    g_code_current = xstrdup(code ? code : "");
-    /* Web languages are captured, never executed: html/css/javascript
-     * have no toolchain step, they are bound into a page by
-     * build_web_page (web_dev mod) or returned as `code` values. */
-    if (strcmp(lang, "html") == 0 || strcmp(lang, "css") == 0 ||
-        strcmp(lang, "javascript") == 0)
-        return;
-    static int counter;
-    int id = counter++;
-    char base[128];
-    snprintf(base, sizeof base, "/tmp/rolang_code_%ld_%d", (long)getpid(), id);
-    char cmd[1536];
-    if (strcmp(lang, "python") == 0) {
-        char path[160];
-        snprintf(path, sizeof path, "%s.py", base);
-        code_write_file(path, code);
-        snprintf(cmd, sizeof cmd, "python3 '%s'", path);
-        char *py_argv[] = { "python3", path, NULL };
-        int rc = code_spawn("python3", py_argv, cmd);
-        unlink(path);
-        if (rc != 0) {
-            char buf[256];
-            snprintf(buf, sizeof buf, "python code exited with %d", rc);
-            code_die_msg(buf);
-        }
-        return;
-    }
-    if (strcmp(lang, "c") == 0 || strcmp(lang, "c++") == 0 ||
-        strcmp(lang, "rust") == 0 || strcmp(lang, "golang") == 0) {
-        const char *ext = strcmp(lang, "c") == 0 ? "c" :
-                          strcmp(lang, "c++") == 0 ? "cpp" :
-                          strcmp(lang, "rust") == 0 ? "rs" : "go";
-        char cdir[512];
-        code_cache_dir(cdir, sizeof cdir);
-        char cachebin[640];
-        snprintf(cachebin, sizeof cachebin, "%s/%016llx.bin", cdir,
-                 code_hash64(lang, code));
-        char runpath_buf[640];
-        const char *runpath = cachebin;
-        int tmpused = 0;
-        if (access(cachebin, X_OK) != 0) {
-            char path[160];
-            snprintf(path, sizeof path, "%s.%s", base, ext);
-            code_write_file(path, code);
-            char tmpbin[704];
-            snprintf(tmpbin, sizeof tmpbin, "%s.tmp%ld", cachebin, (long)getpid());
-            if (strcmp(lang, "rust") == 0)
-                snprintf(cmd, sizeof cmd, "export PATH=\"$HOME/.cargo/bin:$PATH\"; rustc -O -o '%s' '%s'", tmpbin, path);
-            else if (strcmp(lang, "c++") == 0)
-                snprintf(cmd, sizeof cmd, "c++ -O2 -std=c++17 -o '%s' '%s'", tmpbin, path);
-            else if (strcmp(lang, "golang") == 0)
-                snprintf(cmd, sizeof cmd, "go build -o '%s' '%s'", tmpbin, path);
-            else
-                snprintf(cmd, sizeof cmd, "cc -O2 -o '%s' '%s' -lm", tmpbin, path);
-            int crc = code_decode_status(system(cmd));
-            unlink(path);
-            if (crc != 0) {
-                unlink(tmpbin);
-                char buf[256];
-                snprintf(buf, sizeof buf, "could not compile %s code", lang);
-                code_die_msg(buf);
-            }
-            if (rename(tmpbin, cachebin) == 0) {
-                runpath = cachebin;
-            } else {
-                snprintf(runpath_buf, sizeof runpath_buf, "%s", tmpbin);
-                runpath = runpath_buf;
-                tmpused = 1;
-            }
-        }
-        snprintf(cmd, sizeof cmd, "'%s'", runpath);
-        char *run_argv[] = { (char *)runpath, NULL };
-        int rc = code_spawn(runpath, run_argv, cmd);
-        if (tmpused) unlink(runpath);
-        if (rc != 0) {
-            char buf[256];
-            snprintf(buf, sizeof buf, "%s code exited with %d", lang, rc);
-            code_die_msg(buf);
-        }
-        return;
-    }
-    if (strcmp(lang, "c#") == 0) {
-        char cdir[512];
-        code_cache_dir(cdir, sizeof cdir);
-        char hashdir[640], dll[704];
-        snprintf(hashdir, sizeof hashdir, "%s/cs_%016llx", cdir, code_hash64(lang, code));
-        snprintf(dll, sizeof dll, "%s/code.dll", hashdir);
-        if (access(dll, F_OK) != 0) {
-            char dir[160], csproj[192], prog[192];
-            snprintf(dir, sizeof dir, "%s_cs", base);
-            mkdir(dir, 0777);
-            mkdir(hashdir, 0777);
-            snprintf(csproj, sizeof csproj, "%s/code.csproj", dir);
-            snprintf(prog, sizeof prog, "%s/Program.cs", dir);
-            code_write_file(csproj,
-                "<Project Sdk=\"Microsoft.NET.Sdk\">\n"
-                "  <PropertyGroup>\n"
-                "    <OutputType>Exe</OutputType>\n"
-                "    <TargetFramework>net10.0</TargetFramework>\n"
-                "    <ImplicitUsings>disable</ImplicitUsings>\n"
-                "    <Nullable>disable</Nullable>\n"
-                "  </PropertyGroup>\n"
-                "</Project>\n");
-            code_write_file(prog, code);
-            snprintf(cmd, sizeof cmd, "dotnet build '%s' -c Release -o '%s' >/dev/null 2>&1", csproj, hashdir);
-            int crc = code_decode_status(system(cmd));
-            snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
-            (void)system(cmd);
-            if (crc != 0 || access(dll, F_OK) != 0)
-                code_die_msg("could not compile c# code");
-        }
-        snprintf(cmd, sizeof cmd, "dotnet '%s'", dll);
-        char *cs_argv[] = { "dotnet", dll, NULL };
-        int rc = code_spawn("dotnet", cs_argv, cmd);
-        if (rc != 0) {
-            char buf[256];
-            snprintf(buf, sizeof buf, "c# code exited with %d", rc);
-            code_die_msg(buf);
-        }
-        return;
-    }
-    code_die_msg("unsupported code language");
 }
 
 /* ---- Hashit (hashit import; mirrors the generated-C runtime in

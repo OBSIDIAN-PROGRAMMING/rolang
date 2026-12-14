@@ -437,9 +437,10 @@ Mods are broader than imports: `rolang::mod::<esp32>`,
 device blocks for programming those boards in English — pins, PWM,
 analog/touch/temperature sensors, serial, I2C/SPI, WiFi, Bluetooth,
 timers, deep sleep — and `rolang::mod::<code>` lets you embed real
-Python, C, C++, C#, Go or Rust code inside a RoLang function with
+code in any language inside a RoLang function with
 `start_coding("python") { … }` / `end_code();` (exactly seven mods
-exist now; the code mod also captures html/css/javascript blocks) — see
+exist now; Python, C, C++, C#, Go, Rust, Ruby, Lua, Node, Bash, Java
+and more run, html/css/javascript are captured) — see
 [`examples/esp32.ro`](examples/esp32.ro),
 [`examples/arduino.ro`](examples/arduino.ro) and
 [`examples/raspberrypi.ro`](examples/raspberrypi.ro).

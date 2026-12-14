@@ -1,0 +1,12 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut total: i64 = 0;
+    for i in 0..30000000 {
+        let x: i64 = i % 1000;
+        total += x * x;
+      }
+    }
+    prt_("{}", total);
+  }
+}

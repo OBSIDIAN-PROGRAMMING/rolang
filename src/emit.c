@@ -1617,6 +1617,28 @@ static char *em_infer_call_type(Expr *e) {
             return xstrdup("void");
         return xstrdup("response");
     }
+    if (is_netty_builtin(e->name) && !find_function(e->name)) {
+        const char *nm = e->name;
+        if (strcmp(nm, "network_interfaces") == 0 || strcmp(nm, "all_interfaces") == 0 ||
+            strcmp(nm, "interface_addresses") == 0 || strcmp(nm, "resolve") == 0 ||
+            strcmp(nm, "capture_protocols") == 0 || strcmp(nm, "connections") == 0 ||
+            strcmp(nm, "packets_of_capture") == 0 || strcmp(nm, "analyze_capture") == 0) return xstrdup("[string]");
+        if (strcmp(nm, "scan_parallel") == 0) return xstrdup("[i64]");
+        if (strcmp(nm, "interface_mac") == 0 || strcmp(nm, "reverse_name") == 0 ||
+            strcmp(nm, "local_ip") == 0 || strcmp(nm, "int_to_ip") == 0 ||
+            strcmp(nm, "cidr_network") == 0 || strcmp(nm, "cidr_broadcast") == 0 ||
+            strcmp(nm, "default_gateway") == 0 || strcmp(nm, "hostmask") == 0 ||
+            strcmp(nm, "hex_of") == 0 || strcmp(nm, "text_of") == 0 ||
+            strcmp(nm, "packet_summary") == 0 || strcmp(nm, "packet_field") == 0 ||
+            strcmp(nm, "craft_udp") == 0 || strcmp(nm, "craft_icmp") == 0 ||
+            strcmp(nm, "nmap_scan") == 0 || strcmp(nm, "banner_grab") == 0) return xstrdup("string");
+        if (strcmp(nm, "interface_up") == 0 || strcmp(nm, "is_ip") == 0 ||
+            strcmp(nm, "ip_is_private") == 0 || strcmp(nm, "in_subnet") == 0 ||
+            strcmp(nm, "can_connect") == 0 || strcmp(nm, "port_open") == 0 ||
+            strcmp(nm, "is_loopback") == 0 || strcmp(nm, "is_multicast") == 0) return xstrdup("bool");
+        if (strcmp(nm, "capture_duration") == 0) return xstrdup("f64");
+        return xstrdup("i64");
+    }
     if (is_backend_builtin(e->name)) {
         if (strcmp(e->name, "create_backend") == 0) return xstrdup("i64");
         if (strcmp(e->name, "backend_status") == 0) return xstrdup("i64");
@@ -2189,6 +2211,7 @@ static ClassDef *em_resolve_ctor_class(const char *base_name, Expr *e) {
 /* ------------------------------------------------------------------ */
 
 static void em_expr(Expr *e, const char *expected);
+static void em_netty_wrap_str_list(const char *fn, Expr *arg);
 static void em_expr_raw(Expr *e, const char *expected);
 
 /* Wrap a value in the generic RoVal box for prt_ formatting. */
@@ -4715,6 +4738,132 @@ static void em_expr_raw(Expr *e, const char *expected) {
                 fputs(", 0, NULL, NULL, 0, NULL, NULL)", g_em->out);
                 return;
             }
+            if (is_netty_builtin(e->name) && !find_function(e->name)) {
+                const char *nm = e->name;
+                if (strcmp(nm, "network_interfaces") == 0) { em_netty_wrap_str_list("ro_net_if_names_up", NULL); return; }
+                if (strcmp(nm, "all_interfaces") == 0) { em_netty_wrap_str_list("ro_net_if_names_all", NULL); return; }
+                if (strcmp(nm, "local_ip") == 0) { fputs("ro_net_local_ip()", g_em->out); return; }
+                if (strcmp(nm, "int_to_ip") == 0) {
+                    fputs("ro_net_int_to_ip(", g_em->out);
+                    em_expr(e->args[0], "i64");
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "can_connect") == 0) {
+                    fputs("ro_net_can_connect(", g_em->out);
+                    em_expr(e->args[0], "string");
+                    fputs(", ", g_em->out);
+                    em_expr(e->args[1], "i64");
+                    fputs(", ", g_em->out);
+                    em_expr(e->args[2], "i64");
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "port_open") == 0) {
+                    fputs("ro_net_port_open(", g_em->out);
+                    em_expr(e->args[0], "string");
+                    fputs(", ", g_em->out);
+                    em_expr(e->args[1], "i64");
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "in_subnet") == 0) {
+                    fputs("ro_net_in_subnet(", g_em->out);
+                    em_expr(e->args[0], "string");
+                    fputs(", ", g_em->out);
+                    em_expr(e->args[1], "string");
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "interface_addresses") == 0) { em_netty_wrap_str_list("ro_net_iface_addresses", e->args[0]); return; }
+                if (strcmp(nm, "resolve") == 0) { em_netty_wrap_str_list("ro_net_resolve", e->args[0]); return; }
+                if (strcmp(nm, "capture_protocols") == 0) { em_netty_wrap_str_list("ro_net_capture_protocols", e->args[0]); return; }
+                if (strcmp(nm, "connections") == 0) { em_netty_wrap_str_list("ro_net_connections", NULL); return; }
+                if (strcmp(nm, "packets_of_capture") == 0) { em_netty_wrap_str_list("ro_net_capture_lines", e->args[0]); return; }
+                if (strcmp(nm, "analyze_capture") == 0) { em_netty_wrap_str_list("ro_net_analyze", e->args[0]); return; }
+                if (strcmp(nm, "scan_parallel") == 0) {
+                    int id = em_tmp();
+                    em_emit_struct_for("[i64]");
+                    fprintf(g_em->out, "({ RoNetI64List __l%d = ro_net_scan_parallel(", id);
+                    em_expr(e->args[0], "string");
+                    fputs(", ", g_em->out);
+                    em_expr(e->args[1], "i64");
+                    fputs(", ", g_em->out);
+                    em_expr(e->args[2], "i64");
+                    fputs(", (int)(", g_em->out);
+                    em_expr(e->args[3], "i64");
+                    fputs(")); struct Arr_i64 *__a", g_em->out);
+                    fprintf(g_em->out, "%d = xmalloc(sizeof(struct Arr_i64)); __a%d->count = __l%d.count; __a%d->cap = __l%d.count; __a%d->refcount = 1; __a%d->elems = __l%d.items; __a%d; })",
+                            id, id, id, id, id, id, id, id, id);
+                    return;
+                }
+                if (strcmp(nm, "default_gateway") == 0) { fputs("ro_net_default_gateway()", g_em->out); return; }
+                if (strcmp(nm, "bytes_sent") == 0) { fputs("ro_net_net_bytes(1)", g_em->out); return; }
+                if (strcmp(nm, "bytes_received") == 0) { fputs("ro_net_net_bytes(0)", g_em->out); return; }
+                if (strcmp(nm, "is_loopback") == 0) {
+                    fputs("ro_net_is_loopback(", g_em->out); em_expr(e->args[0], "string"); fputc(')', g_em->out); return;
+                }
+                if (strcmp(nm, "is_multicast") == 0) {
+                    fputs("ro_net_is_multicast(", g_em->out); em_expr(e->args[0], "string"); fputc(')', g_em->out); return;
+                }
+                if (strcmp(nm, "hostmask") == 0) {
+                    fputs("ro_net_hostmask(", g_em->out); em_expr(e->args[0], "string"); fputc(')', g_em->out); return;
+                }
+                if (strcmp(nm, "hex_of") == 0) {
+                    fputs("ro_net_hex_of(", g_em->out); em_expr(e->args[0], "string"); fputc(')', g_em->out); return;
+                }
+                if (strcmp(nm, "text_of") == 0) {
+                    fputs("ro_net_text_of(", g_em->out); em_expr(e->args[0], "string"); fputc(')', g_em->out); return;
+                }
+                if (strcmp(nm, "packet_summary") == 0) {
+                    fputs("ro_net_packet_summary(", g_em->out); em_expr(e->args[0], "string"); fputc(')', g_em->out); return;
+                }
+                if (strcmp(nm, "packet_field") == 0) {
+                    fputs("ro_net_packet_field(", g_em->out);
+                    em_expr(e->args[0], "string"); fputs(", ", g_em->out);
+                    em_expr(e->args[1], "string"); fputc(')', g_em->out); return;
+                }
+                if (strcmp(nm, "craft_udp") == 0 || strcmp(nm, "craft_icmp") == 0) {
+                    fprintf(g_em->out, "%s(", strcmp(nm, "craft_udp") == 0 ? "ro_net_craft_udp" : "ro_net_craft_icmp");
+                    for (int i = 0; i < 5; i++) {
+                        if (i) fputs(", ", g_em->out);
+                        em_expr(e->args[i], (i == 2 || i == 3) ? "i64" : "string");
+                    }
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "nmap_scan") == 0) {
+                    fputs("ro_net_nmap(", g_em->out);
+                    em_expr(e->args[0], "string"); fputs(", ", g_em->out);
+                    em_expr(e->args[1], "string"); fputc(')', g_em->out); return;
+                }
+                if (strcmp(nm, "banner_grab") == 0) {
+                    fputs("ro_net_banner(", g_em->out);
+                    em_expr(e->args[0], "string"); fputs(", ", g_em->out);
+                    em_expr(e->args[1], "i64"); fputs(", 500)", g_em->out); return;
+                }
+                const char *fn =
+                    strcmp(nm, "interface_mac") == 0 ? "ro_net_iface_mac" :
+                    strcmp(nm, "interface_up") == 0 ? "ro_net_iface_up" :
+                    strcmp(nm, "parse_ipv4") == 0 ? "ro_net_parse_ipv4" :
+                    strcmp(nm, "ip_to_int") == 0 ? "ro_net_ip_to_int" :
+                    strcmp(nm, "ip_version") == 0 ? "ro_net_ip_version" :
+                    strcmp(nm, "is_ip") == 0 ? "ro_net_is_ip" :
+                    strcmp(nm, "ip_is_private") == 0 ? "ro_net_is_private" :
+                    strcmp(nm, "cidr_network") == 0 ? "ro_net_cidr_network" :
+                    strcmp(nm, "cidr_broadcast") == 0 ? "ro_net_cidr_broadcast" :
+                    strcmp(nm, "cidr_prefix") == 0 ? "ro_net_cidr_prefix" :
+                    strcmp(nm, "cidr_count") == 0 ? "ro_net_cidr_count" :
+                    strcmp(nm, "reverse_name") == 0 ? "ro_net_reverse_name" :
+                    strcmp(nm, "capture_packets") == 0 ? "ro_net_capture_packets" :
+                    strcmp(nm, "capture_bytes") == 0 ? "ro_net_capture_bytes" :
+                    strcmp(nm, "capture_duration") == 0 ? "ro_net_capture_duration" : NULL;
+                if (!fn) { fputs("0", g_em->out); return; }
+                fprintf(g_em->out, "%s(", fn);
+                em_expr(e->args[0], "string");
+                fputc(')', g_em->out);
+                return;
+            }
             if (is_backend_builtin(e->name)) {
                 const char *nm = e->name;
                 if (strcmp(nm, "create_backend") == 0) {
@@ -5247,6 +5396,27 @@ static void em_expr_raw(Expr *e, const char *expected) {
 }
 
 /* Wrapper adding numeric conversion casts around the raw emission. */
+/* Wrap a netty prelude list call into the RoLang array value it
+ * represents: the prelude builds RoNetList/RoNetI64List (no knowledge
+ * of the generated Arr_* structs), the call site boxes it. */
+/* Emit `fmt` with every %d replaced by the same temp id (keeps long
+ * generated snippets readable and immune to vararg miscounts). */
+static void em_idfmt(int id, const char *fmt) {
+    for (const char *p = fmt; *p; ) {
+        if (p[0] == '%' && p[1] == 'd') { fprintf(g_em->out, "%d", id); p += 2; }
+        else { fputc(*p, g_em->out); p++; }
+    }
+}
+static void em_netty_wrap_str_list(const char *fn, Expr *arg) {
+    int id = em_tmp();
+    em_emit_struct_for("[string]");
+    fprintf(g_em->out, "({ RoNetList __l%d = %s(", id, fn);
+    if (arg) em_expr(arg, "string");
+    fprintf(g_em->out, "); struct Arr_string *__a%d = xmalloc(sizeof(struct Arr_string)); "
+                      "__a%d->count = __l%d.count; __a%d->cap = __l%d.count; __a%d->refcount = 1; "
+                      "__a%d->elems = __l%d.items; __a%d; })",
+            id, id, id, id, id, id, id, id, id);
+}
 static void em_expr(Expr *e, const char *expected) {
     char *t = em_infer_type(e);
     /* JSON conversions: json -> scalar/text (dynamic), and plain
@@ -7863,6 +8033,163 @@ static void em_stmt(Stmt *s) {
             fputs(");\n", g_em->out);
             em_var_declare_mut(s->name, "response", 1);
             em_owned_add_force(vb, "response", 1);
+            return;
+        }
+        case ST_NETTY_OP: {
+            char vb[512];
+            snprintf(vb, sizeof vb, "v_%s", s->name);
+            em_ind(g_em->indent);
+            switch (s->netty_op) {
+                case NETTY_RESOLVE:
+                    fprintf(g_em->out, "struct Arr_string *v_%s = ", s->name);
+                    em_netty_wrap_str_list("ro_net_resolve", s->expr);
+                    fputs(";\n", g_em->out);
+                    em_var_declare_mut(s->name, "[string]", 1);
+                    em_owned_add_force(vb, "[string]", 1);
+                    break;
+                case NETTY_IFADDRS:
+                    fprintf(g_em->out, "struct Arr_string *v_%s = ", s->name);
+                    em_netty_wrap_str_list("ro_net_iface_addresses", s->expr);
+                    fputs(";\n", g_em->out);
+                    em_var_declare_mut(s->name, "[string]", 1);
+                    em_owned_add_force(vb, "[string]", 1);
+                    break;
+                case NETTY_IFMAC:
+                    fprintf(g_em->out, "char *v_%s = ro_net_iface_mac((", s->name);
+                    em_expr(s->expr, "string");
+                    fputs("));\n", g_em->out);
+                    em_var_declare_mut(s->name, "string", 1);
+                    em_owned_add_force(vb, "string", 1);
+                    break;
+                case NETTY_MYADDR:
+                    fprintf(g_em->out, "char *v_%s = ro_net_local_ip();\n", s->name);
+                    em_var_declare_mut(s->name, "string", 1);
+                    em_owned_add_force(vb, "string", 1);
+                    break;
+                case NETTY_PORTS: {
+                    int id = em_tmp();
+                    em_emit_struct_for("[i64]");
+                    fprintf(g_em->out, "struct Arr_i64 *v_%s = ({ char *__h%d = (", s->name, id);
+                    em_expr(s->expr, "string");
+                    fputs("); int64_t __f", g_em->out);
+                    fprintf(g_em->out, "%d = (", id);
+                    em_expr(s->range_start, "i64");
+                    fputs("); int64_t __l", g_em->out);
+                    fprintf(g_em->out, "%d = (", id);
+                    em_expr(s->range_end, "i64");
+                    fputs("); ", g_em->out);
+                    em_idfmt(id, "if (__f%d < 0 || __l%d > 65535 || __f%d > __l%d) ro_fatal(\"range\", "
+                                 "\"open ports needs a port range inside 0..65535, first <= last\"); ");
+                    em_idfmt(id, "int64_t *__o%d = NULL; int __n%d = 0, __c%d = 0; "
+                                 "for (int64_t __p%d = __f%d; __p%d <= __l%d; __p%d++) "
+                                 "if (ro_net_try_connect(__h%d, __p%d, 200)) { "
+                                 "if (__n%d >= __c%d) { __c%d = __c%d ? __c%d * 2 : 8; "
+                                 "__o%d = xrealloc(__o%d, sizeof(int64_t) * (size_t)__c%d); } "
+                                 "__o%d[__n%d++] = __p%d; } ");
+                    {
+                        int lid = em_tmp();
+                        fprintf(g_em->out, "ro_release_str(__h%d); RoNetI64List __l%d = ro_net_i64_list(__o%d, __n%d); ",
+                                id, lid, id, id);
+                        em_idfmt(lid, "struct Arr_i64 *__a%d = xmalloc(sizeof(struct Arr_i64)); "
+                                      "__a%d->count = __l%d.count; __a%d->cap = __l%d.count; __a%d->refcount = 1; "
+                                      "__a%d->elems = __l%d.items; __a%d; });\n");
+                    }
+                    em_var_declare_mut(s->name, "[i64]", 1);
+                    em_owned_add_force(vb, "[i64]", 1);
+                    break;
+                }
+                case NETTY_CAPTURE:
+                    fprintf(g_em->out, "struct Arr_string *v_%s = ", s->name);
+                    em_netty_wrap_str_list("ro_net_capture_protocols", s->expr);
+                    fputs(";\n", g_em->out);
+                    em_var_declare_mut(s->name, "[string]", 1);
+                    em_owned_add_force(vb, "[string]", 1);
+                    break;
+                case NETTY_SUBNET:
+                    fprintf(g_em->out, "_Bool v_%s = ro_net_in_subnet((", s->name);
+                    em_expr(s->expr, "string");
+                    fputs("), (", g_em->out);
+                    em_expr(s->expr2, "string");
+                    fputs("));\n", g_em->out);
+                    em_var_declare_mut(s->name, "bool", 1);
+                    break;
+                case NETTY_GATEWAY:
+                    fprintf(g_em->out, "char *v_%s = ro_net_default_gateway();\n", s->name);
+                    em_var_declare_mut(s->name, "string", 1);
+                    em_owned_add_force(vb, "string", 1);
+                    break;
+                case NETTY_CONNS:
+                    fprintf(g_em->out, "struct Arr_string *v_%s = ", s->name);
+                    em_netty_wrap_str_list("ro_net_connections", NULL);
+                    fputs(";\n", g_em->out);
+                    em_var_declare_mut(s->name, "[string]", 1);
+                    em_owned_add_force(vb, "[string]", 1);
+                    break;
+                case NETTY_BYTES:
+                    fprintf(g_em->out, "int64_t v_%s = ro_net_net_bytes(%d);\n", s->name, s->esp_arg ? 1 : 0);
+                    em_var_declare_mut(s->name, "i64", 1);
+                    break;
+                case NETTY_CAPTURE_PKTS: {
+                    int id = em_tmp();
+                    em_emit_struct_for("[string]");
+                    fprintf(g_em->out, "struct Arr_string *v_%s = ({ RoNetList __l%d = ro_net_capture_lines_filter((", s->name, id);
+                    em_expr(s->expr, "string");
+                    fputs("), (", g_em->out);
+                    if (s->expr2) em_expr(s->expr2, "string");
+                    else fputs("NULL", g_em->out);
+                    fprintf(g_em->out, ")); struct Arr_string *__a%d = xmalloc(sizeof(struct Arr_string)); "
+                                       "__a%d->count = __l%d.count; __a%d->cap = __l%d.count; __a%d->refcount = 1; "
+                                       "__a%d->elems = __l%d.items; __a%d; });\n",
+                            id, id, id, id, id, id, id, id, id);
+                    em_var_declare_mut(s->name, "[string]", 1);
+                    em_owned_add_force(vb, "[string]", 1);
+                    break;
+                }
+                case NETTY_ANALYZE:
+                    fprintf(g_em->out, "struct Arr_string *v_%s = ", s->name);
+                    em_netty_wrap_str_list("ro_net_analyze", s->expr);
+                    fputs(";\n", g_em->out);
+                    em_var_declare_mut(s->name, "[string]", 1);
+                    em_owned_add_force(vb, "[string]", 1);
+                    break;
+                case NETTY_NMAP:
+                    fprintf(g_em->out, "char *v_%s = ro_net_nmap((", s->name);
+                    em_expr(s->expr, "string");
+                    fputs("), (", g_em->out);
+                    em_expr(s->expr2, "string");
+                    fputs("));\n", g_em->out);
+                    em_var_declare_mut(s->name, "string", 1);
+                    em_owned_add_force(vb, "string", 1);
+                    break;
+                case NETTY_BANNER:
+                    fprintf(g_em->out, "char *v_%s = ro_net_banner((", s->name);
+                    em_expr(s->expr, "string");
+                    fputs("), (", g_em->out);
+                    em_expr(s->expr2, "i64");
+                    fputs("), 500);\n", g_em->out);
+                    em_var_declare_mut(s->name, "string", 1);
+                    em_owned_add_force(vb, "string", 1);
+                    break;
+                case NETTY_PROBE_PAR: {
+                    int id = em_tmp();
+                    em_emit_struct_for("[i64]");
+                    fprintf(g_em->out, "struct Arr_i64 *v_%s = ({ RoNetI64List __l%d = ro_net_scan_parallel(", s->name, id);
+                    em_expr(s->expr, "string");
+                    fputs(", ", g_em->out);
+                    em_expr(s->range_start, "i64");
+                    fputs(", ", g_em->out);
+                    em_expr(s->range_end, "i64");
+                    fprintf(g_em->out, ", 8); struct Arr_i64 *__a%d = xmalloc(sizeof(struct Arr_i64)); "
+                                         "__a%d->count = __l%d.count; __a%d->cap = __l%d.count; __a%d->refcount = 1; "
+                                         "__a%d->elems = __l%d.items; __a%d; });\n",
+                            id, id, id, id, id, id, id, id, id);
+                    em_var_declare_mut(s->name, "[i64]", 1);
+                    em_owned_add_force(vb, "[i64]", 1);
+                    break;
+                }
+                default:
+                    break;
+            }
             return;
         }
         case ST_JSON_OP: {
@@ -18763,6 +19090,1095 @@ static const char EM_REQUEST_PRELUDE[] =
 "}\n"
 "\n";
 
+/* Netty import (SPEC 10.35): compiled twin of the interpreter's
+ * networking toolkit in rolang.c -- same parsers, same messages,
+ * same exit codes. Needs the JSON prelude? No: it returns plain
+ * strings and arrays. Emitted after the HTTP prelude (it may borrow
+ * the socket headers) but is self-contained. */
+static const char EM_NETTY_PRELUDE[] =
+"/* Netty import: interfaces, IP/subnet math, DNS/probes, pcap summaries. */\n"
+"#ifndef _WIN32\n"
+"#include <ifaddrs.h>\n"
+"#include <net/if.h>\n"
+"#include <netdb.h>\n"
+"#include <arpa/inet.h>\n"
+"#include <poll.h>\n"
+"#include <fcntl.h>\n"
+"#include <unistd.h>\n"
+"#if defined(__linux__)\n"
+"#include <netpacket/packet.h>\n"
+"#endif\n"
+"#endif\n"
+"static int ro_net_cmp_str(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }\n"
+"typedef struct { char **items; int64_t count; } RoNetList;\n"
+"typedef struct { int64_t *items; int64_t count; } RoNetI64List;\n"
+"static RoNetList ro_net_str_list(char **items, int n) {\n"
+"    for (int i = 0; i < n; i++) items[i] = ro_str_box_take(items[i]);\n"
+"    RoNetList out; out.items = items; out.count = n;\n"
+"    return out;\n"
+"}\n"
+"static RoNetI64List ro_net_i64_list(int64_t *items, int n) {\n"
+"    RoNetI64List out; out.items = items; out.count = n;\n"
+"    return out;\n"
+"}\n"
+"typedef struct { int family; int prefix; unsigned char b[16]; } RoNetAddr;\n"
+"static int ro_net_family_size(int family) { return family == AF_INET ? 4 : 16; }\n"
+"static int ro_net_fast_ipv4(const char *s, unsigned char out[4]) {\n"
+"    const char *p = s;\n"
+"    for (int i = 0; i < 4; i++) {\n"
+"        if (*p < '0' || *p > '9') return 0;\n"
+"        if (p[1] >= '0' && p[1] <= '9' && p[0] == '0') return 0;\n"
+"        int v = *p++ - '0';\n"
+"        if (*p >= '0' && *p <= '9') { v = v * 10 + (*p++ - '0'); if (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0'); }\n"
+"        if (v > 255) return 0;\n"
+"        out[i] = (unsigned char)v;\n"
+"        if (i < 3) { if (*p != '.') return 0; p++; }\n"
+"    }\n"
+"    return *p == '\\0';\n"
+"}\n"
+"static int ro_net_parse_addr(const char *text, RoNetAddr *out) {\n"
+"    if (!text) return 0;\n"
+"    char buf[128];\n"
+"    const char *slash = strchr(text, '/');\n"
+"    size_t hl = slash ? (size_t)(slash - text) : strlen(text);\n"
+"    if (hl == 0 || hl >= sizeof buf) return 0;\n"
+"    memcpy(buf, text, hl); buf[hl] = 0;\n"
+"    memset(out, 0, sizeof *out);\n"
+"    if (strchr(buf, ':') == NULL && ro_net_fast_ipv4(buf, out->b)) { out->family = AF_INET; out->prefix = 32; }\n"
+"    else if (inet_pton(AF_INET, buf, out->b) == 1) { out->family = AF_INET; out->prefix = 32; }\n"
+"    else if (inet_pton(AF_INET6, buf, out->b) == 1) { out->family = AF_INET6; out->prefix = 128; }\n"
+"    else return 0;\n"
+"    if (slash) {\n"
+"        char *end = NULL;\n"
+"        long pv = strtol(slash + 1, &end, 10);\n"
+"        if (!end || *end || pv < 0 || pv > out->prefix) return 0;\n"
+"        out->prefix = (int)pv;\n"
+"    }\n"
+"    return 1;\n"
+"}\n"
+"static char *ro_net_addr_text(const RoNetAddr *a) {\n"
+"    char buf[INET6_ADDRSTRLEN];\n"
+"    if (!inet_ntop(a->family, a->b, buf, sizeof buf)) return xstrdup2(\"?\");\n"
+"    return xstrdup2(buf);\n"
+"}\n"
+"static void ro_net_mask(RoNetAddr *a) {\n"
+"    int bits = a->prefix, size = ro_net_family_size(a->family);\n"
+"    for (int i = 0; i < size; i++) {\n"
+"        int keep = bits - i * 8;\n"
+"        if (keep >= 8) continue;\n"
+"        if (keep <= 0) a->b[i] = 0;\n"
+"        else a->b[i] &= (unsigned char)(0xFF << (8 - keep));\n"
+"    }\n"
+"}\n"
+"static _Bool ro_net_in_subnet(const char *ip, const char *cidr) {\n"
+"    RoNetAddr a, c;\n"
+"    if (!ro_net_parse_addr(ip, &a) || !ro_net_parse_addr(cidr, &c)) return 0;\n"
+"    if (a.family != c.family) return 0;\n"
+"    ro_net_mask(&c);\n"
+"    int size = ro_net_family_size(a.family), full = c.prefix / 8, rem = c.prefix % 8;\n"
+"    if (memcmp(a.b, c.b, (size_t)full) != 0) return 0;\n"
+"    if (rem) {\n"
+"        unsigned char m = (unsigned char)(0xFF << (8 - rem));\n"
+"        if ((a.b[full] & m) != (c.b[full] & m)) return 0;\n"
+"    }\n"
+"    return 1;\n"
+"}\n"
+"static _Bool ro_net_is_private(const char *text) {\n"
+"    RoNetAddr a;\n"
+"    if (!ro_net_parse_addr(text, &a)) return 0;\n"
+"    if (a.family == AF_INET) {\n"
+"        const unsigned char *b = a.b;\n"
+"        return b[0] == 0 || b[0] == 10 || b[0] == 127 ||\n"
+"               (b[0] == 100 && (b[1] & 0xC0) == 64) ||\n"
+"               (b[0] == 169 && b[1] == 254) ||\n"
+"               (b[0] == 172 && (b[1] & 0xF0) == 16) ||\n"
+"               (b[0] == 192 && b[1] == 168);\n"
+"    }\n"
+"    static const unsigned char loopback[16] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1};\n"
+"    if (memcmp(a.b, loopback, 16) == 0) return 1;\n"
+"    if ((a.b[0] & 0xFE) == 0xFC) return 1;\n"
+"    if (a.b[0] == 0xFE && (a.b[1] & 0xC0) == 0x80) return 1;\n"
+"    return 0;\n"
+"}\n"
+"#ifndef _WIN32\n"
+"static char **ro_net_if_names(int only_up, int *n_out) {\n"
+"    *n_out = 0;\n"
+"    struct ifaddrs *list = NULL;\n"
+"    if (getifaddrs(&list) != 0) return NULL;\n"
+"    char **names = NULL; int n = 0, cap = 0;\n"
+"    for (struct ifaddrs *ifa = list; ifa; ifa = ifa->ifa_next) {\n"
+"        if (!ifa->ifa_name) continue;\n"
+"        if (only_up && !(ifa->ifa_flags & IFF_UP)) continue;\n"
+"        int seen = 0;\n"
+"        for (int i = 0; i < n && !seen; i++) if (strcmp(names[i], ifa->ifa_name) == 0) seen = 1;\n"
+"        if (seen) continue;\n"
+"        if (n >= cap) { cap = cap ? cap * 2 : 8; names = xrealloc(names, sizeof(char *) * (size_t)cap); }\n"
+"        names[n++] = xstrdup2(ifa->ifa_name);\n"
+"    }\n"
+"    freeifaddrs(list);\n"
+"    if (n > 1) qsort(names, (size_t)n, sizeof(char *), ro_net_cmp_str);\n"
+"    *n_out = n;\n"
+"    return names;\n"
+"}\n"
+"static int ro_net_iface_exists(const char *name) {\n"
+"    struct ifaddrs *list = NULL;\n"
+"    if (getifaddrs(&list) != 0) return 0;\n"
+"    int found = 0;\n"
+"    for (struct ifaddrs *ifa = list; ifa && !found; ifa = ifa->ifa_next)\n"
+"        if (ifa->ifa_name && strcmp(ifa->ifa_name, name) == 0) found = 1;\n"
+"    freeifaddrs(list);\n"
+"    return found;\n"
+"}\n"
+"static RoNetList ro_net_iface_addresses(const char *name) {\n"
+"    if (!ro_net_iface_exists(name)) {\n"
+"        char msg[256];\n"
+"        snprintf(msg, sizeof msg, \"no network interface named '%s'\", name);\n"
+"        ro_fatal(\"range\", msg);\n"
+"    }\n"
+"    struct ifaddrs *list = NULL;\n"
+"    if (getifaddrs(&list) != 0) { RoNetList empty = {NULL, 0}; return empty; }\n"
+"    char **out = NULL; int n = 0, cap = 0;\n"
+"    for (struct ifaddrs *ifa = list; ifa; ifa = ifa->ifa_next) {\n"
+"        if (!ifa->ifa_name || strcmp(ifa->ifa_name, name) != 0 || !ifa->ifa_addr) continue;\n"
+"        int fam = ifa->ifa_addr->sa_family;\n"
+"        if (fam != AF_INET && fam != AF_INET6) continue;\n"
+"        void *src = fam == AF_INET ? (void *)&((struct sockaddr_in *)ifa->ifa_addr)->sin_addr\n"
+"                                  : (void *)&((struct sockaddr_in6 *)ifa->ifa_addr)->sin6_addr;\n"
+"        char buf[INET6_ADDRSTRLEN];\n"
+"        if (!inet_ntop(fam, src, buf, sizeof buf)) continue;\n"
+"        int seen = 0;\n"
+"        for (int i = 0; i < n && !seen; i++) if (strcmp(out[i], buf) == 0) seen = 1;\n"
+"        if (seen) continue;\n"
+"        if (n >= cap) { cap = cap ? cap * 2 : 8; out = xrealloc(out, sizeof(char *) * (size_t)cap); }\n"
+"        out[n++] = xstrdup2(buf);\n"
+"    }\n"
+"    freeifaddrs(list);\n"
+"    if (n > 1) qsort(out, (size_t)n, sizeof(char *), ro_net_cmp_str);\n"
+"    return ro_net_str_list(out, n);\n"
+"}\n"
+"static char *ro_net_iface_mac(const char *name) {\n"
+"    if (!ro_net_iface_exists(name)) {\n"
+"        char msg[256];\n"
+"        snprintf(msg, sizeof msg, \"no network interface named '%s'\", name);\n"
+"        ro_fatal(\"range\", msg);\n"
+"    }\n"
+"    struct ifaddrs *list = NULL;\n"
+"    if (getifaddrs(&list) != 0) return ro_str_box_intern(\"\");\n"
+"    char *out = NULL;\n"
+"    for (struct ifaddrs *ifa = list; ifa && !out; ifa = ifa->ifa_next) {\n"
+"        if (!ifa->ifa_name || strcmp(ifa->ifa_name, name) != 0 || !ifa->ifa_addr) continue;\n"
+"#if defined(__linux__)\n"
+"        if (ifa->ifa_addr->sa_family == AF_PACKET) {\n"
+"            struct sockaddr_ll *ll = (struct sockaddr_ll *)ifa->ifa_addr;\n"
+"            int hn = ll->sll_halen > 8 ? 8 : ll->sll_halen;\n"
+"            StrBuf sb = {0};\n"
+"            for (int i = 0; i < hn; i++) {\n"
+"                if (i) sb_putc(&sb, ':');\n"
+"                char hx[4]; snprintf(hx, sizeof hx, \"%02x\", ll->sll_addr[i]); sb_puts(&sb, hx);\n"
+"            }\n"
+"            out = sb.buf ? sb.buf : xstrdup2(\"\");\n"
+"        }\n"
+"#endif\n"
+"    }\n"
+"    freeifaddrs(list);\n"
+"    return out ? ro_str_box_take(out) : ro_str_box_intern(\"\");\n"
+"}\n"
+"static _Bool ro_net_iface_up(const char *name) {\n"
+"    struct ifaddrs *list = NULL;\n"
+"    if (getifaddrs(&list) != 0) return 0;\n"
+"    int up = 0;\n"
+"    for (struct ifaddrs *ifa = list; ifa; ifa = ifa->ifa_next)\n"
+"        if (ifa->ifa_name && strcmp(ifa->ifa_name, name) == 0 && (ifa->ifa_flags & IFF_UP)) up = 1;\n"
+"    freeifaddrs(list);\n"
+"    return up;\n"
+"}\n"
+"#else\n"
+"static char **ro_net_if_names(int only_up, int *n_out) { (void)only_up; *n_out = 0; return NULL; }\n"
+"static RoNetList ro_net_iface_addresses(const char *name) { (void)name; RoNetList empty = {NULL, 0}; return empty; }\n"
+"static char *ro_net_iface_mac(const char *name) { (void)name; return ro_str_box_intern(\"\"); }\n"
+"static _Bool ro_net_iface_up(const char *name) { (void)name; return 0; }\n"
+"#endif\n"
+"static RoNetList ro_net_if_names_up(void) { int n = 0; char **s = ro_net_if_names(1, &n); return ro_net_str_list(s, n); }\n"
+"static RoNetList ro_net_if_names_all(void) { int n = 0; char **s = ro_net_if_names(0, &n); return ro_net_str_list(s, n); }\n"
+"static RoNetList ro_net_resolve(const char *host) {\n"
+"    struct addrinfo hints, *res = NULL;\n"
+"    memset(&hints, 0, sizeof hints);\n"
+"    hints.ai_family = AF_UNSPEC; hints.ai_socktype = SOCK_STREAM;\n"
+"    int rc = getaddrinfo(host, NULL, &hints, &res);\n"
+"    if (rc != 0) {\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"could not resolve '%s': %s\", host, gai_strerror(rc));\n"
+"        ro_fatal(\"network\", msg);\n"
+"    }\n"
+"    char **out = NULL; int n = 0, cap = 0;\n"
+"    for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {\n"
+"        void *src = NULL;\n"
+"        if (ai->ai_family == AF_INET && ai->ai_addr) src = (void *)&((struct sockaddr_in *)ai->ai_addr)->sin_addr;\n"
+"        else if (ai->ai_family == AF_INET6 && ai->ai_addr) src = (void *)&((struct sockaddr_in6 *)ai->ai_addr)->sin6_addr;\n"
+"        if (!src) continue;\n"
+"        char buf[INET6_ADDRSTRLEN];\n"
+"        if (!inet_ntop(ai->ai_family, src, buf, sizeof buf)) continue;\n"
+"        int seen = 0;\n"
+"        for (int i = 0; i < n && !seen; i++) if (strcmp(out[i], buf) == 0) seen = 1;\n"
+"        if (seen) continue;\n"
+"        if (n >= cap) { cap = cap ? cap * 2 : 8; out = xrealloc(out, sizeof(char *) * (size_t)cap); }\n"
+"        out[n++] = xstrdup2(buf);\n"
+"    }\n"
+"    freeaddrinfo(res);\n"
+"    if (n > 1) qsort(out, (size_t)n, sizeof(char *), ro_net_cmp_str);\n"
+"    return ro_net_str_list(out, n);\n"
+"}\n"
+"static char *ro_net_reverse_name(const char *ip) {\n"
+"    struct sockaddr_storage ss;\n"
+"    socklen_t sl = sizeof ss;\n"
+"    memset(&ss, 0, sizeof ss);\n"
+"    if (inet_pton(AF_INET, ip, &((struct sockaddr_in *)&ss)->sin_addr) == 1) {\n"
+"        ((struct sockaddr_in *)&ss)->sin_family = AF_INET;\n"
+"        sl = sizeof(struct sockaddr_in);\n"
+"    } else if (inet_pton(AF_INET6, ip, &((struct sockaddr_in6 *)&ss)->sin6_addr) == 1) {\n"
+"        ((struct sockaddr_in6 *)&ss)->sin6_family = AF_INET6;\n"
+"        sl = sizeof(struct sockaddr_in6);\n"
+"    } else {\n"
+"        char msg[256];\n"
+"        snprintf(msg, sizeof msg, \"'%s' is not an IP address\", ip);\n"
+"        ro_fatal(\"parse\", msg);\n"
+"    }\n"
+"    char host[NI_MAXHOST];\n"
+"    int rc = getnameinfo((struct sockaddr *)&ss, sl, host, sizeof host, NULL, 0, NI_NAMEREQD);\n"
+"    if (rc != 0) {\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"could not reverse-resolve '%s': %s\", ip, gai_strerror(rc));\n"
+"        ro_fatal(\"network\", msg);\n"
+"    }\n"
+"    return ro_str_box_take(xstrdup2(host));\n"
+"}\n"
+"static int ro_net_try_connect(const char *host, int64_t port, int64_t timeout_ms) {\n"
+"    if (port < 0 || port > 65535) return 0;\n"
+"    char service[16];\n"
+"    snprintf(service, sizeof service, \"%lld\", (long long)port);\n"
+"    struct addrinfo hints, *res = NULL;\n"
+"    memset(&hints, 0, sizeof hints);\n"
+"    hints.ai_family = AF_UNSPEC; hints.ai_socktype = SOCK_STREAM;\n"
+"    if (getaddrinfo(host, service, &hints, &res) != 0) return 0;\n"
+"    int ok = 0;\n"
+"    for (struct addrinfo *ai = res; ai && !ok; ai = ai->ai_next) {\n"
+"        int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);\n"
+"        if (fd < 0) continue;\n"
+"#ifndef _WIN32\n"
+"        int flags = fcntl(fd, F_GETFL, 0);\n"
+"        fcntl(fd, F_SETFL, flags | O_NONBLOCK);\n"
+"        int rc = connect(fd, ai->ai_addr, ai->ai_addrlen);\n"
+"        if (rc == 0) ok = 1;\n"
+"        else if (errno == EINPROGRESS) {\n"
+"            struct pollfd pfd;\n"
+"            pfd.fd = fd; pfd.events = POLLOUT; pfd.revents = 0;\n"
+"            if (poll(&pfd, 1, (int)(timeout_ms > 0 ? timeout_ms : 1)) > 0) {\n"
+"                int soerr = 0;\n"
+"                socklen_t sl = sizeof soerr;\n"
+"                if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) == 0 && soerr == 0) ok = 1;\n"
+"            }\n"
+"        }\n"
+"#else\n"
+"        if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) ok = 1;\n"
+"#endif\n"
+"        close(fd);\n"
+"    }\n"
+"    freeaddrinfo(res);\n"
+"    return ok;\n"
+"}\n"
+"static _Bool ro_net_can_connect(const char *host, int64_t port, int64_t secs) {\n"
+"    return ro_net_try_connect(host, port, secs * 1000);\n"
+"}\n"
+"static _Bool ro_net_port_open(const char *host, int64_t port) { return ro_net_try_connect(host, port, 1000); }\n"
+"static char *ro_net_local_ip(void) {\n"
+"    int fd = socket(AF_INET, SOCK_DGRAM, 0);\n"
+"    if (fd >= 0) {\n"
+"        struct sockaddr_in dst;\n"
+"        memset(&dst, 0, sizeof dst);\n"
+"        dst.sin_family = AF_INET;\n"
+"        dst.sin_port = htons(80);\n"
+"        inet_pton(AF_INET, \"8.8.8.8\", &dst.sin_addr);\n"
+"        if (connect(fd, (struct sockaddr *)&dst, sizeof dst) == 0) {\n"
+"            struct sockaddr_in me;\n"
+"            socklen_t ml = sizeof me;\n"
+"            if (getsockname(fd, (struct sockaddr *)&me, &ml) == 0) {\n"
+"                char buf[INET_ADDRSTRLEN];\n"
+"                if (inet_ntop(AF_INET, &me.sin_addr, buf, sizeof buf)) {\n"
+"                    close(fd);\n"
+"                    return ro_str_box_take(xstrdup2(buf));\n"
+"                }\n"
+"            }\n"
+"        }\n"
+"        close(fd);\n"
+"    }\n"
+"    return ro_str_box_intern(\"127.0.0.1\");\n"
+"}\n"
+"typedef struct { int64_t packets, bytes; double duration, first_ts, last_ts; int64_t counts[6]; } RoNetCapture;\n"
+"static const char *RO_NET_PROTO_NAMES[6] = {\"tcp\", \"udp\", \"icmp\", \"icmpv6\", \"arp\", \"other\"};\n"
+"static uint32_t ro_net_rd32(const unsigned char *b, int swap) {\n"
+"    return swap ? ((uint32_t)b[3] << 24 | (uint32_t)b[2] << 16 | (uint32_t)b[1] << 8 | b[0])\n"
+"                : ((uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3]);\n"
+"}\n"
+"static void ro_net_count_packet(RoNetCapture *c, uint32_t linktype, const unsigned char *p, int len) {\n"
+"    const unsigned char *ip = NULL;\n"
+"    int ethertype = -1;\n"
+"    if (linktype == 1 && len >= 14) { ethertype = (p[12] << 8) | p[13]; ip = p + 14; }\n"
+"    else if (linktype == 101) { ip = p; }\n"
+"    else if (linktype == 0 && len >= 4) { ip = p + 4; }\n"
+"    else if (linktype == 113 && len >= 16) { ethertype = (p[14] << 8) | p[15]; ip = p + 16; }\n"
+"    else { c->counts[5]++; return; }\n"
+"    if (ethertype == 0x0806) { c->counts[4]++; return; }\n"
+"    if (!ip || len <= 0) { c->counts[5]++; return; }\n"
+"    int version = ip[0] >> 4;\n"
+"    if (version == 4) {\n"
+"        int proto = ip[9];\n"
+"        c->counts[proto == 6 ? 0 : proto == 17 ? 1 : proto == 1 ? 2 : 5]++;\n"
+"    } else if (version == 6) {\n"
+"        int nh = ip[6];\n"
+"        c->counts[nh == 6 ? 0 : nh == 17 ? 1 : nh == 58 ? 3 : 5]++;\n"
+"    } else c->counts[5]++;\n"
+"}\n"
+"static void ro_net_capture_parse(const char *path, RoNetCapture *c) {\n"
+"    memset(c, 0, sizeof *c);\n"
+"    FILE *f = fopen(path, \"rb\");\n"
+"    if (!f) {\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"could not read capture '%s'\", path);\n"
+"        ro_fatal(\"file\", msg);\n"
+"    }\n"
+"    unsigned char gh[24];\n"
+"    if (fread(gh, 1, 24, f) != 24) {\n"
+"        fclose(f);\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"'%s' is not a pcap capture (file too short)\", path);\n"
+"        ro_fatal(\"parse\", msg);\n"
+"    }\n"
+"    int swap, nano;\n"
+"    if (gh[0] == 0xa1 && gh[1] == 0xb2 && gh[2] == 0xc3 && gh[3] == 0xd4) { swap = 0; nano = 0; }\n"
+"    else if (gh[0] == 0xd4 && gh[1] == 0xc3 && gh[2] == 0xb2 && gh[3] == 0xa1) { swap = 1; nano = 0; }\n"
+"    else if (gh[0] == 0xa1 && gh[1] == 0xb2 && gh[2] == 0x3c && gh[3] == 0x4d) { swap = 0; nano = 1; }\n"
+"    else if (gh[0] == 0x4d && gh[1] == 0x3c && gh[2] == 0xb2 && gh[3] == 0xa1) { swap = 1; nano = 1; }\n"
+"    else {\n"
+"        fclose(f);\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"'%s' is not a pcap capture (expected the pcap magic number)\", path);\n"
+"        ro_fatal(\"parse\", msg);\n"
+"    }\n"
+"    uint32_t linktype = ro_net_rd32(gh + 20, swap);\n"
+"    unsigned char rh[16];\n"
+"    while (fread(rh, 1, 16, f) == 16) {\n"
+"        uint32_t ts_sec = ro_net_rd32(rh, swap), ts_frac = ro_net_rd32(rh + 4, swap);\n"
+"        uint32_t incl = ro_net_rd32(rh + 8, swap), orig = ro_net_rd32(rh + 12, swap);\n"
+"        if (incl > 16u * 1024 * 1024) break;\n"
+"        unsigned char *pkt = xmalloc(incl ? incl : 1);\n"
+"        size_t got = fread(pkt, 1, incl, f);\n"
+"        if (got != incl) { free(pkt); break; }\n"
+"        double ts = (double)ts_sec + (double)ts_frac / (nano ? 1e9 : 1e6);\n"
+"        if (c->packets == 0) c->first_ts = ts;\n"
+"        c->last_ts = ts;\n"
+"        c->packets++;\n"
+"        c->bytes += orig;\n"
+"        ro_net_count_packet(c, linktype, pkt, (int)incl);\n"
+"        free(pkt);\n"
+"    }\n"
+"    fclose(f);\n"
+"    c->duration = c->packets > 1 ? c->last_ts - c->first_ts : 0.0;\n"
+"}\n"
+"static int64_t ro_net_capture_packets(const char *path) { RoNetCapture c; ro_net_capture_parse(path, &c); return c.packets; }\n"
+"static int64_t ro_net_capture_bytes(const char *path) { RoNetCapture c; ro_net_capture_parse(path, &c); return c.bytes; }\n"
+"static double ro_net_capture_duration(const char *path) { RoNetCapture c; ro_net_capture_parse(path, &c); return c.duration; }\n"
+"static RoNetList ro_net_capture_protocols(const char *path) {\n"
+"    RoNetCapture c;\n"
+"    ro_net_capture_parse(path, &c);\n"
+"    char **out = NULL; int n = 0, cap = 0;\n"
+"    for (int i = 0; i < 6; i++) {\n"
+"        if (c.counts[i] == 0) continue;\n"
+"        char line[64];\n"
+"        snprintf(line, sizeof line, \"%s %lld\", RO_NET_PROTO_NAMES[i], (long long)c.counts[i]);\n"
+"        if (n >= cap) { cap = cap ? cap * 2 : 8; out = xrealloc(out, sizeof(char *) * (size_t)cap); }\n"
+"        out[n++] = xstrdup2(line);\n"
+"    }\n"
+"    if (n > 1) qsort(out, (size_t)n, sizeof(char *), ro_net_cmp_str);\n"
+"    return ro_net_str_list(out, n);\n"
+"}\n"
+"static int64_t ro_net_parse_ipv4(const char *text) {\n"
+"    unsigned char q[4];\n"
+"    if (ro_net_fast_ipv4(text, q)) return ((int64_t)q[0] << 24) | ((int64_t)q[1] << 16) | ((int64_t)q[2] << 8) | q[3];\n"
+"    struct in_addr ia;\n"
+"    if (inet_pton(AF_INET, text, &ia) != 1) {\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"could not parse '%s' as an IPv4 address\", text);\n"
+"        ro_fatal(\"parse\", msg);\n"
+"    }\n"
+"    return (int64_t)ntohl(ia.s_addr);\n"
+"}\n"
+"static int64_t ro_net_ip_to_int(const char *text) { return ro_net_parse_ipv4(text); }\n"
+"static char *ro_net_int_to_ip(int64_t n) {\n"
+"    if (n < 0 || n > 4294967295LL) ro_fatal(\"range\", \"int_to_ip needs a number between 0 and 4294967295\");\n"
+"    struct in_addr ia;\n"
+"    ia.s_addr = htonl((uint32_t)n);\n"
+"    char buf[INET_ADDRSTRLEN];\n"
+"    inet_ntop(AF_INET, &ia, buf, sizeof buf);\n"
+"    return ro_str_box_take(xstrdup2(buf));\n"
+"}\n"
+"static int64_t ro_net_ip_version(const char *text) {\n"
+"    unsigned char tmp[16];\n"
+"    return inet_pton(AF_INET, text, tmp) == 1 ? 4 : inet_pton(AF_INET6, text, tmp) == 1 ? 6 : 0;\n"
+"}\n"
+"static _Bool ro_net_is_ip(const char *text) {\n"
+"    unsigned char tmp[16];\n"
+"    return inet_pton(AF_INET, text, tmp) == 1 || inet_pton(AF_INET6, text, tmp) == 1;\n"
+"}\n"
+"static int64_t ro_net_cidr_prefix(const char *text) {\n"
+"    RoNetAddr a;\n"
+"    if (!ro_net_parse_addr(text, &a)) {\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"could not parse '%s' as an address or subnet (write 10.0.0.0/8)\", text);\n"
+"        ro_fatal(\"parse\", msg);\n"
+"    }\n"
+"    return a.prefix;\n"
+"}\n"
+"static int64_t ro_net_cidr_count(const char *text) {\n"
+"    RoNetAddr a;\n"
+"    if (!ro_net_parse_addr(text, &a)) {\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"could not parse '%s' as an address or subnet (write 10.0.0.0/8)\", text);\n"
+"        ro_fatal(\"parse\", msg);\n"
+"    }\n"
+"    int host_bits = ro_net_family_size(a.family) * 8 - a.prefix;\n"
+"    if (host_bits > 62) ro_fatal(\"range\", \"this subnet has too many addresses to count in a 64-bit number\");\n"
+"    return host_bits >= 63 ? INT64_MAX : (int64_t)(1ULL << host_bits);\n"
+"}\n"
+"static char *ro_net_cidr_network(const char *text) {\n"
+"    RoNetAddr a;\n"
+"    if (!ro_net_parse_addr(text, &a)) {\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"could not parse '%s' as an address or subnet (write 10.0.0.0/8)\", text);\n"
+"        ro_fatal(\"parse\", msg);\n"
+"    }\n"
+"    ro_net_mask(&a);\n"
+"    return ro_str_box_take(ro_net_addr_text(&a));\n"
+"}\n"
+"static char *ro_net_cidr_broadcast(const char *text) {\n"
+"    RoNetAddr a;\n"
+"    if (!ro_net_parse_addr(text, &a)) {\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"could not parse '%s' as an address or subnet (write 10.0.0.0/8)\", text);\n"
+"        ro_fatal(\"parse\", msg);\n"
+"    }\n"
+"    int size = ro_net_family_size(a.family);\n"
+"    for (int i = 0; i < size; i++) {\n"
+"        int keep = a.prefix - i * 8;\n"
+"        if (keep >= 8) continue;\n"
+"        a.b[i] |= keep <= 0 ? 0xFF : (unsigned char)(0xFF >> keep);\n"
+"    }\n"
+"    return ro_str_box_take(ro_net_addr_text(&a));\n"
+"}\n"
+"/* ---- extended netty surface: gateway, live network state, packet\n"
+" * parsing/crafting, capture decoding, nmap, banners, parallel scans,\n"
+" * binary hex conversion. Mirrors the interpreter in rolang.c. ---- */\n"
+"#include <sys/wait.h>\n"
+"#include <pthread.h>\n"
+"static char *ro_net_default_gateway(void) {\n"
+"#if defined(__linux__)\n"
+"    FILE *f = fopen(\"/proc/net/route\", \"r\");\n"
+"    if (!f) return ro_str_box_intern(\"none\");\n"
+"    char line[512];\n"
+"    char *best = NULL;\n"
+"    if (fgets(line, sizeof line, f)) {\n"
+"        while (fgets(line, sizeof line, f)) {\n"
+"            char iface[64];\n"
+"            unsigned long dest = 0, gw = 0;\n"
+"            if (sscanf(line, \"%63s %lx %lx\", iface, &dest, &gw) != 3) continue;\n"
+"            if (dest != 0) continue;\n"
+"            struct in_addr a;\n"
+"            a.s_addr = (uint32_t)gw;\n"
+"            char buf[INET_ADDRSTRLEN];\n"
+"            inet_ntop(AF_INET, &a, buf, sizeof buf);\n"
+"            free(best);\n"
+"            best = xstrdup2(buf);\n"
+"        }\n"
+"    }\n"
+"    fclose(f);\n"
+"    return ro_str_box_take(best ? best : xstrdup2(\"none\"));\n"
+"#else\n"
+"    FILE *f = popen(\"route -n get default 2>/dev/null | awk '/gateway:/{print $2}'\", \"r\");\n"
+"    if (!f) return ro_str_box_intern(\"none\");\n"
+"    char buf[128] = \"\";\n"
+"    if (!fgets(buf, sizeof buf, f)) buf[0] = 0;\n"
+"    pclose(f);\n"
+"    buf[strcspn(buf, \"\\r\\n\")] = 0;\n"
+"    return buf[0] ? ro_str_box_intern(buf) : ro_str_box_intern(\"none\");\n"
+"#endif\n"
+"}\n"
+"static char *ro_net_proc_addr(const char *hex_addr, int family, int port) {\n"
+"    char buf[INET6_ADDRSTRLEN];\n"
+"    if (family == AF_INET) {\n"
+"        uint32_t raw = (uint32_t)strtoul(hex_addr, NULL, 16);\n"
+"        struct in_addr a;\n"
+"        a.s_addr = raw;\n"
+"        inet_ntop(AF_INET, &a, buf, sizeof buf);\n"
+"    } else {\n"
+"        unsigned char b[16];\n"
+"        for (int i = 0; i < 16; i++) {\n"
+"            char part[3] = { hex_addr[i * 2], hex_addr[i * 2 + 1], 0 };\n"
+"            b[i] = (unsigned char)strtoul(part, NULL, 16);\n"
+"        }\n"
+"        inet_ntop(AF_INET6, b, buf, sizeof buf);\n"
+"    }\n"
+"    char out[INET6_ADDRSTRLEN + 16];\n"
+"    snprintf(out, sizeof out, \"%s:%d\", buf, port);\n"
+"    return xstrdup2(out);\n"
+"}\n"
+"static char *ro_net_tcp_state(int st) {\n"
+"    switch (st) {\n"
+"        case 1: return xstrdup2(\"established\");\n"
+"        case 2: return xstrdup2(\"syn-sent\");\n"
+"        case 3: return xstrdup2(\"syn-recv\");\n"
+"        case 4: return xstrdup2(\"fin-wait-1\");\n"
+"        case 5: return xstrdup2(\"fin-wait-2\");\n"
+"        case 6: return xstrdup2(\"time-wait\");\n"
+"        case 7: return xstrdup2(\"closed\");\n"
+"        case 8: return xstrdup2(\"close-wait\");\n"
+"        case 9: return xstrdup2(\"last-ack\");\n"
+"        case 10: return xstrdup2(\"listen\");\n"
+"        case 11: return xstrdup2(\"closing\");\n"
+"        default: return xstrdup2(\"unknown\");\n"
+"    }\n"
+"}\n"
+"static RoNetList ro_net_connections(void) {\n"
+"    char **out = NULL;\n"
+"    int n = 0, cap = 0;\n"
+"#if defined(__linux__)\n"
+"    static const char *files[4] = { \"/proc/net/tcp\", \"/proc/net/tcp6\", \"/proc/net/udp\", \"/proc/net/udp6\" };\n"
+"    static const char *kinds[4] = { \"tcp\", \"tcp\", \"udp\", \"udp\" };\n"
+"    for (int fi = 0; fi < 4; fi++) {\n"
+"        FILE *f = fopen(files[fi], \"r\");\n"
+"        if (!f) continue;\n"
+"        int family = (fi % 2) ? AF_INET6 : AF_INET;\n"
+"        char line[512];\n"
+"        if (!fgets(line, sizeof line, f)) { fclose(f); continue; }\n"
+"        while (fgets(line, sizeof line, f)) {\n"
+"            char local[128], remote[128];\n"
+"            int st = 0;\n"
+"            if (sscanf(line, \" %*d: %127s %127s %x\", local, remote, &st) != 3) continue;\n"
+"            char *lport = strchr(local, ':');\n"
+"            char *rport = strchr(remote, ':');\n"
+"            if (!lport || !rport) continue;\n"
+"            *lport++ = 0;\n"
+"            *rport++ = 0;\n"
+"            char *la = ro_net_proc_addr(local, family, (int)strtol(lport, NULL, 16));\n"
+"            char *ra = ro_net_proc_addr(remote, family, (int)strtol(rport, NULL, 16));\n"
+"            char *state = fi < 2 ? ro_net_tcp_state(st) : xstrdup2(\"udp\");\n"
+"            StrBuf sb = {0};\n"
+"            sb_puts(&sb, kinds[fi]);\n"
+"            sb_putc(&sb, ' ');\n"
+"            sb_puts(&sb, la);\n"
+"            sb_puts(&sb, \" -> \");\n"
+"            sb_puts(&sb, ra);\n"
+"            sb_putc(&sb, ' ');\n"
+"            sb_puts(&sb, state);\n"
+"            free(la); free(ra); free(state);\n"
+"            if (n >= cap) { cap = cap ? cap * 2 : 16; out = xrealloc(out, sizeof(char *) * (size_t)cap); }\n"
+"            out[n++] = sb.buf ? sb.buf : xstrdup2(\"\");\n"
+"        }\n"
+"        fclose(f);\n"
+"    }\n"
+"#endif\n"
+"    if (n > 1) qsort(out, (size_t)n, sizeof(char *), ro_net_cmp_str);\n"
+"    return ro_net_str_list(out, n);\n"
+"}\n"
+"static int64_t ro_net_net_bytes(int sent) {\n"
+"    int64_t total = 0;\n"
+"#if defined(__linux__)\n"
+"    FILE *f = fopen(\"/proc/net/dev\", \"r\");\n"
+"    if (!f) return 0;\n"
+"    char line[512];\n"
+"    while (fgets(line, sizeof line, f)) {\n"
+"        char *colon = strchr(line, ':');\n"
+"        if (!colon) continue;\n"
+"        unsigned long long rx = 0, tx = 0;\n"
+"        if (sscanf(colon + 1, \" %llu %*u %*u %*u %*u %*u %*u %*u %llu\", &rx, &tx) != 2) continue;\n"
+"        total += (int64_t)(sent ? tx : rx);\n"
+"    }\n"
+"    fclose(f);\n"
+"#endif\n"
+"    (void)sent;\n"
+"    return total;\n"
+"}\n"
+"static int ro_net_hex_decode(const char *hex, unsigned char **out, int *out_len) {\n"
+"    StrBuf clean = {0};\n"
+"    for (const char *p = hex ? hex : \"\"; *p; p++) {\n"
+"        if (*p == ' ' || *p == ':' || *p == '\\n' || *p == '\\t' || *p == '\\r' || *p == '-') continue;\n"
+"        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) { p++; continue; }\n"
+"        if (!isxdigit((unsigned char)*p)) { free(clean.buf); return 0; }\n"
+"        sb_putc(&clean, *p);\n"
+"    }\n"
+"    if (!clean.buf || clean.len == 0 || clean.len % 2 != 0) { free(clean.buf); return 0; }\n"
+"    int n = (int)(clean.len / 2);\n"
+"    unsigned char *b = xmalloc((size_t)n);\n"
+"    for (int i = 0; i < n; i++) {\n"
+"        char part[3] = { clean.buf[i * 2], clean.buf[i * 2 + 1], 0 };\n"
+"        b[i] = (unsigned char)strtoul(part, NULL, 16);\n"
+"    }\n"
+"    free(clean.buf);\n"
+"    *out = b;\n"
+"    *out_len = n;\n"
+"    return 1;\n"
+"}\n"
+"static char *ro_net_hex_encode(const unsigned char *b, int n) {\n"
+"    char *out = xmalloc((size_t)n * 2 + 1);\n"
+"    for (int i = 0; i < n; i++) sprintf(out + i * 2, \"%02x\", b[i]);\n"
+"    out[n * 2] = 0;\n"
+"    return out;\n"
+"}\n"
+"typedef struct {\n"
+"    int ok, version, proto, sport, dport, ttl, len;\n"
+"    char src[INET6_ADDRSTRLEN], dst[INET6_ADDRSTRLEN];\n"
+"} RoNetPkt;\n"
+"static int ro_net_parse_packet(const unsigned char *p, int len, RoNetPkt *pk) {\n"
+"    memset(pk, 0, sizeof *pk);\n"
+"    pk->sport = pk->dport = -1;\n"
+"    pk->proto = -1;\n"
+"    const unsigned char *ip = p;\n"
+"    int iplen = len;\n"
+"    if (len >= 14 && (p[12] == 0x08 && (p[13] == 0x00 || p[13] == 0x06))) { ip = p + 14; iplen = len - 14; }\n"
+"    if (iplen < 1) return 0;\n"
+"    int version = ip[0] >> 4;\n"
+"    if (version == 4) {\n"
+"        if (iplen < 20) return 0;\n"
+"        int hlen = (ip[0] & 0xF) * 4;\n"
+"        if (hlen < 20 || hlen > iplen) return 0;\n"
+"        inet_ntop(AF_INET, ip + 12, pk->src, sizeof pk->src);\n"
+"        inet_ntop(AF_INET, ip + 16, pk->dst, sizeof pk->dst);\n"
+"        pk->ttl = ip[8];\n"
+"        pk->proto = ip[9];\n"
+"        pk->len = (ip[2] << 8) | ip[3];\n"
+"        const unsigned char *l4 = ip + hlen;\n"
+"        int l4len = iplen - hlen;\n"
+"        if ((pk->proto == 6 || pk->proto == 17) && l4len >= 4) {\n"
+"            pk->sport = (l4[0] << 8) | l4[1];\n"
+"            pk->dport = (l4[2] << 8) | l4[3];\n"
+"        }\n"
+"    } else if (version == 6) {\n"
+"        if (iplen < 40) return 0;\n"
+"        inet_ntop(AF_INET6, ip + 8, pk->src, sizeof pk->src);\n"
+"        inet_ntop(AF_INET6, ip + 24, pk->dst, sizeof pk->dst);\n"
+"        pk->ttl = ip[7];\n"
+"        pk->proto = ip[6];\n"
+"        pk->len = 40 + ((ip[4] << 8) | ip[5]);\n"
+"        const unsigned char *l4 = ip + 40;\n"
+"        int l4len = iplen - 40;\n"
+"        if ((pk->proto == 6 || pk->proto == 17) && l4len >= 4) {\n"
+"            pk->sport = (l4[0] << 8) | l4[1];\n"
+"            pk->dport = (l4[2] << 8) | l4[3];\n"
+"        }\n"
+"    } else {\n"
+"        return 0;\n"
+"    }\n"
+"    pk->version = version;\n"
+"    pk->ok = 1;\n"
+"    return 1;\n"
+"}\n"
+"static const char *ro_net_proto_name(int proto) {\n"
+"    switch (proto) {\n"
+"        case 6: return \"tcp\";\n"
+"        case 17: return \"udp\";\n"
+"        case 1: return \"icmp\";\n"
+"        case 58: return \"icmpv6\";\n"
+"        case 2: return \"igmp\";\n"
+"        case 47: return \"gre\";\n"
+"        case 50: return \"esp\";\n"
+"        case 51: return \"ah\";\n"
+"        case 89: return \"ospf\";\n"
+"        default: return \"other\";\n"
+"    }\n"
+"}\n"
+"static char *ro_net_packet_summary(const char *hex) {\n"
+"    unsigned char *b = NULL;\n"
+"    int n = 0;\n"
+"    if (!ro_net_hex_decode(hex, &b, &n))\n"
+"        ro_fatal(\"parse\", \"could not read the packet (write its bytes as hex, e.g. \\\"4500003c...\\\")\");\n"
+"    RoNetPkt pk;\n"
+"    int ok = ro_net_parse_packet(b, n, &pk);\n"
+"    free(b);\n"
+"    if (!ok) ro_fatal(\"parse\", \"the bytes are not an IPv4 or IPv6 packet\");\n"
+"    StrBuf sb = {0};\n"
+"    sb_puts(&sb, pk.version == 4 ? \"ipv4\" : \"ipv6\");\n"
+"    sb_putc(&sb, ' ');\n"
+"    sb_puts(&sb, ro_net_proto_name(pk.proto));\n"
+"    sb_putc(&sb, ' ');\n"
+"    sb_puts(&sb, pk.src);\n"
+"    if (pk.sport >= 0) { char buf[32]; snprintf(buf, sizeof buf, \":%d\", pk.sport); sb_puts(&sb, buf); }\n"
+"    sb_puts(&sb, \" -> \");\n"
+"    sb_puts(&sb, pk.dst);\n"
+"    if (pk.dport >= 0) { char buf[32]; snprintf(buf, sizeof buf, \":%d\", pk.dport); sb_puts(&sb, buf); }\n"
+"    char tail[96];\n"
+"    snprintf(tail, sizeof tail, \" ttl=%d len=%d\", pk.ttl, pk.len);\n"
+"    sb_puts(&sb, tail);\n"
+"    return ro_str_box_take(sb.buf ? sb.buf : xstrdup2(\"\"));\n"
+"}\n"
+"static char *ro_net_packet_field(const char *hex, const char *field) {\n"
+"    unsigned char *b = NULL;\n"
+"    int n = 0;\n"
+"    if (!ro_net_hex_decode(hex, &b, &n))\n"
+"        ro_fatal(\"parse\", \"could not read the packet (write its bytes as hex, e.g. \\\"4500003c...\\\")\");\n"
+"    RoNetPkt pk;\n"
+"    int ok = ro_net_parse_packet(b, n, &pk);\n"
+"    free(b);\n"
+"    if (!ok) ro_fatal(\"parse\", \"the bytes are not an IPv4 or IPv6 packet\");\n"
+"    char buf[64];\n"
+"    if (strcmp(field, \"version\") == 0) { snprintf(buf, sizeof buf, \"%d\", pk.version); return ro_str_box_intern(buf); }\n"
+"    if (strcmp(field, \"src\") == 0 || strcmp(field, \"source\") == 0) return ro_str_box_intern(pk.src);\n"
+"    if (strcmp(field, \"dst\") == 0 || strcmp(field, \"destination\") == 0) return ro_str_box_intern(pk.dst);\n"
+"    if (strcmp(field, \"sport\") == 0 || strcmp(field, \"source port\") == 0) { snprintf(buf, sizeof buf, \"%d\", pk.sport); return ro_str_box_intern(buf); }\n"
+"    if (strcmp(field, \"dport\") == 0 || strcmp(field, \"destination port\") == 0) { snprintf(buf, sizeof buf, \"%d\", pk.dport); return ro_str_box_intern(buf); }\n"
+"    if (strcmp(field, \"proto\") == 0 || strcmp(field, \"protocol\") == 0) return ro_str_box_intern(ro_net_proto_name(pk.proto));\n"
+"    if (strcmp(field, \"ttl\") == 0) { snprintf(buf, sizeof buf, \"%d\", pk.ttl); return ro_str_box_intern(buf); }\n"
+"    if (strcmp(field, \"len\") == 0 || strcmp(field, \"length\") == 0) { snprintf(buf, sizeof buf, \"%d\", pk.len); return ro_str_box_intern(buf); }\n"
+"    ro_fatal(\"range\", \"unknown packet field (use src, dst, sport, dport, proto, version, ttl or len)\");\n"
+"    return NULL;\n"
+"}\n"
+"static uint16_t ro_net_checksum(const unsigned char *b, int n) {\n"
+"    uint32_t sum = 0;\n"
+"    for (int i = 0; i + 1 < n; i += 2) sum += ((uint32_t)b[i] << 8) | b[i + 1];\n"
+"    if (n & 1) sum += (uint32_t)b[n - 1] << 8;\n"
+"    while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);\n"
+"    return (uint16_t)~sum;\n"
+"}\n"
+"static char *ro_net_craft_udp(const char *src, const char *dst, int sport, int dport, const char *payload) {\n"
+"    struct in_addr sa, da;\n"
+"    if (inet_pton(AF_INET, src, &sa) != 1 || inet_pton(AF_INET, dst, &da) != 1)\n"
+"        ro_fatal(\"parse\", \"crafting a UDP packet needs IPv4 source and destination addresses\");\n"
+"    if (sport < 0 || sport > 65535 || dport < 0 || dport > 65535)\n"
+"        ro_fatal(\"range\", \"ports must be between 0 and 65535\");\n"
+"    size_t plen = strlen(payload);\n"
+"    int udp_len = 8 + (int)plen;\n"
+"    int total = 20 + udp_len;\n"
+"    unsigned char *b = xmalloc((size_t)total);\n"
+"    memset(b, 0, (size_t)total);\n"
+"    b[0] = 0x45;\n"
+"    b[2] = (unsigned char)(total >> 8); b[3] = (unsigned char)(total & 0xFF);\n"
+"    b[4] = (unsigned char)(total >> 8); b[5] = (unsigned char)(total & 0xFF);\n"
+"    b[8] = 64;\n"
+"    b[9] = 17;\n"
+"    memcpy(b + 12, &sa, 4);\n"
+"    memcpy(b + 16, &da, 4);\n"
+"    uint16_t ipc = ro_net_checksum(b, 20);\n"
+"    b[10] = (unsigned char)(ipc >> 8); b[11] = (unsigned char)(ipc & 0xFF);\n"
+"    unsigned char *u = b + 20;\n"
+"    u[0] = (unsigned char)(sport >> 8); u[1] = (unsigned char)(sport & 0xFF);\n"
+"    u[2] = (unsigned char)(dport >> 8); u[3] = (unsigned char)(dport & 0xFF);\n"
+"    u[4] = (unsigned char)(udp_len >> 8); u[5] = (unsigned char)(udp_len & 0xFF);\n"
+"    memcpy(u + 8, payload, plen);\n"
+"    int ph_len = 12 + udp_len;\n"
+"    unsigned char *ph = xmalloc((size_t)ph_len);\n"
+"    memset(ph, 0, (size_t)ph_len);\n"
+"    memcpy(ph, &sa, 4);\n"
+"    memcpy(ph + 4, &da, 4);\n"
+"    ph[9] = 17;\n"
+"    ph[11] = (unsigned char)(udp_len & 0xFF);\n"
+"    ph[10] = (unsigned char)(udp_len >> 8);\n"
+"    memcpy(ph + 12, u, (size_t)udp_len);\n"
+"    uint16_t uc = ro_net_checksum(ph, ph_len);\n"
+"    free(ph);\n"
+"    if (uc == 0) uc = 0xFFFF;\n"
+"    u[6] = (unsigned char)(uc >> 8); u[7] = (unsigned char)(uc & 0xFF);\n"
+"    char *hex = ro_net_hex_encode(b, total);\n"
+"    free(b);\n"
+"    return ro_str_box_take(hex);\n"
+"}\n"
+"static char *ro_net_craft_icmp(const char *src, const char *dst, int ident, int seq, const char *payload) {\n"
+"    struct in_addr sa, da;\n"
+"    if (inet_pton(AF_INET, src, &sa) != 1 || inet_pton(AF_INET, dst, &da) != 1)\n"
+"        ro_fatal(\"parse\", \"crafting an ICMP packet needs IPv4 source and destination addresses\");\n"
+"    size_t plen = strlen(payload);\n"
+"    int icmp_len = 8 + (int)plen;\n"
+"    int total = 20 + icmp_len;\n"
+"    unsigned char *b = xmalloc((size_t)total);\n"
+"    memset(b, 0, (size_t)total);\n"
+"    b[0] = 0x45;\n"
+"    b[2] = (unsigned char)(total >> 8); b[3] = (unsigned char)(total & 0xFF);\n"
+"    b[8] = 64;\n"
+"    b[9] = 1;\n"
+"    memcpy(b + 12, &sa, 4);\n"
+"    memcpy(b + 16, &da, 4);\n"
+"    uint16_t ipc = ro_net_checksum(b, 20);\n"
+"    b[10] = (unsigned char)(ipc >> 8); b[11] = (unsigned char)(ipc & 0xFF);\n"
+"    unsigned char *ic = b + 20;\n"
+"    ic[0] = 8;\n"
+"    ic[4] = (unsigned char)(ident >> 8); ic[5] = (unsigned char)(ident & 0xFF);\n"
+"    ic[6] = (unsigned char)(seq >> 8); ic[7] = (unsigned char)(seq & 0xFF);\n"
+"    memcpy(ic + 8, payload, plen);\n"
+"    uint16_t cc = ro_net_checksum(ic, icmp_len);\n"
+"    ic[2] = (unsigned char)(cc >> 8); ic[3] = (unsigned char)(cc & 0xFF);\n"
+"    char *hex = ro_net_hex_encode(b, total);\n"
+"    free(b);\n"
+"    return ro_str_box_take(hex);\n"
+"}\n"
+"static RoNetList ro_net_capture_lines_filter(const char *path, const char *filter) {\n"
+"    char **out = NULL;\n"
+"    int n = 0, cap = 0;\n"
+"    FILE *f = fopen(path, \"rb\");\n"
+"    if (!f) {\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"could not read capture '%s'\", path);\n"
+"        ro_fatal(\"file\", msg);\n"
+"    }\n"
+"    unsigned char gh[24];\n"
+"    if (fread(gh, 1, 24, f) != 24) {\n"
+"        fclose(f);\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"'%s' is not a pcap capture (file too short)\", path);\n"
+"        ro_fatal(\"parse\", msg);\n"
+"    }\n"
+"    int swap;\n"
+"    if (gh[0] == 0xa1 && gh[1] == 0xb2 && gh[2] == 0xc3 && gh[3] == 0xd4) swap = 0;\n"
+"    else if (gh[0] == 0xd4 && gh[1] == 0xc3 && gh[2] == 0xb2 && gh[3] == 0xa1) swap = 1;\n"
+"    else if (gh[0] == 0xa1 && gh[1] == 0xb2 && gh[2] == 0x3c && gh[3] == 0x4d) swap = 0;\n"
+"    else if (gh[0] == 0x4d && gh[1] == 0x3c && gh[2] == 0xb2 && gh[3] == 0xa1) swap = 1;\n"
+"    else {\n"
+"        fclose(f);\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"'%s' is not a pcap capture (expected the pcap magic number)\", path);\n"
+"        ro_fatal(\"parse\", msg);\n"
+"    }\n"
+"    uint32_t linktype = ro_net_rd32(gh + 20, swap);\n"
+"    unsigned char rh[16];\n"
+"    int64_t idx = 0;\n"
+"    while (fread(rh, 1, 16, f) == 16) {\n"
+"        uint32_t incl = ro_net_rd32(rh + 8, swap);\n"
+"        uint32_t orig = ro_net_rd32(rh + 12, swap);\n"
+"        if (incl > 16u * 1024 * 1024) break;\n"
+"        unsigned char *pkt = xmalloc(incl ? incl : 1);\n"
+"        size_t got = fread(pkt, 1, incl, f);\n"
+"        if (got != incl) { free(pkt); break; }\n"
+"        idx++;\n"
+"        RoNetPkt pk;\n"
+"        int ok = ro_net_parse_packet(pkt, (int)incl, &pk);\n"
+"        const char *pname = ok ? ro_net_proto_name(pk.proto)\n"
+"                              : (linktype == 1 && incl >= 14 && pkt[12] == 0x08 && pkt[13] == 0x06) ? \"arp\" : \"other\";\n"
+"        if (filter && filter[0] && strcmp(filter, pname) != 0) { free(pkt); continue; }\n"
+"        StrBuf sb = {0};\n"
+"        char buf[64];\n"
+"        snprintf(buf, sizeof buf, \"%lld \", (long long)idx);\n"
+"        sb_puts(&sb, buf);\n"
+"        sb_puts(&sb, pname);\n"
+"        sb_putc(&sb, ' ');\n"
+"        if (ok) {\n"
+"            sb_puts(&sb, pk.src);\n"
+"            if (pk.sport >= 0) { snprintf(buf, sizeof buf, \":%d\", pk.sport); sb_puts(&sb, buf); }\n"
+"            sb_puts(&sb, \" -> \");\n"
+"            sb_puts(&sb, pk.dst);\n"
+"            if (pk.dport >= 0) { snprintf(buf, sizeof buf, \":%d\", pk.dport); sb_puts(&sb, buf); }\n"
+"        } else {\n"
+"            sb_puts(&sb, \"? -> ?\");\n"
+"        }\n"
+"        snprintf(buf, sizeof buf, \" len=%u\", (unsigned)orig);\n"
+"        sb_puts(&sb, buf);\n"
+"        free(pkt);\n"
+"        if (n >= cap) { cap = cap ? cap * 2 : 16; out = xrealloc(out, sizeof(char *) * (size_t)cap); }\n"
+"        out[n++] = sb.buf ? sb.buf : xstrdup2(\"\");\n"
+"    }\n"
+"    fclose(f);\n"
+"    return ro_net_str_list(out, n);\n"
+"}\n"
+"static RoNetList ro_net_capture_lines(const char *path) { return ro_net_capture_lines_filter(path, NULL); }\n"
+"static RoNetList ro_net_analyze(const char *path) {\n"
+"    RoNetCapture c;\n"
+"    ro_net_capture_parse(path, &c);\n"
+"    char **out = xmalloc(sizeof(char *) * 16);\n"
+"    int n = 0;\n"
+"    char buf[96];\n"
+"    snprintf(buf, sizeof buf, \"packets %lld\", (long long)c.packets);\n"
+"    out[n++] = xstrdup2(buf);\n"
+"    snprintf(buf, sizeof buf, \"bytes %lld\", (long long)c.bytes);\n"
+"    out[n++] = xstrdup2(buf);\n"
+"    snprintf(buf, sizeof buf, \"duration %.6f\", c.duration);\n"
+"    out[n++] = xstrdup2(buf);\n"
+"    for (int i = 0; i < 6; i++) {\n"
+"        if (c.counts[i] == 0) continue;\n"
+"        snprintf(buf, sizeof buf, \"%s %lld\", RO_NET_PROTO_NAMES[i], (long long)c.counts[i]);\n"
+"        out[n++] = xstrdup2(buf);\n"
+"    }\n"
+"    return ro_net_str_list(out, n);\n"
+"}\n"
+"static char *ro_net_run_argv(char **argv) {\n"
+"    int fds[2];\n"
+"    if (pipe(fds) < 0) ro_fatal(\"state\", \"could not run command\");\n"
+"    pid_t pid = fork();\n"
+"    if (pid == 0) { dup2(fds[1], 1); dup2(fds[1], 2); close(fds[0]); close(fds[1]); execvp(argv[0], argv); _exit(127); }\n"
+"    close(fds[1]);\n"
+"    char *buf = NULL;\n"
+"    size_t len = 0, cap = 0;\n"
+"    char chunk[4096];\n"
+"    ssize_t nr;\n"
+"    while ((nr = read(fds[0], chunk, sizeof chunk)) > 0) {\n"
+"        if (len + (size_t)nr + 1 > cap) { cap = (len + (size_t)nr + 1) * 2; buf = xrealloc(buf, cap); }\n"
+"        memcpy(buf + len, chunk, (size_t)nr);\n"
+"        len += (size_t)nr;\n"
+"    }\n"
+"    close(fds[0]);\n"
+"    int status = 0;\n"
+"    waitpid(pid, &status, 0);\n"
+"    if (WIFEXITED(status) && WEXITSTATUS(status) == 127 && len == 0) {\n"
+"        char em[640];\n"
+"        snprintf(em, sizeof em, \"could not run '%s' (is nmap installed?)\", argv[0]);\n"
+"        ro_fatal(\"state\", em);\n"
+"    }\n"
+"    if (!buf) buf = xstrdup2(\"\");\n"
+"    buf[len] = 0;\n"
+"    return buf;\n"
+"}\n"
+"static char *ro_net_nmap(const char *target, const char *argtext) {\n"
+"    char **argv = NULL;\n"
+"    int argc = 0, cap = 0;\n"
+"    cap = 8;\n"
+"    argv = xmalloc(sizeof(char *) * (size_t)cap);\n"
+"    argv[argc++] = xstrdup2(\"nmap\");\n"
+"    char *copy = xstrdup2(argtext ? argtext : \"\");\n"
+"    for (char *tok = strtok(copy, \" \"); tok; tok = strtok(NULL, \" \")) {\n"
+"        if (argc + 2 >= cap) { cap *= 2; argv = xrealloc(argv, sizeof(char *) * (size_t)cap); }\n"
+"        argv[argc++] = xstrdup2(tok);\n"
+"    }\n"
+"    argv[argc++] = xstrdup2(target);\n"
+"    argv[argc] = NULL;\n"
+"    free(copy);\n"
+"    char *out = ro_net_run_argv(argv);\n"
+"    for (int i = 0; i < argc; i++) free(argv[i]);\n"
+"    free(argv);\n"
+"    return ro_str_box_take(out);\n"
+"}\n"
+"static char *ro_net_banner(const char *host, int64_t port, int64_t timeout_ms) {\n"
+"    if (port <= 0 || port > 65535) ro_fatal(\"range\", \"banner port must be between 1 and 65535\");\n"
+"    char service[16];\n"
+"    snprintf(service, sizeof service, \"%lld\", (long long)port);\n"
+"    struct addrinfo hints, *res = NULL;\n"
+"    memset(&hints, 0, sizeof hints);\n"
+"    hints.ai_family = AF_UNSPEC;\n"
+"    hints.ai_socktype = SOCK_STREAM;\n"
+"    if (getaddrinfo(host, service, &hints, &res) != 0) return xstrdup2(\"\");\n"
+"    char *out = NULL;\n"
+"    for (struct addrinfo *ai = res; ai && !out; ai = ai->ai_next) {\n"
+"        int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);\n"
+"        if (fd < 0) continue;\n"
+"        struct timeval tv;\n"
+"        tv.tv_sec = (long)(timeout_ms / 1000);\n"
+"        tv.tv_usec = (long)((timeout_ms % 1000) * 1000);\n"
+"        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);\n"
+"        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);\n"
+"        if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) {\n"
+"            char buf[4097];\n"
+"            ssize_t n = recv(fd, buf, sizeof buf - 1, 0);\n"
+"            if (n <= 0) {\n"
+"                const char *probe = \"GET / HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\";\n"
+"                send(fd, probe, strlen(probe), MSG_NOSIGNAL);\n"
+"                n = recv(fd, buf, sizeof buf - 1, 0);\n"
+"            }\n"
+"            if (n > 0) {\n"
+"                buf[n] = 0;\n"
+"                while (n > 0 && (buf[n - 1] == '\\n' || buf[n - 1] == '\\r' || buf[n - 1] == ' ')) buf[--n] = 0;\n"
+"                out = xstrdup2(buf);\n"
+"            } else {\n"
+"                out = xstrdup2(\"\");\n"
+"            }\n"
+"        }\n"
+"        close(fd);\n"
+"    }\n"
+"    freeaddrinfo(res);\n"
+"    return ro_str_box_take(out ? out : xstrdup2(\"\"));\n"
+"}\n"
+"typedef struct {\n"
+"    const char *host;\n"
+"    int64_t next, last;\n"
+"    pthread_mutex_t mu;\n"
+"    int64_t *open;\n"
+"    int n, cap;\n"
+"} RoNetScanJob;\n"
+"static void *ro_net_scan_worker(void *arg) {\n"
+"    RoNetScanJob *job = (RoNetScanJob *)arg;\n"
+"    for (;;) {\n"
+"        pthread_mutex_lock(&job->mu);\n"
+"        int64_t port = job->next++;\n"
+"        pthread_mutex_unlock(&job->mu);\n"
+"        if (port > job->last) break;\n"
+"        if (!ro_net_try_connect(job->host, port, 200)) continue;\n"
+"        pthread_mutex_lock(&job->mu);\n"
+"        if (job->n >= job->cap) { job->cap = job->cap ? job->cap * 2 : 8; job->open = xrealloc(job->open, sizeof(int64_t) * (size_t)job->cap); }\n"
+"        job->open[job->n++] = port;\n"
+"        pthread_mutex_unlock(&job->mu);\n"
+"    }\n"
+"    return NULL;\n"
+"}\n"
+"static RoNetI64List ro_net_scan_parallel(const char *host, int64_t first, int64_t last, int workers) {\n"
+"    if (first < 0 || last > 65535 || first > last)\n"
+"        ro_fatal(\"range\", \"port range must be inside 0..65535, first <= last\");\n"
+"    if (workers < 1) workers = 1;\n"
+"    if (workers > 64) workers = 64;\n"
+"    RoNetScanJob job;\n"
+"    memset(&job, 0, sizeof job);\n"
+"    job.host = host;\n"
+"    job.next = first;\n"
+"    job.last = last;\n"
+"    pthread_mutex_init(&job.mu, NULL);\n"
+"    pthread_t *th = xmalloc(sizeof(pthread_t) * (size_t)workers);\n"
+"    for (int i = 0; i < workers; i++) pthread_create(&th[i], NULL, ro_net_scan_worker, &job);\n"
+"    for (int i = 0; i < workers; i++) pthread_join(th[i], NULL);\n"
+"    pthread_mutex_destroy(&job.mu);\n"
+"    free(th);\n"
+"    for (int i = 1; i < job.n; i++)\n"
+"        for (int j = i; j > 0 && job.open[j - 1] > job.open[j]; j--) {\n"
+"            int64_t tmp = job.open[j];\n"
+"            job.open[j] = job.open[j - 1];\n"
+"            job.open[j - 1] = tmp;\n"
+"        }\n"
+"    return ro_net_i64_list(job.open, job.n);\n"
+"}\n"
+"static _Bool ro_net_is_loopback(const char *text) {\n"
+"    RoNetAddr a;\n"
+"    if (!ro_net_parse_addr(text, &a)) return 0;\n"
+"    if (a.family == AF_INET) return a.b[0] == 127;\n"
+"    static const unsigned char lo[16] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1};\n"
+"    return memcmp(a.b, lo, 16) == 0;\n"
+"}\n"
+"static _Bool ro_net_is_multicast(const char *text) {\n"
+"    RoNetAddr a;\n"
+"    if (!ro_net_parse_addr(text, &a)) return 0;\n"
+"    if (a.family == AF_INET) return a.b[0] >= 224 && a.b[0] <= 239;\n"
+"    return a.b[0] == 0xFF;\n"
+"}\n"
+"static char *ro_net_hostmask(const char *text) {\n"
+"    RoNetAddr a;\n"
+"    if (!ro_net_parse_addr(text, &a)) {\n"
+"        char msg[512];\n"
+"        snprintf(msg, sizeof msg, \"could not parse '%s' as an address or subnet (write 10.0.0.0/8)\", text);\n"
+"        ro_fatal(\"parse\", msg);\n"
+"    }\n"
+"    int size = ro_net_family_size(a.family);\n"
+"    RoNetAddr hm = a;\n"
+"    for (int i = 0; i < size; i++) {\n"
+"        int keep = a.prefix - i * 8;\n"
+"        unsigned char mask_byte = keep >= 8 ? 0xFF : keep <= 0 ? 0 : (unsigned char)(0xFF << (8 - keep));\n"
+"        hm.b[i] = (unsigned char)~mask_byte;\n"
+"    }\n"
+"    return ro_str_box_take(ro_net_addr_text(&hm));\n"
+"}\n"
+"static char *ro_net_hex_of(const char *text) {\n"
+"    return ro_str_box_take(ro_net_hex_encode((const unsigned char *)text, (int)strlen(text)));\n"
+"}\n"
+"static char *ro_net_text_of(const char *hex) {\n"
+"    unsigned char *b = NULL;\n"
+"    int n = 0;\n"
+"    if (!ro_net_hex_decode(hex, &b, &n))\n"
+"        ro_fatal(\"parse\", \"text_of needs hex bytes (an even number of hex digits)\");\n"
+"    char *text = xmalloc((size_t)n + 1);\n"
+"    memcpy(text, b, (size_t)n);\n"
+"    text[n] = 0;\n"
+"    free(b);\n"
+"    return ro_str_box_take(text);\n"
+"}\n"
+"\n";
+
 static const char EM_BACKEND_PRELUDE[] =
 "/* Backend import (REST APIs + microservices), optimized compiled\n"
 " * twin of the interpreter runtime in rolang.c: identical on the\n"
@@ -20115,6 +21531,7 @@ static void em_prelude(void) {
         fprintf(g_em->out, "#define RO_REQ_UA \"rolang-request/%s\"\n", ROLANG_VERSION);
         fputs(EM_REQUEST_PRELUDE, g_em->out);
     }
+    if (g_em->prog && g_em->prog->imported_netty) fputs(EM_NETTY_PRELUDE, g_em->out);
     if (g_em->prog && (g_em->prog->imported_concurrency || g_em->prog->imported_time || em_prog_mentions_conc())) fputs(EM_CONC_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_time) fputs(EM_TIME_PRELUDE, g_em->out);
     if (g_em->prog && (g_em->prog->imported_wifi || g_em->prog->imported_blues)) fputs(EM_WIRELESS_PRELUDE, g_em->out);

@@ -1762,6 +1762,37 @@
     }
   },
   {
+    "type": "netty_op",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "char_literal",
+          "named": true
+        },
+        {
+          "type": "float_literal",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "number_literal",
+          "named": true
+        },
+        {
+          "type": "string_literal",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "or_expression",
     "named": true,
     "fields": {},
@@ -2426,6 +2457,10 @@
         },
         {
           "type": "match_statement",
+          "named": true
+        },
+        {
+          "type": "netty_op",
           "named": true
         },
         {
@@ -3500,6 +3535,10 @@
   },
   {
     "type": "mut",
+    "named": false
+  },
+  {
+    "type": "netty",
     "named": false
   },
   {

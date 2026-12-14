@@ -1,6 +1,6 @@
 // everything.ro -- EVERYTHING RoLang can do, in one program.
 //
-// Imports (18 of the 27: quickprt, errors, io, linux, CLI, GUI,
+// Imports (19 of the 28: quickprt, errors, io, linux, CLI, GUI,
 // socket, filesys, ai, sql, systemproc, hashit, json,
 // thread/multiproc/asyncio, time, wifi, blues, request) and mods
 // (6 of the 7: code, esp32, arduino, raspberrypi, flipper, web_dev);
@@ -32,6 +32,7 @@ rolang::import::<time>
 rolang::import::<wifi>
 rolang::import::<blues>
 rolang::import::<request>
+rolang::import::<netty>
 rolang::mod::<code>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
@@ -223,6 +224,17 @@ build-> request_demo() {
     prt_("me={} len={}", r.status_code, r.content_length);
     request post "https://api.example.com/users" with json "{\"name\": \"Ada\"}" as created;
     prt_("created={}", created.status_code);
+  }
+}
+
+// Netty demo (defined, not called: runnable version is netty.ro).
+build-> netty_demo() {
+    let nics := network_interfaces();
+    prt_("nics={} my_ip={}", nics, local_ip());
+    prt_("subnet={} inside={}", cidr_network("192.168.1.77/24"), in_subnet("10.1.2.3", "10.0.0.0/8"));
+    netty resolve "localhost" as addrs;
+    netty in subnet "10.1.2.3" inside "10.0.0.0/8" as yes;
+    prt_("stmt {} {}", addrs.len, yes);
   }
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Import/mod sweep: 100 checks per import and mod.
 
-For every RoLang import (25 of the 27; the rest have their own
+For every RoLang import (26 of the 28; the rest have their own
 suites) and mod (7), generate 100 small
 deterministic programs exercising that unit's documented surface,
 run them interpreted, and compare stdout/stderr/exit code against
@@ -835,6 +835,132 @@ def unit_request(u):
           expect_exit=4)
 
 
+def unit_netty(u):
+    import ipaddress
+    import struct
+    NQ = ["netty", "quickprt"]
+    capdir = os.path.join(WORK, "netty")
+    os.makedirs(capdir, exist_ok=True)
+    cap = os.path.join(capdir, "capture.pcap")
+
+    def eth(et):
+        return bytes([0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187]) + struct.pack(">H", et)
+
+    def ip4(proto, pl):
+        return struct.pack(">BBHHHBBH4s4s", 0x45, 0, 20 + len(pl), 0, 0, 64, proto, 0,
+                           b"\x0a\x00\x00\x01", b"\x0a\x00\x00\x02") + pl
+
+    pkts = [eth(0x0800) + ip4(6, b"\0" * 20), eth(0x0800) + ip4(17, b"\0" * 8),
+            eth(0x0800) + ip4(1, b"\0" * 8), eth(0x0806) + b"\0" * 28,
+            eth(0x0800) + ip4(6, b"\0" * 20)]
+    tss = [(1000, 0), (1000, 500000), (1001, 0), (1001, 250000), (1002, 0)]
+    with open(cap, "wb") as f:
+        f.write(struct.pack("<IHHiIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1))
+        for (sc, us), pk in zip(tss, pkts):
+            f.write(struct.pack("<IIII", sc, us, len(pk), len(pk)))
+            f.write(pk)
+    cap_bytes = sum(len(pk) for pk in pkts)
+    bad_cap = os.path.join(capdir, "not-a-capture.txt")
+    with open(bad_cap, "w") as f:
+        f.write("this is not a pcap\n")
+
+    # 20: IPv4 parse/int round trips
+    for i in range(20):
+        o = ((i * 7 + 1) % 250 + 1, (i * 13) % 250, (i * 29) % 250, i % 250)
+        a = "%d.%d.%d.%d" % o
+        n = (o[0] << 24) | (o[1] << 16) | (o[2] << 8) | o[3]
+        src = P(f'prt_("{{}} {{}} {{}}", parse_ipv4("{a}"), ip_to_int("{a}"), int_to_ip({n}));', NQ)
+        check(u, f"parse{i}", src, f"{n} {n} {a}\n", parity=(i < 10))
+    # 10: CIDR math against Python's ipaddress
+    for i in range(10):
+        ip = "%d.%d.%d.%d" % (10 + i, (i * 7) % 256, (i * 13) % 256, (i * 3) % 256)
+        pref = [8, 16, 24, 30][i % 4]
+        net = ipaddress.ip_interface(f"{ip}/{pref}").network
+        src = P(f'prt_("{{}} {{}} {{}} {{}}", cidr_network("{ip}/{pref}"), cidr_broadcast("{ip}/{pref}"), '
+                f'cidr_prefix("{ip}/{pref}"), cidr_count("{ip}/{pref}"));', NQ)
+        check(u, f"cidr{i}", src, f"{net.network_address} {net.broadcast_address} {pref} {net.num_addresses}\n")
+    # 10: in_subnet true/false, IPv4 and IPv6
+    for i in range(10):
+        if i % 2 == 0:
+            ip, cidr = f"192.168.{i}.{i * 11 % 256}", "192.168.0.0/16"
+        else:
+            ip, cidr = f"10.{i}.0.1", "192.168.0.0/16"
+        check(u, f"subnet{i}", P(f'prt_("{{}}", in_subnet("{ip}", "{cidr}"));', NQ),
+              "true\n" if i % 2 == 0 else "false\n")
+    check(u, "subnet-v6", P('prt_("{} {}", in_subnet("2001:db8::1", "2001:db8::/32"), '
+                           'in_subnet("2001:db9::1", "2001:db8::/32"));', NQ), "true false\n")
+    # 10: interfaces
+    for i in range(5):
+        check(u, f"ifnames{i}", P('let nics := network_interfaces();\n'
+                                 '    prt_("{} {}", nics.contains("lo"), all_interfaces().contains("lo"));', NQ),
+              "true true\n", parity=(i == 0))
+    for i in range(5):
+        check(u, f"ifaddr{i}", P('let a := interface_addresses("lo");\n'
+                                '    prt_("{} {} {}", a.len > 0, interface_up("lo"), interface_up("nope0"));', NQ),
+              "true true false\n")
+    # 10: DNS
+    for i in range(10):
+        check(u, f"resolve{i}", P('let hs := resolve("localhost");\n'
+                                  '    prt_("{}", hs.contains("127.0.0.1"));', NQ),
+              "true\n", parity=(i == 0))
+    # 10: connection probes against the fixture server
+    for i in range(5):
+        check(u, f"portopen{i}", P(f'prt_("{{}}", port_open("127.0.0.1", {HTTP_PORT}));', NQ),
+              "true\n", parity=(i == 0))
+    for i in range(5):
+        check(u, f"portclosed{i}", P('prt_("{} {}", port_open("127.0.0.1", 29997), '
+                                    'can_connect("127.0.0.1", 29997, 1));', NQ),
+              "false false\n")
+    # 10: capture summaries
+    for i in range(10):
+        kind = i % 4
+        if kind == 0:
+            body, exp = f'prt_("{{}}", capture_packets("{cap}"));', "5\n"
+        elif kind == 1:
+            body, exp = f'prt_("{{}}", capture_bytes("{cap}"));', f"{cap_bytes}\n"
+        elif kind == 2:
+            body, exp = f'prt_("{{:.3}}", capture_duration("{cap}"));', "2.000\n"
+        else:
+            body, exp = f'prt_("{{}}", capture_protocols("{cap}"));', "[arp 1, icmp 1, tcp 2, udp 1]\n"
+        check(u, f"pcap{i}", P(body, NQ), exp, parity=(i < 4))
+    # 10: English statements
+    for i in range(10):
+        kind = i % 5
+        if kind == 0:
+            body, exp = 'netty resolve "localhost" as addrs;\n    prt_("{}", addrs.contains("127.0.0.1"));', "true\n"
+        elif kind == 1:
+            body, exp = f'netty in subnet "10.{i}.0.5" inside "10.0.0.0/8" as yes;\n    prt_("{{}}", yes);', "true\n"
+        elif kind == 2:
+            body, exp = 'netty my address as ip;\n    prt_("{}", ip.len > 0);', "true\n"
+        elif kind == 3:
+            body, exp = 'netty addresses of "lo" as a;\n    prt_("{}", a.len > 0);', "true\n"
+        else:
+            body, exp = (f'netty open ports on "127.0.0.1" {HTTP_PORT}..{HTTP_PORT} as ports;\n'
+                         '    prt_("{}", ports);'), f"[{HTTP_PORT}]\n"
+        check(u, f"stmt{i}", P(body, NQ), exp, parity=(i < 5))
+    # 10: errors (runtime deaths identical in both engines; compile-time ones exit 1/4)
+    check(u, "err-noimport", P('prt_("{}", is_ip("1.2.3.4"));', ["quickprt"]), None,
+          expect_err="'is_ip' needs the netty import", expect_exit=1)
+    check(u, "err-badtype", P('prt_("{}", parse_ipv4(42));', NQ), None,
+          expect_err="expected string", expect_exit=4)
+    check(u, "err-badstmt", P('netty fetch "x" as y;\n    prt_("{}", y);', NQ), None,
+          expect_err="expected 'resolve'", expect_exit=1)
+    check(u, "err-iface", P('prt_("{}", interface_addresses("nope0"));', NQ), None,
+          expect_err="no network interface named 'nope0'", expect_exit=5, parity=True)
+    check(u, "err-resolve", P('prt_("{}", resolve("no-such-host.invalid"));', NQ), None,
+          expect_err="error[network]: could not resolve 'no-such-host.invalid'", expect_exit=8, parity=True)
+    check(u, "err-pcap-missing", P('prt_("{}", capture_packets("/tmp/opencode/netty-nope.pcap"));', NQ), None,
+          expect_err="error[file]: could not read capture", expect_exit=2, parity=True)
+    check(u, "err-pcap-bad", P(f'prt_("{{}}", capture_packets("{bad_cap}"));', NQ), None,
+          expect_err="is not a pcap capture", expect_exit=6, parity=True)
+    check(u, "err-subnet-parse", P('prt_("{}", cidr_network("not-an-ip"));', NQ), None,
+          expect_err="could not parse 'not-an-ip'", expect_exit=6, parity=True)
+    check(u, "err-int-range", P('prt_("{}", int_to_ip(-1));', NQ), None,
+          expect_err="int_to_ip needs a number between 0 and 4294967295", expect_exit=5, parity=True)
+    check(u, "err-reverse", P('prt_("{}", reverse_name("not-an-ip"));', NQ), None,
+          expect_err="'not-an-ip' is not an IP address", expect_exit=6, parity=True)
+
+
 def unit_backend(u):
     # Registration/middleware surface (deterministic, no live server);
     # live HTTP behaviour is covered by the probe section in
@@ -1372,7 +1498,7 @@ UNITS = [
     ("json", unit_json), ("thread/multiproc/asyncio", unit_thread),
     ("time", unit_time), ("wifi", unit_wifi), ("blues", unit_blues),
     ("regex", unit_regex), ("compress", unit_compress), ("http", unit_http),
-    ("request", unit_request),
+    ("request", unit_request), ("netty", unit_netty),
     ("backend", unit_backend),
     ("uuid", unit_uuid), ("map", unit_map), ("catch_error", unit_catch_error),
     ("esp32", unit_esp32), ("arduino", unit_arduino),

@@ -1,8 +1,8 @@
 // grand_tour.ro -- every RoLang import and mod in one English-style program.
 //
-// Imports (26): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
+// Imports (27): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
 // ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time,
-// wifi, blues, regex, compress, http, request, uuid, map, backend,
+// wifi, blues, regex, compress, http, request, netty, uuid, map, backend,
 // catch_error, nmap.
 // Mods (7): esp32, arduino, raspberrypi, flipper, code, colorgirl, web_dev.
 //
@@ -31,6 +31,7 @@ rolang::import::<regex>
 rolang::import::<compress>
 rolang::import::<http>
 rolang::import::<request>
+rolang::import::<netty>
 rolang::import::<uuid>
 rolang::import::<map>
 rolang::import::<backend>
@@ -262,6 +263,12 @@ stack->main() {
     let tour_r2 := request_get("http://127.0.0.1:24994/hello");
     prt_("request stmt {} {} fn {} {}", tour_reply.status_code, tour_reply.text, tour_r2.status_code, tour_r2.ok);
     wait for tour_srv;
+
+    prt_("== netty ==");
+    prt_("interfaces has lo={}", network_interfaces().contains("lo"));
+    prt_("subnet {} count {}", cidr_network("192.168.1.77/24"), cidr_count("192.168.1.77/24"));
+    netty in subnet "10.1.2.3" inside "10.0.0.0/8" as tenish;
+    prt_("netty stmt subnet={}", tenish);
 
     prt_("== socket ==");
     start thread echo_server() as srv;

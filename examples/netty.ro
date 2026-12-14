@@ -1,0 +1,99 @@
+// netty.ro -- the networking toolkit in English: interfaces, IP and
+// subnet math, name resolution, port probes, packet parsing/crafting
+// and capture decoding. One import instead of the dozen Python
+// libraries (netifaces, psutil, ipaddress, socket, scapy, pcapy...).
+// It never sends crafted packets or intercepts traffic.
+//
+// Run it with: rolang run examples/netty.ro
+// It starts its own backend on 127.0.0.1:18151, probes it, and asks it
+// one question over a raw socket.
+rolang::import::<backend>
+rolang::import::<netty>
+rolang::import::<quickprt>
+rolang::import::<socket>
+rolang::import::<thread/multiproc/asyncio>
+rolang::import::<time>
+
+build-> ping() -> void {
+    reply_text(200, "pong");
+  }
+}
+build-> run_server(app: i64, port: i64) -> i64 {
+    serve_requests(app, port, 1);
+    return 0;
+  }
+}
+
+stack->main() {
+    let app = create_backend();
+    on_get(app, "/ping", ping);
+    start thread run_server(app, 18151) as srv;
+    let mut up := false;
+    for i in 0..50 {
+        probe "127.0.0.1:18151" as now_up;
+        if now_up { up = true; break; }}
+        sleep for 100 milliseconds;
+      }
+    }
+
+    // Connection probes (socket / asyncio, without the boilerplate).
+    prt_("server up: {}", up);
+    prt_("port open: {} can connect: {}", port_open("127.0.0.1", 18151), can_connect("127.0.0.1", 18151, 1));
+    netty open ports on "127.0.0.1" 18150..18152 as open_ports;
+    prt_("open ports in 18150..18152: {}", open_ports);
+
+    // One real question over the socket, so the backend serves it and stops.
+    // Read until the server closes (a single receive may get a partial chunk).
+    set_client("127.0.0.1:18151") {
+        connect;
+        send "GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+        let mut got := "";
+        for true {
+            receive as more;
+            if more.len == 0 { break; }}
+            got += more;
+          }
+        }
+        prt_("ping reply has pong: {}", got.contains("pong"));
+        close;
+      }
+    }
+    wait for srv;
+
+    // Interfaces (netifaces / psutil).
+    let nics := network_interfaces();
+    prt_("interfaces: {}", nics);
+    for nic in nics {
+        prt_("  {} up={} mac=[{}] addrs={}", nic, interface_up(nic), interface_mac(nic), interface_addresses(nic));
+      }
+    }
+    prt_("my address: {}", local_ip());
+
+    // Addresses and subnets (ipaddress).
+    netty resolve "localhost" as hosts;
+    prt_("localhost resolves: {}", hosts);
+    prt_("private 10.0.0.1: {} public 8.8.8.8: {}", ip_is_private("10.0.0.1"), ip_is_private("8.8.8.8"));
+    prt_("192.168.1.77/24 network {} broadcast {} hosts {}",
+         cidr_network("192.168.1.77/24"), cidr_broadcast("192.168.1.77/24"), cidr_count("192.168.1.77/24"));
+    prt_("192.168.1.9 in 192.168.1.0/24: {}", in_subnet("192.168.1.9", "192.168.1.0/24"));
+    netty in subnet "10.1.2.3" inside "10.0.0.0/8" as tenish;
+    prt_("statement subnet: {}", tenish);
+    prt_("ipv4 10.1.2.3 = {} back = {}", parse_ipv4("10.1.2.3"), int_to_ip(167838211));
+    prt_("hostmask of /24: {} loopback: {} multicast: {}",
+         hostmask("192.168.1.0/24"), is_loopback("127.0.0.1"), is_multicast("224.0.0.1"));
+
+    // More system facts (psutil): the default route and traffic totals.
+    prt_("gateway: {}", default_gateway());
+    prt_("bytes sent >= 0: {} received >= 0: {}", bytes_sent() >= 0, bytes_received() >= 0);
+
+    // Packets as bytes (scapy / construct): craft a datagram, then read
+    // it back with the same field names Wireshark shows.
+    let datagram := craft_udp("10.0.0.1", "10.0.0.2", 40000, 53, "hello");
+    prt_("crafted: {}", packet_summary(datagram));
+    prt_("fields: {}:{} -> {}:{} proto={} ttl={}",
+         packet_field(datagram, "src"), packet_field(datagram, "sport"),
+         packet_field(datagram, "dst"), packet_field(datagram, "dport"),
+         packet_field(datagram, "proto"), packet_field(datagram, "ttl"));
+    prt_("hex round trip: {}", text_of(hex_of("Otter")) == "Otter");
+  }
+}

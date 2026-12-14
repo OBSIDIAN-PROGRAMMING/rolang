@@ -134,8 +134,8 @@ cat > "$TMP/badimport.ro" <<'EOF'
 rolang::import::<fmt>
 stack->main() {}}
 EOF
-expect_error "unknown import is rejected (only the twenty-seven documented imports exist)" "$TMP/badimport.ro" \
-    "twenty-seven imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, uuid, map, backend, catch_error, nmap and data_file_system"
+expect_error "unknown import is rejected (only the twenty-eight documented imports exist)" "$TMP/badimport.ro" \
+    "twenty-eight imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, netty, uuid, map, backend, catch_error, nmap and data_file_system"
 
 # --- wifi/blues imports: name and start this machine's radios -------
 # The fake-tool tests stub nmcli/bluetoothctl, i.e. the Linux backends;
@@ -760,7 +760,7 @@ else
 fi
 
 # --- native compilation (rolang compile) parity ------------------------------
-for ex in hello fib features showcase classes errors arrays modules everything linux cli gui esp32 arduino raspberrypi core strings control formats closures enums generics errors_io catch_error colorgirl filesys ai ai_cli ai_gui sql systemproc code hashit json concurrency time flipper_zero flipper_one web_dev request; do
+for ex in hello fib features showcase classes errors arrays modules everything linux cli gui esp32 arduino raspberrypi core strings control formats closures enums generics errors_io catch_error colorgirl filesys ai ai_cli ai_gui sql systemproc code hashit json concurrency time flipper_zero flipper_one web_dev request netty; do
     ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 "$BIN" run "$ROOT/examples/$ex.ro" >"$TMP/$ex.interp.out" 2>"$TMP/$ex.interp.err"
     iexit=$?
     if ! "$BIN" compile "$ROOT/examples/$ex.ro" -o "$TMP/$ex.bin" >"$TMP/cc.log" 2>&1; then
@@ -2695,6 +2695,129 @@ stack->main() {
 EOF
 expect_error "request: unknown response field is rejected" "$TMP/req_bogusfield.ro" \
     "response has no field 'bogus'"
+
+# --- netty import (networking toolkit; pcap fixture made here) --------
+cat > "$TMP/make_pcap.py" <<'PYEOF'
+import struct, sys
+def eth(et): return bytes([0,17,34,51,68,85,102,119,136,153,170,187]) + struct.pack('>H', et)
+def ip4(proto, pl): return struct.pack('>BBHHHBBH4s4s', 0x45, 0, 20+len(pl), 0, 0, 64, proto, 0, b'\x0a\x00\x00\x01', b'\x0a\x00\x00\x02') + pl
+pkts = [eth(0x0800)+ip4(6, b'\0'*20), eth(0x0800)+ip4(17, b'\0'*8), eth(0x0800)+ip4(1, b'\0'*8),
+        eth(0x0806)+b'\0'*28, eth(0x0800)+ip4(6, b'\0'*20)]
+ts = [(1000,0),(1000,500000),(1001,0),(1001,250000),(1002,0)]
+with open(sys.argv[1], 'wb') as f:
+    f.write(struct.pack('<IHHiIII', 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1))
+    for (s, us), p in zip(ts, pkts):
+        f.write(struct.pack('<IIII', s, us, len(p), len(p))); f.write(p)
+PYEOF
+python3 "$TMP/make_pcap.py" "$TMP/capture.pcap"
+printf 'this is not a pcap\n' > "$TMP/not-a-capture.txt"
+cat > "$TMP/netty_main.ro" <<EOF
+rolang::import::<netty>
+rolang::import::<quickprt>
+stack->main() {
+    prt_("parse {} {}", parse_ipv4("10.1.2.3"), int_to_ip(167838211));
+    prt_("subnet {} {} {}", cidr_network("192.168.1.77/24"), cidr_broadcast("192.168.1.77/24"), cidr_count("192.168.1.77/24"));
+    prt_("in {} {} {}", in_subnet("10.1.2.3", "10.0.0.0/8"), in_subnet("11.1.1.1", "10.0.0.0/8"), in_subnet("10.0.0.5", "::/0"));
+    prt_("private {} {} {}", ip_is_private("192.168.0.1"), ip_is_private("8.8.8.8"), ip_is_private("::1"));
+    prt_("version {} {} {}", ip_version("1.2.3.4"), ip_version("::1"), ip_version("nope"));
+    prt_("iface lo {}", network_interfaces().contains("lo"));
+    prt_("pcap {} {} {:.1}", capture_packets("$TMP/capture.pcap"), capture_bytes("$TMP/capture.pcap"), capture_duration("$TMP/capture.pcap"));
+    prt_("protos {}", capture_protocols("$TMP/capture.pcap"));
+    netty resolve "localhost" as addrs;
+    netty in subnet "10.0.0.5" inside "10.0.0.0/8" as yes;
+    netty inspect capture "$TMP/capture.pcap" as summary;
+    prt_("stmt {} {} {}", addrs.contains("127.0.0.1"), yes, summary.len);
+  }
+}
+EOF
+"$BIN" compile "$TMP/netty_main.ro" -o "$TMP/netty_main.bin" >/dev/null 2>&1
+if "$BIN" run "$TMP/netty_main.ro" >"$TMP/nt_i.out" 2>&1 \
+   && timeout 20 "$TMP/netty_main.bin" >"$TMP/nt_n.out" 2>&1 \
+   && diff -q "$TMP/nt_i.out" "$TMP/nt_n.out" >/dev/null \
+   && grep -qF "parse 167838211 10.1.2.3" "$TMP/nt_i.out" \
+   && grep -qF "subnet 192.168.1.0 192.168.1.255 256" "$TMP/nt_i.out" \
+   && grep -qF "in true false false" "$TMP/nt_i.out" \
+   && grep -qF "private true false true" "$TMP/nt_i.out" \
+   && grep -qF "version 4 6 0" "$TMP/nt_i.out" \
+   && grep -qF "iface lo true" "$TMP/nt_i.out" \
+   && grep -qF "pcap 5 234 2.0" "$TMP/nt_i.out" \
+   && grep -qF "protos [arp 1, icmp 1, tcp 2, udp 1]" "$TMP/nt_i.out" \
+   && grep -qF "stmt true true 4" "$TMP/nt_i.out"; then
+    pass "netty: interfaces, IP/subnet math, DNS and pcap summaries interp==native"
+else
+    bad "netty: interfaces, IP/subnet math, DNS and pcap summaries interp==native"
+    cat "$TMP/nt_i.out" "$TMP/nt_n.out" 2>/dev/null
+fi
+netty_err() {
+    "$BIN" run "$2" >"$TMP/nt_e_i.out" 2>"$TMP/nt_e_i.err"; local ic=$?
+    "$BIN" compile "$2" -o "$TMP/nt_e.bin" >/dev/null 2>&1 || { bad "netty: $1 (compile failed)"; return; }
+    timeout 15 "$TMP/nt_e.bin" >"$TMP/nt_e_n.out" 2>"$TMP/nt_e_n.err"; local nc=$?
+    if [ "$ic" = "$3" ] && [ "$nc" = "$3" ] \
+       && diff -q "$TMP/nt_e_i.out" "$TMP/nt_e_n.out" >/dev/null \
+       && diff -q "$TMP/nt_e_i.err" "$TMP/nt_e_n.err" >/dev/null \
+       && grep -qF "$4" "$TMP/nt_e_i.err"; then
+        pass "netty: $1 is identical in both engines (exit $3)"
+    else
+        bad "netty: $1 identical in both engines (i=$ic n=$nc)"
+        echo "--- interp err"; cat "$TMP/nt_e_i.err" 2>/dev/null
+        echo "--- native err"; cat "$TMP/nt_e_n.err" 2>/dev/null
+    fi
+}
+cat > "$TMP/netty_missing_cap.ro" <<'EOF'
+rolang::import::<netty>
+rolang::import::<quickprt>
+stack->main() {
+    prt_("{}", capture_packets("/tmp/opencode/netty-nope.pcap"));
+  }
+}
+EOF
+netty_err "missing capture" "$TMP/netty_missing_cap.ro" 2 "error[file]: could not read capture"
+cat > "$TMP/netty_bad_cap.ro" <<EOF
+rolang::import::<netty>
+rolang::import::<quickprt>
+stack->main() {
+    prt_("{}", capture_packets("$TMP/not-a-capture.txt"));
+  }
+}
+EOF
+netty_err "not a pcap" "$TMP/netty_bad_cap.ro" 6 "is not a pcap capture"
+cat > "$TMP/netty_bad_iface.ro" <<'EOF'
+rolang::import::<netty>
+rolang::import::<quickprt>
+stack->main() {
+    prt_("{}", interface_addresses("nope0"));
+  }
+}
+EOF
+netty_err "unknown interface" "$TMP/netty_bad_iface.ro" 5 "no network interface named 'nope0'"
+cat > "$TMP/netty_bad_resolve.ro" <<'EOF'
+rolang::import::<netty>
+rolang::import::<quickprt>
+stack->main() {
+    prt_("{}", resolve("no-such-host.invalid"));
+  }
+}
+EOF
+netty_err "unresolvable host" "$TMP/netty_bad_resolve.ro" 8 "error[network]: could not resolve 'no-such-host.invalid'"
+cat > "$TMP/netty_noimport.ro" <<'EOF'
+rolang::import::<quickprt>
+stack->main() {
+    prt_("{}", is_ip("1.2.3.4"));
+  }
+}
+EOF
+expect_error "netty: is_ip without import is rejected" "$TMP/netty_noimport.ro" \
+    "'is_ip' needs the netty import"
+cat > "$TMP/netty_noimport_stmt.ro" <<'EOF'
+rolang::import::<quickprt>
+stack->main() {
+    netty resolve "localhost" as a;
+    prt_("{}", a);
+  }
+}
+EOF
+expect_error "netty: statement without import is rejected" "$TMP/netty_noimport_stmt.ro" \
+    "netty statements need the netty import"
 
 # --- backend import (REST server, probe-driven, both engines) ----------------
 cat > "$TMP/backend_probe.py" <<'PYEOF'

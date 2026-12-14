@@ -1,0 +1,14 @@
+rolang::import::<quickprt>
+rolang::import::<netty>
+stack->main() {
+    let mut t: i64 = 0;
+    for i in 0..20000 {
+        t += parse_ipv4("10.20.30.40");
+        t += cidr_prefix("192.168.1.0/24");
+        if in_subnet("10.9.8.7", "10.0.0.0/8") { t += 1; }}
+        if ip_is_private("172.16.5.4") { t += 2; }}
+      }
+    }
+    prt_("t={}", t);
+  }
+}

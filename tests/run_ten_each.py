@@ -556,6 +556,21 @@ add("request", "json-error", rqp(
     '    prt_("{}", d);'),
     http_server=True)
 
+# ---------------------------------------------------------------- netty
+def nqp(body):
+    return qp(body, 'rolang::import::<netty>\n')
+
+add("netty", "parse-ipv4", nqp('    prt_("{}", parse_ipv4("10.1.2.3"));'))
+add("netty", "int-roundtrip", nqp('    prt_("{}", int_to_ip(ip_to_int("192.168.0.7")));'))
+add("netty", "cidr", nqp('    prt_("{} {} {}", cidr_network("192.168.1.77/24"), cidr_broadcast("192.168.1.77/24"), cidr_count("192.168.1.77/24"));'))
+add("netty", "in-subnet", nqp('    prt_("{} {}", in_subnet("10.1.2.3", "10.0.0.0/8"), in_subnet("11.0.0.1", "10.0.0.0/8"));'))
+add("netty", "private", nqp('    prt_("{} {} {}", ip_is_private("10.0.0.1"), ip_is_private("8.8.8.8"), ip_is_private("fe80::1"));'))
+add("netty", "ip-version", nqp('    prt_("{} {} {}", ip_version("1.2.3.4"), ip_version("::1"), ip_version("nope"));'))
+add("netty", "interfaces", nqp('    prt_("{}", network_interfaces().contains("lo"));'))
+add("netty", "port-open", nqp('    prt_("{}", port_open("127.0.0.1", __PORT__));'), http_server=True)
+add("netty", "statement-subnet", nqp('    netty in subnet "10.1.2.3" inside "10.0.0.0/8" as yes;\n    prt_("{}", yes);'))
+add("netty", "resolve", nqp('    netty resolve "localhost" as addrs;\n    prt_("{}", addrs.contains("127.0.0.1"));'))
+
 # ---------------------------------------------------------------- uuid
 def uup(body):
     return qp(body, 'rolang::import::<uuid>\n')

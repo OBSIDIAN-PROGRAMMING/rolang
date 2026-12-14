@@ -131,7 +131,7 @@ module.exports = grammar({
       optional(';'),
     ),
     import_target: $ => choice(
-      'quickprt', 'errors', 'io', 'request',
+      'quickprt', 'errors', 'io', 'request', 'netty',
       token(prec(1, /[A-Za-z0-9_.\/-]+/)),
     ),
 
@@ -319,6 +319,7 @@ module.exports = grammar({
       $.hash_op,
       $.json_op,
       $.request_op,
+      $.netty_op,
       $.conc_op,
       $.time_op,
       $.data_op,
@@ -569,6 +570,13 @@ module.exports = grammar({
       'request',
       choice('get', 'post', 'put', 'patch', 'delete', 'head'),
       repeat1(choice($.identifier, $.string_literal, $.number_literal, $.float_literal, $.char_literal,
+                    '(', ')', '[', ']', '{', '}', '+', '-', '*', '/', '%', '.', ':', '!', '&', '|', '..', '->', ',', '=')),
+      ';',
+    ),
+
+    netty_op: $ => seq(
+      'netty',
+      repeat1(choice('in', $.identifier, $.string_literal, $.number_literal, $.float_literal, $.char_literal,
                     '(', ')', '[', ']', '{', '}', '+', '-', '*', '/', '%', '.', ':', '!', '&', '|', '..', '->', ',', '=')),
       ';',
     ),

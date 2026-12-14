@@ -4,10 +4,12 @@
 The syntax frozen here is the 1.0 series syntax: changing it requires
 updating this file, the tests, and the examples together.
 
-The 1.9.0 release adds the `request` import (§10.33) — Python's
+The 1.9.0 line adds the `request` import (§10.33) — Python's
 `requests` library in English statements and typed calls, returning
-a `response` value — taking the language to twenty-seven imports.
-No existing syntax or semantics changed.
+a `response` value — and the `netty` import (§10.35) — the
+networking toolkit (interfaces, IP/subnet math, DNS and probes,
+packet-capture summaries) in English — taking the language to
+twenty-eight imports. No existing syntax or semantics changed.
 
 The 1.3.1 bugfix release made no syntax or semantics changes:
 lazy library initialization and string interning in generated
@@ -2274,6 +2276,187 @@ There is no spreadsheet format: `.xlsx` and friends are not
 loaded (convert to CSV/JSON first). Native compiled code
 supports the same statements; data expressions in compiled
 code support the subset listed under `keep rows of`.
+
+### 10.35 Netty — the networking toolkit in English
+
+Requires `rolang::import::<netty>` (also spelled `Netty`). One
+import gathers what Python spreads over `netifaces`, `psutil`,
+`ipaddress`, `socket`/`asyncio` helpers and `pcapy`/`dpkt`/
+`pyshark`: interface discovery, address and subnet analysis,
+name resolution, connection probes, packet-capture summaries,
+packet parsing/crafting as bytes, `nmap` scans, service banners
+and parallel probing. It never sends crafted packets or
+intercepts traffic: capture analysis reads pcap files, and the
+only traffic it generates is ordinary TCP connects, one HTTP GET
+for a banner, `nmap`, or your own probe range. Functions return
+plain values; English statements declare their result with `as`
+(§ below). A user function with the same name as one of these
+functions takes precedence, so existing programs keep working
+without the import.
+
+Interfaces (netifaces/psutil):
+
+- `network_interfaces() -> [string]` — names of interfaces that
+  are up, sorted.
+- `all_interfaces() -> [string]` — every interface name, sorted.
+- `interface_addresses(name) -> [string]` — its IPv4/IPv6
+  addresses, sorted, deduplicated; an unknown name is
+  `error[range]`.
+- `interface_mac(name) -> string` — its hardware address
+  (`aa:bb:...`), `""` when it has none; an unknown name is
+  `error[range]`.
+- `interface_up(name) -> bool` — `false` for an unknown name.
+
+Addresses and subnets (ipaddress). Both IPv4 and IPv6 are
+accepted where noted:
+
+- `parse_ipv4(text) -> i64` / `ip_to_int(text) -> i64` — the
+  32-bit value of a dotted quad; not IPv4 is `error[parse]`.
+- `int_to_ip(n) -> string` — the dotted quad for `0..4294967295`;
+  outside is `error[range]`.
+- `ip_version(text) -> i64` — 4, 6, or 0 when it is not an IP.
+- `is_ip(text) -> bool`.
+- `ip_is_private(text) -> bool` — `false` for non-IPs. Private
+  means `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`,
+  `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`,
+  `192.168.0.0/16`, and `::1`, `fc00::/7`, `fe80::/10`.
+- `cidr_network(text) -> string`, `cidr_broadcast(text) ->
+  string` — the masked network address and the last address of
+  `addr/prefix` (a bare address means /32 or /128).
+- `cidr_prefix(text) -> i64`, `cidr_count(text) -> i64` — the
+  prefix length and the number of addresses (a v6 subnet whose
+  count does not fit in 64 bits is `error[range]`).
+- `in_subnet(ip, cidr) -> bool` — family-aware prefix test;
+  mismatched families are `false`.
+- Malformed address text is `error[parse]` with the text quoted.
+
+Name resolution and probes (socket/asyncio):
+
+- `resolve(host) -> [string]` — every address, sorted,
+  deduplicated; failure is `error[network]`.
+- `reverse_name(ip) -> string` — the PTR name (strict, like
+  Python's `gethostbyaddr`); failure is `error[network]`, a
+  non-IP is `error[parse]`.
+- `port_open(host, port) -> bool` — a TCP connect with a
+  1-second timeout.
+- `can_connect(host, port, seconds) -> bool` — the same with
+  your timeout.
+- `local_ip() -> string` — the address this machine would use to
+  reach the internet (no packet is sent), `127.0.0.1` when there
+  is none.
+
+Capture summaries (pcapy/dpkt/pyshark, without Wireshark). They
+read classic pcap files (both endiannesses, microsecond or
+nanosecond timestamps) and understand Ethernet, raw IP,
+BSD loopback and Linux cooked link types:
+
+- `capture_packets(path) -> i64` and `capture_bytes(path) ->
+  i64` — packet count and total on-wire bytes.
+- `capture_duration(path) -> f64` — seconds between the first
+  and last packet (0 with fewer than two).
+- `capture_protocols(path) -> [string]` — counts per protocol,
+  sorted: `["arp 1", "icmp 1", "tcp 2", "udp 1"]` (names: tcp,
+  udp, icmp, icmpv6, arp, other).
+- An unreadable file is `error[file]`; a file that is not a pcap
+  capture is `error[parse]`.
+
+More system and interface facts (psutil/netifaces):
+
+- `default_gateway() -> string` — the IPv4 default gateway, or
+  `"none"` when there is no route.
+- `connections() -> [string]` — this machine's sockets, one line
+  each, sorted: `"tcp 127.0.0.1:8080 -> 0.0.0.0:0 listen"` (kind,
+  local, remote, state; `udp` lines say `udp`). Empty where the
+  system keeps no such table (non-Linux).
+- `bytes_sent() -> i64`, `bytes_received() -> i64` — totals over
+  all interfaces since boot (0 where unavailable).
+
+More address math (ipaddress):
+
+- `is_loopback(text) -> bool`, `is_multicast(text) -> bool`.
+- `hostmask(text) -> string` — the inverse of the netmask
+  (`0.0.0.255` for `192.168.1.0/24`); malformed text is
+  `error[parse]`.
+
+Packets as bytes (scapy/construct):
+
+- `craft_udp(src, dst, sport, dport, payload) -> string` and
+  `craft_icmp(src, dst, id, seq, payload) -> string` — a complete
+  IPv4 datagram as hex text, with correct IP, UDP and ICMP
+  checksums. IPv4 addresses only; bad ports are `error[range]`.
+- `packet_summary(hex) -> string` — one line:
+  `"ipv4 udp 10.0.0.1:40000 -> 10.0.0.2:53 ttl=64 len=30"`.
+- `packet_field(hex, field) -> string` — one header field:
+  `src`, `dst`, `sport`, `dport`, `proto`, `version`, `ttl` or
+  `len` (spaces, colons and `0x` are ignored in the hex text;
+  Ethernet frames are accepted and skipped).
+- `hex_of(text) -> string`, `text_of(hex) -> string` — binary
+  conversion both ways (even hex digits required).
+
+Capture decoding (pyshark/dpkt/pcapy):
+
+- `packets_of_capture(path) -> [string]` — one line per packet,
+  `"1 tcp 10.0.0.1:12345 -> 10.0.0.2:80 len=54"`.
+- `analyze_capture(path) -> [string]` — a report:
+  `["packets 4", "bytes 194", "duration 4.500000", "tcp 2", ...]`.
+
+Scans and services (python-nmap/impacket/asyncio):
+
+- `nmap_scan(target, arguments) -> string` — runs `nmap` with
+  the space-separated arguments on the target and returns its
+  output (a missing binary is `error[state]`).
+- `banner_grab(host, port) -> string` — connects, reads the
+  service greeting (or sends one HTTP `GET` when it stays
+  silent) and returns the first line block, `""` when nothing
+  answers.
+- `scan_parallel(host, first, last, workers) -> [i64]` — the same
+  probe as `open ports on`, spread over `workers` threads
+  (1..64), sorted.
+
+English statements declare a variable:
+
+```
+netty resolve "<host>" as addrs;                 // [string]
+netty addresses of "<iface>" as addrs;           // [string]
+netty hardware address of "<iface>" as mac;      // string
+netty my address as ip;                         // string
+netty open ports on "<host>" 9000..9010 as ports; // [i64] (200 ms each)
+netty inspect capture "<file>" as summary;       // [string]
+netty in subnet "<ip>" inside "<cidr>" as yes;   // bool
+netty default gateway as gw;                     // string
+netty connections as conns;                     // [string]
+netty bytes sent as n;   /  netty bytes received as n; // i64
+netty packets of capture "<file>" [matching "<proto>"] as lines; // [string]
+netty analyze capture "<file>" as report;        // [string]
+netty nmap scan "<target>" with "<args>" as out; // string
+netty banner from "<host>" port 80 as text;      // string
+netty probe "<host>" 9000..9010 in parallel as ports; // [i64]
+```
+
+Each mirrors the function of the same name; `open ports on` and
+`probe ... in parallel` scan the inclusive range and collect the
+open ports. The statement requires the import, and a wrong
+argument type is the checker's usual `error[type]`.
+
+Library map (what each Python library's job became). Everything
+is implemented natively in C (no Python is run) except `nmap`,
+which shells out to the real binary:
+
+| Python | netty English |
+|---|---|
+| Scapy | `craft_udp`/`craft_icmp`/`packet_summary`/`packet_field`, `packets of capture` |
+| Python-Nmap | `nmap_scan`, `netty nmap scan` |
+| Socket | `port_open`, `can_connect`, `banner_grab` |
+| Netifaces | `network_interfaces`, `all_interfaces`, `interface_addresses`, `interface_mac`, `interface_up`, `default_gateway` |
+| Psutil | `connections`, `bytes_sent`, `bytes_received`, `interface_addresses` |
+| Asyncio | `scan_parallel`, `netty probe ... in parallel` |
+| IPaddress | `parse_ipv4`, `int_to_ip`, `ip_version`, `is_ip`, `ip_is_private`, `is_loopback`, `is_multicast`, `cidr_network`, `cidr_broadcast`, `cidr_prefix`, `cidr_count`, `hostmask`, `in_subnet` |
+| Impacket | `banner_grab` (service inspection); protocol exploitation is out of scope |
+| PyShark | `analyze_capture`, `capture_protocols` |
+| Pcapy | `packets of capture ... matching`, `capture_packets/bytes/duration` |
+| dpkt | `packets_of_capture`, `packet_field` |
+| PyDivert | not included (packet interception is platform-specific and needs privileges) |
+| Construct | `craft_udp`/`craft_icmp`, `hex_of`/`text_of`, `packet_field` |
 
 ## 11. Static checking (`rolang check`)
 

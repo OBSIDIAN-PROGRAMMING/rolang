@@ -29,7 +29,7 @@ RoLang mixes three languages you may know:
 | Rust | immutable `let`, `let mut`, `fn`-style typed signatures with `->`, ranges `0..10`, `{}` placeholders |
 | Go | `:=` short declarations, `defer`, `for init; cond; post`, the `string` type |
 | C | semicolons, `++`/`--`, `+=`, operator precedence, `main`'s return value as exit code |
-| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build->class` (Rust `impl`, renamed), exactly twenty-seven imports |
+| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build->class` (Rust `impl`, renamed), exactly twenty-eight imports |
 
 ### Your first program
 
@@ -55,7 +55,7 @@ Rules baked into those 5 lines:
 
 ---
 
-## 1. Imports — there are only twenty-seven
+## 1. Imports — there are only twenty-eight
 
 ```ro
 rolang::import::<quickprt>  // prt_, prt, eprt_, eprt
@@ -80,6 +80,7 @@ rolang::import::<compress>   // compressed/decompressed (§10.25)
 rolang::import::<http>       // http_get/http_post/http_status (§10.26)
 rolang::import::<request>    // Python requests in English: request get/post/... statements, request_get/make_session, response values (§10.33)
 rolang::import::<data_file_system> // tables/charts/stats/models in English (§10.34)
+rolang::import::<netty>      // interfaces, IP/subnet math, DNS, probes, pcap summaries in English (§10.35)
 rolang::import::<uuid>       // make_uuid() (§10.27)
 rolang::import::<map>        // make_map/map_put/map_get/map_keys (§10.28)
 rolang::import::<backend>    // REST servers + microservice clients: create_backend/on_get/listen_on/request_*/reply_* (§10.31)
@@ -1574,6 +1575,80 @@ Only real transport failures (no server, DNS, timeout) stop the
 program, as `error[network]` — identical in both engines.
 See [`examples/request.ro`](examples/request.ro) for a
 self-running demo (it serves its own backend) and SPEC §10.33.
+
+---
+
+### The networking toolkit (the `netty` import)
+
+`rolang::import::<netty>` gathers what Python spreads across
+`netifaces`, `psutil`, `ipaddress`, `socket`, `scapy`,
+`python-nmap`, `pcapy`/`dpkt`/`pyshark` and `construct` into one
+import (it never sends crafted packets or intercepts traffic):
+
+```ro
+rolang::import::<netty>
+rolang::import::<quickprt>
+
+stack->main() {
+    prt_("interfaces: {}", network_interfaces());
+    prt_("wlan0: {} mac={}", interface_addresses("wlan0"), interface_mac("wlan0"));
+    prt_("my ip: {}", local_ip());
+    prt_("private: {} in subnet: {}", ip_is_private("10.0.0.1"), in_subnet("10.1.2.3", "10.0.0.0/8"));
+    prt_("network {} broadcast {} hosts {}",
+         cidr_network("192.168.1.77/24"), cidr_broadcast("192.168.1.77/24"), cidr_count("192.168.1.77/24"));
+    prt_("dns: {}", resolve("localhost"));
+    prt_("port open: {}", port_open("127.0.0.1", 8080));
+    netty in subnet "10.1.2.3" inside "10.0.0.0/8" as tenish;
+    prt_("statement subnet: {}", tenish);
+    prt_("capture: {} packets, protocols {}",
+         capture_packets("traffic.pcap"), capture_protocols("traffic.pcap"));
+  }
+}
+```
+
+- **Interfaces:** `network_interfaces()`, `all_interfaces()`,
+  `interface_addresses(name)`, `interface_mac(name)`,
+  `interface_up(name)`, `default_gateway()`.
+- **System network state:** `connections()`, `bytes_sent()`,
+  `bytes_received()`.
+- **Addresses and subnets:** `parse_ipv4`/`ip_to_int`,
+  `int_to_ip`, `ip_version`, `is_ip`, `ip_is_private`,
+  `is_loopback`, `is_multicast`, `cidr_network`,
+  `cidr_broadcast`, `cidr_prefix`, `cidr_count`, `hostmask`,
+  `in_subnet(ip, cidr)`.
+- **DNS and probes:** `resolve(host)`, `reverse_name(ip)`,
+  `port_open(host, port)`, `can_connect(host, port, seconds)`,
+  `banner_grab(host, port)`, `scan_parallel(host, first, last, workers)`,
+  `local_ip()`.
+- **Packets as bytes:** `craft_udp(src, dst, sport, dport, payload)`,
+  `craft_icmp(src, dst, id, seq, payload)`,
+  `packet_summary(hex)`, `packet_field(hex, "src")`,
+  `hex_of(text)`, `text_of(hex)`.
+- **Captures (classic pcap files):** `capture_packets`,
+  `capture_bytes`, `capture_duration`,
+  `capture_protocols` → e.g. `["arp 1", "tcp 2", "udp 1"]`,
+  `packets_of_capture(path)`, `analyze_capture(path)`.
+- **Scans:** `nmap_scan(target, "-p 22,80")` (runs the `nmap` binary).
+- **English statements:** `netty resolve "host" as addrs;`,
+  `netty addresses of "eth0" as addrs;`,
+  `netty hardware address of "eth0" as mac;`,
+  `netty my address as ip;`,
+  `netty open ports on "host" 9000..9010 as ports;`,
+  `netty inspect capture "t.pcap" as summary;`,
+  `netty in subnet "ip" inside "cidr" as yes;`,
+  `netty default gateway as gw;`,
+  `netty connections as conns;`,
+  `netty bytes sent as n;`,
+  `netty packets of capture "t.pcap" matching "tcp" as lines;`,
+  `netty analyze capture "t.pcap" as report;`,
+  `netty nmap scan "127.0.0.1" with "-p 22" as out;`,
+  `netty banner from "host" port 80 as text;`,
+  `netty probe "host" 9000..9010 in parallel as ports;`.
+
+Unreachable DNS or reverse lookups are `error[network]`; bad
+address text is `error[parse]`; an unreadable capture is
+`error[file]`. See [`examples/netty.ro`](examples/netty.ro) and
+SPEC §10.35.
 
 ---
 

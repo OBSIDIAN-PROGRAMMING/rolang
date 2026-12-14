@@ -70,6 +70,7 @@ feat("regex", rivals=("Go", "Python"))  # Rust std has no regex engine; C POSIX 
 feat("compress", rivals=("Go",))  # C/Rust/Python: same zlib roundtrip costs (README)
 feat("http", kind="client", interval=8, rivals=("C", "Go", "Python"))  # Rust: hand-rolled socket client vs libcurl-parity client (README)
 feat("request", kind="client", interval=8, rivals=("C", "Go", "Python"))  # response-value client (fresh libcurl handle per request) vs http's reused connection
+feat("netty", rivals=("C", "C++", "Go", "Rust", "Python"))
 feat("uuid")
 feat("map", rivals=("Python",))  # C/Go/Rust rivals are value-type-specialized tables; RoLang map is generic (README)
 feat("colorgirl", rivals=("Python",))  # C/Rust fold constants; Go Sprintf %s ties memcpy-chain sprint (README)
@@ -88,6 +89,7 @@ EXTRA_LIBS = {
           "http": ["-lcurl"], "request": ["-lcurl"], "thread": ["-lpthread"], "gui": ["-lX11"]},
     "Rust": {"sql": ["-C", "link-args=-lsqlite3"], "hashit": ["-C", "link-args=-lcrypto"],
              "compress": ["-C", "link-args=-lz"]},
+    "C++": {},
 }
 
 
@@ -107,6 +109,8 @@ def build_one(kind_lang, fid, srcfile, extra):
         cmd = [ROLANG, "compile", srcfile, "-O2", "-o", tmp]
     elif kind_lang == "C":
         cmd = ["gcc", "-O3", "-o", tmp, srcfile] + EXTRA_LIBS["C"].get(fid, [])
+    elif kind_lang == "C++":
+        cmd = ["g++", "-O3", "-std=c++17", "-o", tmp, srcfile] + EXTRA_LIBS["C++"].get(fid, [])
     elif kind_lang == "Go":
         cmd = ["go", "build", "-o", tmp, srcfile]
     elif kind_lang == "Rust":
@@ -240,7 +244,7 @@ def main():
                 pyname = "uuidmain.py" if fid == "uuid" else fid + ".py"
                 built[(fid, lang)] = [sys.executable, "-I", os.path.join(SRC, pyname)]
             else:
-                ext = {"C": ".c", "Go": ".go", "Rust": ".rs"}[lang]
+                ext = {"C": ".c", "C++": ".cpp", "Go": ".go", "Rust": ".rs"}[lang]
                 built[(fid, lang)] = [build_one(lang, fid, os.path.join(SRC, fid + ext), f)]
         print(f"built {fid}", flush=True)
 

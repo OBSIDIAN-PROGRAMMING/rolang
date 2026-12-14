@@ -42,7 +42,17 @@
        "request_delete" "request_head" "request_send" "make_session"
        "session_header" "session_timeout" "session_get" "session_post"
        "session_put" "session_patch" "session_delete" "session_head"
-       "session_send" "http_get" "http_post" "http_status")
+       "session_send" "http_get" "http_post" "http_status"
+       "network_interfaces" "all_interfaces" "interface_addresses" "interface_mac"
+       "interface_up" "parse_ipv4" "ip_version" "is_ip" "ip_is_private" "ip_to_int"
+       "int_to_ip" "cidr_network" "cidr_broadcast" "cidr_prefix" "cidr_count"
+       "in_subnet" "resolve" "reverse_name" "can_connect" "port_open" "local_ip"
+       "capture_packets" "capture_bytes" "capture_duration" "capture_protocols"
+       "default_gateway" "connections" "bytes_sent" "bytes_received"
+       "is_loopback" "is_multicast" "hostmask" "hex_of" "text_of"
+       "packet_summary" "packet_field" "craft_udp" "craft_icmp"
+       "packets_of_capture" "analyze_capture" "nmap_scan" "banner_grab"
+       "scan_parallel")
      'words)
     font-lock-builtin-face))
   "Font-lock keywords for `rolang-mode'.")

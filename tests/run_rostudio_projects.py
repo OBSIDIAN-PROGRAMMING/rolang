@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test every RoLang import/mod through RoStudio with small projects.
 
-Default mode: one small project per area (27 imports + 7 mods, via
+Default mode: one small project per area (28 imports + 7 mods, via
 tests/run_ten_each.py cases):
   * write the case source as a small project (main.ro + rolang.toml)
   * rostudio format <file>          (in place, via the IDE)

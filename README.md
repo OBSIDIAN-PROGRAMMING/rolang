@@ -1,7 +1,7 @@
 # ![RoLang icon](assets/rolang.svg) RoLang
 
 A tiny programming language **built in C**, mixing the best syntax of
-**C, Rust and Go** — with just **twenty-seven imports** in the whole language:
+**C, Rust and Go** — with just **twenty-eight imports** in the whole language:
 
 ```ro
 rolang::import::<quickprt>  // enables prt_ printing
@@ -25,6 +25,7 @@ rolang::import::<regex>      // enables regex_match/regex_find/regex_groups (POS
 rolang::import::<compress>   // enables compressed/decompressed (zlib, base64 text)
 rolang::import::<http>       // enables http_get/http_post/http_status (libcurl)
 rolang::import::<request>    // enables request get/post/... statements, request_get/make_session and response values (Python requests)
+rolang::import::<netty>      // enables network_interfaces/resolve/cidr_*/capture_* and netty statements (interfaces, subnets, DNS, pcaps)
 rolang::import::<data_file_system> // enables load table/make table/summarize/chart statements (tables, stats, models)
 rolang::import::<uuid>       // enables make_uuid()
 rolang::import::<map>        // enables make_map/map_put/map_get/map_keys and friends
@@ -417,6 +418,20 @@ plus typed calls (`request_get(url)`, `make_session()` with
 `r.url`, `r.json()` and `r.header("Content-Type")` — see
 [`examples/request.ro`](examples/request.ro).
 
+And with `rolang::import::<netty>` you get the whole networking
+toolkit in one import, read-only and in English: interfaces
+(`network_interfaces()`, `interface_addresses("wlan0")`), address
+and subnet math (`ip_is_private("10.0.0.1")`,
+`cidr_network("192.168.1.77/24")`, `in_subnet(ip, "10.0.0.0/8")`),
+name resolution and probes (`resolve("localhost")`,
+`port_open("127.0.0.1", 8080)`, `can_connect(host, port, 1)`) and
+packet-capture summaries without Wireshark (`capture_packets("t.pcap")`,
+`capture_protocols("t.pcap")`) — plus English statements like
+`netty resolve "localhost" as addrs;`,
+`netty in subnet "10.1.2.3" inside "10.0.0.0/8" as tenish;` and
+`netty open ports on "127.0.0.1" 8000..8100 as open;` — see
+[`examples/netty.ro`](examples/netty.ro).
+
 Mods are broader than imports: `rolang::mod::<esp32>`,
 `rolang::mod::<arduino>` and `rolang::mod::<raspberrypi>` bring in
 device blocks for programming those boards in English — pins, PWM,
@@ -656,7 +671,7 @@ $ cat bad.ro
 rolang::import::<fmt>
 stack->main() {}
 $ rolang run bad.ro
-bad.ro:1: error: unknown import 'fmt': RoLang has twenty-seven imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, uuid, map, backend, catch_error, nmap and data_file_system (write: rolang::import::<quickprt>, rolang::import::<errors>, rolang::import::<io>, rolang::import::<linux>, rolang::import::<CLI>, rolang::import::<GUI>, rolang::import::<socket>, rolang::import::<filesys>, rolang::import::<ai>, rolang::import::<sql>, rolang::import::<systemproc>, rolang::import::<hashit>, rolang::import::<json>, rolang::import::<thread/multiproc/asyncio>, rolang::import::<time>, rolang::import::<wifi>, rolang::import::<blues>, rolang::import::<regex>, rolang::import::<compress>, rolang::import::<http>, rolang::import::<request>, rolang::import::<uuid>, rolang::import::<map>, rolang::import::<backend>, rolang::import::<catch_error>, rolang::import::<nmap> and/or rolang::import::<data_file_system>)
+bad.ro:1: error: unknown import 'fmt': RoLang has twenty-eight imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, netty, uuid, map, backend, catch_error, nmap and data_file_system (write: rolang::import::<quickprt>, rolang::import::<errors>, rolang::import::<io>, rolang::import::<linux>, rolang::import::<CLI>, rolang::import::<GUI>, rolang::import::<socket>, rolang::import::<filesys>, rolang::import::<ai>, rolang::import::<sql>, rolang::import::<systemproc>, rolang::import::<hashit>, rolang::import::<json>, rolang::import::<thread/multiproc/asyncio>, rolang::import::<time>, rolang::import::<wifi>, rolang::import::<blues>, rolang::import::<regex>, rolang::import::<compress>, rolang::import::<http>, rolang::import::<request>, rolang::import::<netty>, rolang::import::<uuid>, rolang::import::<map>, rolang::import::<backend>, rolang::import::<catch_error>, rolang::import::<nmap> and/or rolang::import::<data_file_system>)
 ```
 
 ## Neovim support
@@ -805,7 +820,7 @@ carry the same recursion-depth guard as the interpreter.
 - Smaller tooling polish next: incremental LSP sync, REPL ergonomics
 - ~~A native code generator (compile `.ro` to a standalone binary instead
   of interpreting)~~ (done in 0.5.0 — `rolang compile`, via C transpilation)
-~~More imports~~ (done — twenty-seven imports and seven mods now, each small
+~~More imports~~ (done — twenty-eight imports and seven mods now, each small
   and focused; see above)
 - More imports — maybe, later: each new import stays small and focused.
   prt_ may grow more formatting helpers instead.

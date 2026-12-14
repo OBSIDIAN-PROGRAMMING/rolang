@@ -90,6 +90,17 @@
 #include <stdio_ext.h>
 #endif
 #endif
+#ifndef _WIN32
+/* netty import (SPEC 10.35): interface discovery + pcap capture
+ * analysis. Linux/macOS/POSIX; Windows builds degrade to empties. */
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netdb.h>
+#include <arpa/inet.h>
+#if defined(__linux__)
+#include <netpacket/packet.h>
+#endif
+#endif
 
 #ifdef _WIN32
 #define close closesocket
@@ -1241,7 +1252,7 @@ typedef enum {
     ST_SOCKET, ST_CONNECT, ST_ACCEPT, ST_SEND, ST_RECEIVE, ST_PROBE, ST_PROBE_ADDR, ST_ASK, ST_SCAN, ST_RUN_CMD, ST_SOCK_CLOSE, ST_TIMEOUT,
     ST_ESP32, ST_ESP_OP, ST_EVERY, ST_SETUP, ST_LOOPDEV, ST_FILESYS_OP, ST_AI_OP,
     ST_SQL_RAW, ST_SQL_INSERT, ST_SQL_SELECT, ST_SYSPROC_OP, ST_CODE_BLOCK, ST_END_CODE,
-    ST_HASH_OP, ST_JSON_OP, ST_CONC_OP, ST_TIME_OP, ST_FLIPPER_OP, ST_REQUEST_OP,
+    ST_HASH_OP, ST_JSON_OP, ST_CONC_OP, ST_TIME_OP, ST_FLIPPER_OP, ST_REQUEST_OP, ST_NETTY_OP,
     ST_CATCH_BEGIN, ST_CATCH_END,   /* catch_error import: catch_error(main); / end_catch(main); (name = target) */
     ST_DATA_OP   /* data_file_system import (SPEC 10.34); data_op selects the operation */
 } StmtKind;
@@ -1283,6 +1294,25 @@ enum TimePart { TMPART_YEAR, TMPART_MONTH, TMPART_DAY, TMPART_HOUR, TMPART_MINUT
 
 /* JSON import operations (see SPEC 10.18); carried by ST_JSON_OP. */
 enum JsonOp { JSON_TO, JSON_TO_PRETTY, JSON_FROM, JSON_READ_FILE, JSON_WRITE_FILE };
+
+/* Netty import operations (see SPEC 10.35); carried by ST_NETTY_OP. */
+enum NettyOp {
+    NETTY_RESOLVE,    /* netty resolve "<host>" as addrs;                 -> [string] */
+    NETTY_IFADDRS,    /* netty addresses of "<iface>" as addrs;           -> [string] */
+    NETTY_IFMAC,      /* netty hardware address of "<iface>" as mac;      -> string   */
+    NETTY_MYADDR,     /* netty my address as ip;                         -> string   */
+    NETTY_PORTS,      /* netty open ports on "<host>" A..B as ports;      -> [i64]    */
+    NETTY_CAPTURE,    /* netty inspect capture "<file>" as summary;       -> [string] */
+    NETTY_SUBNET,     /* netty in subnet "<ip>" inside "<cidr>" as yes;   -> bool     */
+    NETTY_GATEWAY,    /* netty default gateway as gw;                     -> string   */
+    NETTY_CONNS,      /* netty connections as conns;                     -> [string] */
+    NETTY_BYTES,      /* netty bytes sent|received as n;                  -> i64      */
+    NETTY_CAPTURE_PKTS, /* netty packets of capture "<f>" [matching "<p>"] as lines; -> [string] */
+    NETTY_ANALYZE,    /* netty analyze capture "<file>" as report;        -> [string] */
+    NETTY_NMAP,       /* netty nmap scan "<target>" with "<args>" as out; -> string   */
+    NETTY_BANNER,     /* netty banner from "<host>" port <n> as text;     -> string   */
+    NETTY_PROBE_PAR   /* netty probe "<host>" A..B in parallel as ports;  -> [i64]    */
+};
 
 /* Data file system import operations (see SPEC 10.34); carried by
  * ST_DATA_OP. One import covering tables (Pandas), numeric arrays
@@ -1513,6 +1543,11 @@ typedef struct Stmt {
     struct Expr **req_par_names, **req_par_vals;
     int req_par_count, req_par_cap;
     struct Expr *req_timeout;
+    /* ST_NETTY_OP (netty import, SPEC 10.35): netty_op selects the
+     * operation; expr/expr2 are its arguments (expr2 = the cidr for
+     * `in subnet`); range_start/range_end = the port range for
+     * `open ports on`. */
+    int netty_op;
     /* ST_GUI */
     char *gui_title;
     char *gui_about;
@@ -1650,6 +1685,7 @@ struct Program {
     int imported_blues;
     int imported_regex, imported_compress, imported_http, imported_uuid, imported_map;
     int imported_request;         /* request import (SPEC 10.33): Python requests in English */
+    int imported_netty;           /* netty import (SPEC 10.35): networking toolkit in English */
     int imported_backend;
     int imported_catch_error;   /* separate from imported_errors (SPEC 10.29) */
     int imported_colorgirl;     /* colorgirl mod (SPEC 10.30) */
@@ -6098,6 +6134,155 @@ static Stmt *parse_request_stmt(Parser *p, Token *kw) {
     return s;
 }
 
+/* Netty import DSL (SPEC 10.35): networking in English.
+ *   netty resolve "<host>" as addrs;
+ *   netty addresses of "<iface>" as addrs;
+ *   netty hardware address of "<iface>" as mac;
+ *   netty my address as ip;
+ *   netty open ports on "<host>" 9000..9010 as ports;
+ *   netty inspect capture "<file>" as summary;
+ *   netty in subnet "<ip>" inside "<cidr>" as yes; */
+static Stmt *parse_netty_stmt(Parser *p, Token *kw) {
+    advance(p); /* 'netty' */
+    Stmt *s = new_stmt(ST_NETTY_OP, kw);
+    if (cli_peek_word(p, "resolve")) {
+        advance(p);
+        s->netty_op = NETTY_RESOLVE;
+        s->expr = parse_expr(p);
+    } else if (cli_peek_word(p, "addresses")) {
+        advance(p);
+        if (!cli_peek_word(p, "of"))
+            fail_at(peek(p)->line, "expected 'of' after 'addresses' (netty addresses of \"eth0\" as addrs;)");
+        advance(p);
+        s->netty_op = NETTY_IFADDRS;
+        s->expr = parse_expr(p);
+    } else if (cli_peek_word(p, "hardware")) {
+        advance(p);
+        if (!cli_peek_word(p, "address"))
+            fail_at(peek(p)->line, "expected 'address' after 'hardware' (netty hardware address of \"eth0\" as mac;)");
+        advance(p);
+        if (!cli_peek_word(p, "of"))
+            fail_at(peek(p)->line, "expected 'of' after 'hardware address' (netty hardware address of \"eth0\" as mac;)");
+        advance(p);
+        s->netty_op = NETTY_IFMAC;
+        s->expr = parse_expr(p);
+    } else if (cli_peek_word(p, "my")) {
+        advance(p);
+        if (!cli_peek_word(p, "address"))
+            fail_at(peek(p)->line, "expected 'address' after 'my' (netty my address as ip;)");
+        advance(p);
+        s->netty_op = NETTY_MYADDR;
+    } else if (cli_peek_word(p, "open")) {
+        advance(p);
+        if (!cli_peek_word(p, "ports"))
+            fail_at(peek(p)->line, "expected 'ports' after 'open' (netty open ports on \"host\" 1..1024 as ports;)");
+        advance(p);
+        if (!cli_peek_word(p, "on"))
+            fail_at(peek(p)->line, "expected 'on' after 'open ports' (netty open ports on \"host\" 1..1024 as ports;)");
+        advance(p);
+        s->netty_op = NETTY_PORTS;
+        s->expr = parse_expr(p);
+        s->range_start = parse_expr(p);
+        expect(p, T_DOTDOT, "'..' between the first and last port (netty open ports on \"host\" 1..1024 as ports;)");
+        s->range_end = parse_expr(p);
+    } else if (cli_peek_word(p, "inspect")) {
+        advance(p);
+        if (!cli_peek_word(p, "capture"))
+            fail_at(peek(p)->line, "expected 'capture' after 'inspect' (netty inspect capture \"file.pcap\" as summary;)");
+        advance(p);
+        s->netty_op = NETTY_CAPTURE;
+        s->expr = parse_expr(p);
+    } else if (peek(p)->type == KW_IN) {
+        advance(p);
+        if (!cli_peek_word(p, "subnet"))
+            fail_at(peek(p)->line, "expected 'subnet' after 'in' (netty in subnet \"ip\" inside \"cidr\" as yes;)");
+        advance(p);
+        s->netty_op = NETTY_SUBNET;
+        s->expr = parse_expr(p);
+        if (!cli_peek_word(p, "inside"))
+            fail_at(peek(p)->line, "expected 'inside' after the address (netty in subnet \"ip\" inside \"cidr\" as yes;)");
+        advance(p);
+        s->expr2 = parse_expr(p);
+    } else if (cli_peek_word(p, "default")) {
+        advance(p);
+        if (!cli_peek_word(p, "gateway"))
+            fail_at(peek(p)->line, "expected 'gateway' after 'default' (netty default gateway as gw;)");
+        advance(p);
+        s->netty_op = NETTY_GATEWAY;
+    } else if (cli_peek_word(p, "connections")) {
+        advance(p);
+        s->netty_op = NETTY_CONNS;
+    } else if (cli_peek_word(p, "bytes")) {
+        advance(p);
+        if (cli_peek_word(p, "sent")) { advance(p); s->esp_arg = 1; }
+        else if (cli_peek_word(p, "received")) advance(p);
+        else fail_at(peek(p)->line, "expected 'sent' or 'received' after 'bytes' (netty bytes sent as n;)");
+        s->netty_op = NETTY_BYTES;
+    } else if (cli_peek_word(p, "packets")) {
+        advance(p);
+        if (!cli_peek_word(p, "of"))
+            fail_at(peek(p)->line, "expected 'of' after 'packets' (netty packets of capture \"file.pcap\" as lines;)");
+        advance(p);
+        if (!cli_peek_word(p, "capture"))
+            fail_at(peek(p)->line, "expected 'capture' after 'packets of' (netty packets of capture \"file.pcap\" as lines;)");
+        advance(p);
+        s->netty_op = NETTY_CAPTURE_PKTS;
+        s->expr = parse_expr(p);
+        if (cli_peek_word(p, "matching")) {
+            advance(p);
+            s->expr2 = parse_expr(p);
+        }
+    } else if (cli_peek_word(p, "analyze")) {
+        advance(p);
+        if (!cli_peek_word(p, "capture"))
+            fail_at(peek(p)->line, "expected 'capture' after 'analyze' (netty analyze capture \"file.pcap\" as report;)");
+        advance(p);
+        s->netty_op = NETTY_ANALYZE;
+        s->expr = parse_expr(p);
+    } else if (cli_peek_word(p, "nmap")) {
+        advance(p);
+        if (!cli_peek_word(p, "scan"))
+            fail_at(peek(p)->line, "expected 'scan' after 'nmap' (netty nmap scan \"127.0.0.1\" with \"-p 22\" as out;)");
+        advance(p);
+        s->netty_op = NETTY_NMAP;
+        s->expr = parse_expr(p);
+        if (!cli_peek_word(p, "with"))
+            fail_at(peek(p)->line, "expected 'with' before the nmap arguments (netty nmap scan \"127.0.0.1\" with \"-p 22\" as out;)");
+        advance(p);
+        s->expr2 = parse_expr(p);
+    } else if (cli_peek_word(p, "banner")) {
+        advance(p);
+        if (!cli_peek_word(p, "from"))
+            fail_at(peek(p)->line, "expected 'from' after 'banner' (netty banner from \"host\" port 80 as text;)");
+        advance(p);
+        s->netty_op = NETTY_BANNER;
+        s->expr = parse_expr(p);
+        if (!cli_peek_word(p, "port"))
+            fail_at(peek(p)->line, "expected 'port' after the banner host (netty banner from \"host\" port 80 as text;)");
+        advance(p);
+        s->expr2 = parse_expr(p);
+    } else if (cli_peek_word(p, "probe")) {
+        advance(p);
+        s->netty_op = NETTY_PROBE_PAR;
+        s->expr = parse_expr(p);
+        s->range_start = parse_expr(p);
+        expect(p, T_DOTDOT, "'..' between the first and last port (netty probe \"host\" 1..1024 in parallel as ports;)");
+        s->range_end = parse_expr(p);
+        if (peek(p)->type == KW_IN) advance(p);
+        else fail_at(peek(p)->line, "expected 'in parallel' after the port range (netty probe \"host\" 1..1024 in parallel as ports;)");
+        if (!cli_peek_word(p, "parallel"))
+            fail_at(peek(p)->line, "expected 'parallel' after 'in' (netty probe \"host\" 1..1024 in parallel as ports;)");
+        advance(p);
+    } else {
+        fail_at(peek(p)->line, "expected 'resolve', 'addresses', 'hardware', 'my', 'open', 'inspect', "
+                              "'in', 'default', 'connections', 'bytes', 'packets', 'analyze', 'nmap', "
+                              "'banner' or 'probe' after 'netty' (netty resolve \"host\" as addrs;)");
+    }
+    s->name = esp_parse_as_name(p);
+    expect(p, T_SEMI, "';' after the netty statement");
+    return s;
+}
+
 /* JSON import DSL (SPEC 10.18): bare conversion statements. */
 static Stmt *parse_json_stmt(Parser *p, Token *kw) {
     const char *w = kw->text;
@@ -7818,6 +8003,8 @@ static Stmt *parse_stmt(Parser *p) {
                 return parse_hash_stmt(p, t);
             if (strcmp(t->text, "request") == 0 && n1->type == T_IDENT)
                 return parse_request_stmt(p, t);
+            if (strcmp(t->text, "netty") == 0 && (n1->type == T_IDENT || n1->type == KW_IN))
+                return parse_netty_stmt(p, t);
             if (data_stmt_ahead(p, t))
                 return parse_data_stmt(p, t);
             if ((strcmp(t->text, "to") == 0 &&
@@ -8045,8 +8232,9 @@ static void parse_import(Parser *p, Program *prog) {
         strcmp(what->text, "map") != 0 && strcmp(what->text, "catch_error") != 0 &&
         strcmp(what->text, "catch_errors") != 0 && strcmp(what->text, "nmap") != 0 &&
         strcmp(what->text, "data_file_system") != 0 && strcmp(what->text, "datafilesystem") != 0 &&
+        strcmp(what->text, "netty") != 0 && strcmp(what->text, "Netty") != 0 &&
         !(strcmp(what->text, "thread") == 0 && peek(p)->type == T_SLASH))
-        fail_at(what->line, "unknown import '%s': RoLang has twenty-seven imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, uuid, map, backend, catch_error, nmap and data_file_system "
+        fail_at(what->line, "unknown import '%s': RoLang has twenty-eight imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, netty, uuid, map, backend, catch_error, nmap and data_file_system "
                             "(write: rolang::import::<quickprt>, rolang::import::<errors>, "
                             "rolang::import::<io>, rolang::import::<linux>, "
                             "rolang::import::<CLI>, rolang::import::<GUI>, "
@@ -8057,7 +8245,7 @@ static void parse_import(Parser *p, Program *prog) {
                             "rolang::import::<time>, rolang::import::<wifi>, "
                             "rolang::import::<blues>, rolang::import::<regex>, "
                             "rolang::import::<compress>, rolang::import::<http>, "
-                            "rolang::import::<request>, rolang::import::<uuid>, rolang::import::<map>, "
+                            "rolang::import::<request>, rolang::import::<netty>, rolang::import::<uuid>, rolang::import::<map>, "
                             "rolang::import::<backend>, rolang::import::<catch_error>, "
                             "rolang::import::<nmap> and/or rolang::import::<data_file_system>)", what->text);
     expect(p, T_GT, "'>' after the import name");
@@ -8085,6 +8273,7 @@ static void parse_import(Parser *p, Program *prog) {
     else if (strcmp(what->text, "compress") == 0) prog->imported_compress = 1;
     else if (strcmp(what->text, "http") == 0) prog->imported_http = 1;
     else if (strcmp(what->text, "request") == 0 || strcmp(what->text, "requests") == 0) prog->imported_request = 1;
+    else if (strcmp(what->text, "netty") == 0 || strcmp(what->text, "Netty") == 0) prog->imported_netty = 1;
     else if (strcmp(what->text, "uuid") == 0) prog->imported_uuid = 1;
     else if (strcmp(what->text, "web_dev") == 0 || strcmp(what->text, "webdev") == 0) prog->imported_web_dev = 1;
     else if (strcmp(what->text, "backend") == 0 || strcmp(what->text, "Backend") == 0) prog->imported_backend = 1;
@@ -12674,6 +12863,1393 @@ static Value eval_request_call(Expr *e, Frame *fr) {
     v.type = VT_RESPONSE;
     v.resp = rb;
     return v;
+}
+
+/* ---- netty import (networking toolkit in English, SPEC 10.35) ------
+ * One import gathering what Python splits across scapy/nmap/socket/
+ * netifaces/psutil/asyncio/ipaddress/pyshark/pcapy/dpkt: interface
+ * discovery, IP and subnet analysis, name resolution and connection
+ * probes, and packet-capture summaries -- read-only, no packet
+ * injection or interception. The generated-C twin lives in emit.c
+ * (EM_NETTY_PRELUDE) and mirrors these functions exactly. */
+static _Noreturn void netty_die(const char *kind, const char *msg) {
+    const ErrKind *ek = find_error_kind(kind);
+    fprintf(stderr, "error[%s]: %s\n", kind, msg);
+    exit(ek ? ek->code : 1);
+}
+
+static int netty_cmp_str(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+/* Build a [string] value taking ownership of `items` (n entries). */
+static Value netty_str_array(char **items, int n) {
+    ArrObj *a = arr_new();
+    a->count = 0;
+    a->cap = n > 0 ? n : 1;
+    g_live_arrays++;
+    a->elems = xmalloc(sizeof(Value) * (size_t)a->cap);
+    for (int i = 0; i < n; i++) a->elems[a->count++] = val_string_take(items[i]);
+    free(items);
+    Value v = val_void();
+    v.type = VT_ARRAY;
+    v.arr = a;
+    return v;
+}
+
+static Value netty_int_array(int64_t *items, int n) {
+    ArrObj *a = arr_new();
+    a->count = 0;
+    a->cap = n > 0 ? n : 1;
+    g_live_arrays++;
+    a->elems = xmalloc(sizeof(Value) * (size_t)a->cap);
+    for (int i = 0; i < n; i++) a->elems[a->count++] = val_int(items[i]);
+    free(items);
+    Value v = val_void();
+    v.type = VT_ARRAY;
+    v.arr = a;
+    return v;
+}
+
+/* ---- addresses and subnets (ipaddress) ---- */
+typedef struct { int family; int prefix; unsigned char b[16]; } NetAddr;
+
+static int net_family_size(int family) { return family == AF_INET ? 4 : 16; }
+
+/* Strict dotted-quad fast path (no leading zeros, each octet 0..255):
+ * most address text in a hot loop is plain IPv4, and skipping
+ * inet_pton's general machinery nearly halves the parse cost.
+ * Anything unusual falls back to inet_pton, which owns validation. */
+static int net_fast_ipv4(const char *s, unsigned char out[4]) {
+    const char *p = s;
+    for (int i = 0; i < 4; i++) {
+        if (*p < '0' || *p > '9') return 0;
+        if (p[1] >= '0' && p[1] <= '9' && p[0] == '0') return 0;   /* leading zero */
+        int v = *p++ - '0';
+        if (*p >= '0' && *p <= '9') {
+            v = v * 10 + (*p++ - '0');
+            if (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0');
+        }
+        if (v > 255) return 0;
+        out[i] = (unsigned char)v;
+        if (i < 3) {
+            if (*p != '.') return 0;
+            p++;
+        }
+    }
+    return *p == '\0';
+}
+
+/* Parse "addr" or "addr/prefix" (IPv4 or IPv6). 1 on success. */
+static int net_parse_addr(const char *text, NetAddr *out) {
+    if (!text) return 0;
+    char buf[128];
+    const char *slash = strchr(text, '/');
+    size_t hl = slash ? (size_t)(slash - text) : strlen(text);
+    if (hl == 0 || hl >= sizeof buf) return 0;
+    memcpy(buf, text, hl);
+    buf[hl] = '\0';
+    memset(out, 0, sizeof *out);
+    if (strchr(buf, ':') == NULL && net_fast_ipv4(buf, out->b)) { out->family = AF_INET; out->prefix = 32; }
+    else if (inet_pton(AF_INET, buf, out->b) == 1) { out->family = AF_INET; out->prefix = 32; }
+    else if (inet_pton(AF_INET6, buf, out->b) == 1) { out->family = AF_INET6; out->prefix = 128; }
+    else return 0;
+    if (slash) {
+        char *end = NULL;
+        long pv = strtol(slash + 1, &end, 10);
+        if (!end || *end || pv < 0 || pv > out->prefix) return 0;
+        out->prefix = (int)pv;
+    }
+    return 1;
+}
+
+static char *net_addr_text(const NetAddr *a) {
+    char buf[INET6_ADDRSTRLEN];
+    if (!inet_ntop(a->family, a->b, buf, sizeof buf)) return xstrdup("?");
+    return xstrdup(buf);
+}
+
+static void net_mask(NetAddr *a) {
+    int bits = a->prefix;
+    int size = net_family_size(a->family);
+    for (int i = 0; i < size; i++) {
+        int keep = bits - i * 8;
+        if (keep >= 8) continue;
+        if (keep <= 0) a->b[i] = 0;
+        else a->b[i] &= (unsigned char)(0xFF << (8 - keep));
+    }
+}
+
+static int net_in_subnet_addr(const char *ip, const char *cidr) {
+    NetAddr a, c;
+    if (!net_parse_addr(ip, &a) || !net_parse_addr(cidr, &c)) return 0;
+    if (a.family != c.family) return 0;
+    net_mask(&c);
+    int size = net_family_size(a.family);
+    int full = c.prefix / 8, rem = c.prefix % 8;
+    if (memcmp(a.b, c.b, (size_t)full) != 0) return 0;
+    if (rem) {
+        unsigned char m = (unsigned char)(0xFF << (8 - rem));
+        if ((a.b[full] & m) != (c.b[full] & m)) return 0;
+    }
+    return 1;
+}
+
+static int net_is_private_addr(const NetAddr *a) {
+    if (a->family == AF_INET) {
+        const unsigned char *b = a->b;
+        return b[0] == 0 || b[0] == 10 || b[0] == 127 ||
+               (b[0] == 100 && (b[1] & 0xC0) == 64) ||
+               (b[0] == 169 && b[1] == 254) ||
+               (b[0] == 172 && (b[1] & 0xF0) == 16) ||
+               (b[0] == 192 && b[1] == 168);
+    }
+    static const unsigned char loopback[16] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1};
+    if (memcmp(a->b, loopback, 16) == 0) return 1;
+    if ((a->b[0] & 0xFE) == 0xFC) return 1;                     /* fc00::/7 */
+    if (a->b[0] == 0xFE && (a->b[1] & 0xC0) == 0x80) return 1;   /* fe80::/10 */
+    return 0;
+}
+
+/* ---- interfaces (netifaces / psutil) ---- */
+#ifndef _WIN32
+static char **net_if_names(int only_up, int *n_out) {
+    *n_out = 0;
+    struct ifaddrs *list = NULL;
+    if (getifaddrs(&list) != 0) return NULL;
+    char **names = NULL;
+    int n = 0, cap = 0;
+    for (struct ifaddrs *ifa = list; ifa; ifa = ifa->ifa_next) {
+        if (!ifa->ifa_name) continue;
+        if (only_up && !(ifa->ifa_flags & IFF_UP)) continue;
+        int seen = 0;
+        for (int i = 0; i < n && !seen; i++)
+            if (strcmp(names[i], ifa->ifa_name) == 0) seen = 1;
+        if (seen) continue;
+        if (n >= cap) { cap = cap ? cap * 2 : 8; names = xrealloc(names, sizeof(char *) * (size_t)cap); }
+        names[n++] = xstrdup(ifa->ifa_name);
+    }
+    freeifaddrs(list);
+    if (n > 1) qsort(names, (size_t)n, sizeof(char *), netty_cmp_str);
+    *n_out = n;
+    return names;
+}
+
+static int net_iface_exists(const char *name) {
+    struct ifaddrs *list = NULL;
+    if (getifaddrs(&list) != 0) return 0;
+    int found = 0;
+    for (struct ifaddrs *ifa = list; ifa && !found; ifa = ifa->ifa_next)
+        if (ifa->ifa_name && strcmp(ifa->ifa_name, name) == 0) found = 1;
+    freeifaddrs(list);
+    return found;
+}
+
+static Value net_iface_addresses(const char *name) {
+    if (!net_iface_exists(name)) {
+        char msg[256];
+        snprintf(msg, sizeof msg, "no network interface named '%s'", name);
+        netty_die("range", msg);
+    }
+    struct ifaddrs *list = NULL;
+    if (getifaddrs(&list) != 0) return netty_str_array(NULL, 0);
+    char **out = NULL;
+    int n = 0, cap = 0;
+    for (struct ifaddrs *ifa = list; ifa; ifa = ifa->ifa_next) {
+        if (!ifa->ifa_name || strcmp(ifa->ifa_name, name) != 0 || !ifa->ifa_addr) continue;
+        int fam = ifa->ifa_addr->sa_family;
+        if (fam != AF_INET && fam != AF_INET6) continue;
+        void *src = fam == AF_INET ? (void *)&((struct sockaddr_in *)ifa->ifa_addr)->sin_addr
+                                  : (void *)&((struct sockaddr_in6 *)ifa->ifa_addr)->sin6_addr;
+        char buf[INET6_ADDRSTRLEN];
+        if (!inet_ntop(fam, src, buf, sizeof buf)) continue;
+        int seen = 0;
+        for (int i = 0; i < n && !seen; i++)
+            if (strcmp(out[i], buf) == 0) seen = 1;
+        if (seen) continue;
+        if (n >= cap) { cap = cap ? cap * 2 : 8; out = xrealloc(out, sizeof(char *) * (size_t)cap); }
+        out[n++] = xstrdup(buf);
+    }
+    freeifaddrs(list);
+    if (n > 1) qsort(out, (size_t)n, sizeof(char *), netty_cmp_str);
+    return netty_str_array(out, n);
+}
+
+static char *net_iface_mac(const char *name) {
+    if (!net_iface_exists(name)) {
+        char msg[256];
+        snprintf(msg, sizeof msg, "no network interface named '%s'", name);
+        netty_die("range", msg);
+    }
+    struct ifaddrs *list = NULL;
+    if (getifaddrs(&list) != 0) return xstrdup("");
+    char *out = xstrdup("");
+    for (struct ifaddrs *ifa = list; ifa; ifa = ifa->ifa_next) {
+        if (!ifa->ifa_name || strcmp(ifa->ifa_name, name) != 0 || !ifa->ifa_addr) continue;
+#if defined(__linux__)
+        if (ifa->ifa_addr->sa_family == AF_PACKET) {
+            struct sockaddr_ll *ll = (struct sockaddr_ll *)ifa->ifa_addr;
+            int hn = ll->sll_halen > 8 ? 8 : ll->sll_halen;
+            StrBuf sb = {0};
+            for (int i = 0; i < hn; i++) {
+                if (i) sb_putc(&sb, ':');
+                char hx[4];
+                snprintf(hx, sizeof hx, "%02x", ll->sll_addr[i]);
+                sb_puts(&sb, hx);
+            }
+            free(out);
+            out = sb.buf ? sb.buf : xstrdup("");
+            break;
+        }
+#elif defined(__APPLE__)
+        if (ifa->ifa_addr->sa_family == AF_LINK) {
+            struct sockaddr_dl *dl = (struct sockaddr_dl *)ifa->ifa_addr;
+            if (dl->sdl_alen == 6) {
+                unsigned char *p = (unsigned char *)LLADDR(dl);
+                char buf[32];
+                snprintf(buf, sizeof buf, "%02x:%02x:%02x:%02x:%02x:%02x",
+                         p[0], p[1], p[2], p[3], p[4], p[5]);
+                free(out);
+                out = xstrdup(buf);
+                break;
+            }
+        }
+#endif
+    }
+    freeifaddrs(list);
+    return out;
+}
+
+static int net_iface_up(const char *name) {
+    struct ifaddrs *list = NULL;
+    if (getifaddrs(&list) != 0) return 0;
+    int up = 0;
+    for (struct ifaddrs *ifa = list; ifa; ifa = ifa->ifa_next)
+        if (ifa->ifa_name && strcmp(ifa->ifa_name, name) == 0 && (ifa->ifa_flags & IFF_UP)) up = 1;
+    freeifaddrs(list);
+    return up;
+}
+#else
+static char **net_if_names(int only_up, int *n_out) { (void)only_up; *n_out = 0; return NULL; }
+static Value net_iface_addresses(const char *name) { (void)name; return netty_str_array(NULL, 0); }
+static char *net_iface_mac(const char *name) { (void)name; return xstrdup(""); }
+static int net_iface_up(const char *name) { (void)name; return 0; }
+#endif
+
+/* ---- name resolution and connection probes (socket / asyncio) ---- */
+static Value netty_resolve_value(const char *host) {
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    int rc = getaddrinfo(host, NULL, &hints, &res);
+    if (rc != 0) {
+        char msg[512];
+        snprintf(msg, sizeof msg, "could not resolve '%s': %s", host, gai_strerror(rc));
+        netty_die("network", msg);
+    }
+    char **out = NULL;
+    int n = 0, cap = 0;
+    for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {
+        void *src = NULL;
+        if (ai->ai_family == AF_INET && ai->ai_addr)
+            src = (void *)&((struct sockaddr_in *)ai->ai_addr)->sin_addr;
+        else if (ai->ai_family == AF_INET6 && ai->ai_addr)
+            src = (void *)&((struct sockaddr_in6 *)ai->ai_addr)->sin6_addr;
+        if (!src) continue;
+        char buf[INET6_ADDRSTRLEN];
+        if (!inet_ntop(ai->ai_family, src, buf, sizeof buf)) continue;
+        int seen = 0;
+        for (int i = 0; i < n && !seen; i++)
+            if (strcmp(out[i], buf) == 0) seen = 1;
+        if (seen) continue;
+        if (n >= cap) { cap = cap ? cap * 2 : 8; out = xrealloc(out, sizeof(char *) * (size_t)cap); }
+        out[n++] = xstrdup(buf);
+    }
+    freeaddrinfo(res);
+    if (n > 1) qsort(out, (size_t)n, sizeof(char *), netty_cmp_str);
+    return netty_str_array(out, n);
+}
+
+static char *netty_reverse_name(const char *ip) {
+    struct sockaddr_storage ss;
+    socklen_t sl = sizeof ss;
+    memset(&ss, 0, sizeof ss);
+    if (inet_pton(AF_INET, ip, &((struct sockaddr_in *)&ss)->sin_addr) == 1) {
+        ((struct sockaddr_in *)&ss)->sin_family = AF_INET;
+        sl = sizeof(struct sockaddr_in);
+    } else if (inet_pton(AF_INET6, ip, &((struct sockaddr_in6 *)&ss)->sin6_addr) == 1) {
+        ((struct sockaddr_in6 *)&ss)->sin6_family = AF_INET6;
+        sl = sizeof(struct sockaddr_in6);
+    } else {
+        char msg[256];
+        snprintf(msg, sizeof msg, "'%s' is not an IP address", ip);
+        netty_die("parse", msg);
+    }
+    char host[NI_MAXHOST];
+    int rc = getnameinfo((struct sockaddr *)&ss, sl, host, sizeof host, NULL, 0, NI_NAMEREQD);
+    if (rc != 0) {
+        char msg[512];
+        snprintf(msg, sizeof msg, "could not reverse-resolve '%s': %s", ip, gai_strerror(rc));
+        netty_die("network", msg);
+    }
+    return xstrdup(host);
+}
+
+static int net_try_connect(const char *host, int64_t port, int64_t timeout_ms) {
+    if (port < 0 || port > 65535) return 0;
+    char service[16];
+    snprintf(service, sizeof service, "%lld", (long long)port);
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, service, &hints, &res) != 0) return 0;
+    int ok = 0;
+    for (struct addrinfo *ai = res; ai && !ok; ai = ai->ai_next) {
+        int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (fd < 0) continue;
+#ifndef _WIN32
+        int flags = fcntl(fd, F_GETFL, 0);
+        fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+        int rc = connect(fd, ai->ai_addr, ai->ai_addrlen);
+        if (rc == 0) ok = 1;
+        else if (errno == EINPROGRESS) {
+            struct pollfd pfd;
+            pfd.fd = fd; pfd.events = POLLOUT; pfd.revents = 0;
+            if (poll(&pfd, 1, (int)(timeout_ms > 0 ? timeout_ms : 1)) > 0) {
+                int soerr = 0;
+                socklen_t sl = sizeof soerr;
+                if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) == 0 && soerr == 0) ok = 1;
+            }
+        }
+#else
+        if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) ok = 1;
+#endif
+        close(fd);
+    }
+    freeaddrinfo(res);
+    return ok;
+}
+
+static char *netty_local_ip(void) {
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd >= 0) {
+        struct sockaddr_in dst;
+        memset(&dst, 0, sizeof dst);
+        dst.sin_family = AF_INET;
+        dst.sin_port = htons(80);
+        inet_pton(AF_INET, "8.8.8.8", &dst.sin_addr);
+        if (connect(fd, (struct sockaddr *)&dst, sizeof dst) == 0) {
+            struct sockaddr_in me;
+            socklen_t ml = sizeof me;
+            if (getsockname(fd, (struct sockaddr *)&me, &ml) == 0) {
+                char buf[INET_ADDRSTRLEN];
+                if (inet_ntop(AF_INET, &me.sin_addr, buf, sizeof buf)) {
+                    close(fd);
+                    return xstrdup(buf);
+                }
+            }
+        }
+        close(fd);
+    }
+    return xstrdup("127.0.0.1");
+}
+
+/* ---- packet captures (pyshark / pcapy / dpkt, no Wireshark) ---- */
+typedef struct {
+    int64_t packets;
+    int64_t bytes;
+    double duration;
+    double first_ts, last_ts;
+    int64_t counts[6];   /* tcp udp icmp icmpv6 arp other */
+} NetCapture;
+
+static const char *NETTY_PROTO_NAMES[6] = {"tcp", "udp", "icmp", "icmpv6", "arp", "other"};
+enum { NP_TCP, NP_UDP, NP_ICMP, NP_ICMPV6, NP_ARP, NP_OTHER };
+
+static uint32_t net_rd32(const unsigned char *b, int swap) {
+    uint32_t v = swap ? ((uint32_t)b[3] << 24 | (uint32_t)b[2] << 16 | (uint32_t)b[1] << 8 | b[0])
+                      : ((uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3]);
+    return v;
+}
+
+static void net_count_packet(NetCapture *c, uint32_t linktype, const unsigned char *p, int len) {
+    const unsigned char *ip = NULL;
+    int ethertype = -1;
+    if (linktype == 1 && len >= 14) { ethertype = (p[12] << 8) | p[13]; ip = p + 14; }
+    else if (linktype == 101) { ip = p; }
+    else if (linktype == 0 && len >= 4) { ip = p + 4; }
+    else if (linktype == 113 && len >= 16) { ethertype = (p[14] << 8) | p[15]; ip = p + 16; }
+    else { c->counts[NP_OTHER]++; return; }
+    if (ethertype == 0x0806) { c->counts[NP_ARP]++; return; }
+    if (!ip || len <= 0) { c->counts[NP_OTHER]++; return; }
+    int version = ip[0] >> 4;
+    if (version == 4) {
+        int proto = ip[9];
+        c->counts[proto == 6 ? NP_TCP : proto == 17 ? NP_UDP : proto == 1 ? NP_ICMP : NP_OTHER]++;
+    } else if (version == 6) {
+        int nh = ip[6];
+        c->counts[nh == 6 ? NP_TCP : nh == 17 ? NP_UDP : nh == 58 ? NP_ICMPV6 : NP_OTHER]++;
+    } else {
+        c->counts[NP_OTHER]++;
+    }
+}
+
+static void net_capture_parse(const char *path, NetCapture *c) {
+    memset(c, 0, sizeof *c);
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        char msg[512];
+        snprintf(msg, sizeof msg, "could not read capture '%s'", path);
+        netty_die("file", msg);
+    }
+    unsigned char gh[24];
+    if (fread(gh, 1, 24, f) != 24) {
+        fclose(f);
+        char msg[512];
+        snprintf(msg, sizeof msg, "'%s' is not a pcap capture (file too short)", path);
+        netty_die("parse", msg);
+    }
+    int swap, nano;
+    if (gh[0] == 0xa1 && gh[1] == 0xb2 && gh[2] == 0xc3 && gh[3] == 0xd4) { swap = 0; nano = 0; }
+    else if (gh[0] == 0xd4 && gh[1] == 0xc3 && gh[2] == 0xb2 && gh[3] == 0xa1) { swap = 1; nano = 0; }
+    else if (gh[0] == 0xa1 && gh[1] == 0xb2 && gh[2] == 0x3c && gh[3] == 0x4d) { swap = 0; nano = 1; }
+    else if (gh[0] == 0x4d && gh[1] == 0x3c && gh[2] == 0xb2 && gh[3] == 0xa1) { swap = 1; nano = 1; }
+    else {
+        fclose(f);
+        char msg[512];
+        snprintf(msg, sizeof msg, "'%s' is not a pcap capture (expected the pcap magic number)", path);
+        netty_die("parse", msg);
+    }
+    uint32_t linktype = net_rd32(gh + 20, swap);
+    unsigned char rh[16];
+    while (fread(rh, 1, 16, f) == 16) {
+        uint32_t ts_sec = net_rd32(rh, swap);
+        uint32_t ts_frac = net_rd32(rh + 4, swap);
+        uint32_t incl = net_rd32(rh + 8, swap);
+        uint32_t orig = net_rd32(rh + 12, swap);
+        if (incl > 16u * 1024 * 1024) break;   /* corrupt record */
+        unsigned char *pkt = xmalloc(incl ? incl : 1);
+        size_t got = fread(pkt, 1, incl, f);
+        if (got != incl) { free(pkt); break; }
+        double ts = (double)ts_sec + (double)ts_frac / (nano ? 1e9 : 1e6);
+        if (c->packets == 0) c->first_ts = ts;
+        c->last_ts = ts;
+        c->packets++;
+        c->bytes += orig;
+        net_count_packet(c, linktype, pkt, (int)incl);
+        free(pkt);
+    }
+    fclose(f);
+    c->duration = c->packets > 1 ? c->last_ts - c->first_ts : 0.0;
+}
+
+static Value netty_capture_protocols(const char *path) {
+    NetCapture c;
+    net_capture_parse(path, &c);
+    char **out = NULL;
+    int n = 0, cap = 0;
+    for (int i = 0; i < 6; i++) {
+        if (c.counts[i] == 0) continue;
+        char line[64];
+        snprintf(line, sizeof line, "%s %lld", NETTY_PROTO_NAMES[i], (long long)c.counts[i]);
+        if (n >= cap) { cap = cap ? cap * 2 : 8; out = xrealloc(out, sizeof(char *) * (size_t)cap); }
+        out[n++] = xstrdup(line);
+    }
+    if (n > 1) qsort(out, (size_t)n, sizeof(char *), netty_cmp_str);
+    return netty_str_array(out, n);
+}
+
+static char *rol_run_argv(char **argv, int line);   /* defined with the nmap runtime */
+
+/* ---- more of the netty surface: gateway, live system network state,
+ * packet parsing/crafting, capture decoding, nmap, service banners,
+ * parallel probing and binary (hex) conversion ------------------- */
+static char *netty_default_gateway(void) {
+#if defined(__linux__)
+    FILE *f = fopen("/proc/net/route", "r");
+    if (!f) return xstrdup("none");
+    char line[512];
+    char *best = NULL;
+    if (fgets(line, sizeof line, f)) {   /* header */
+        while (fgets(line, sizeof line, f)) {
+            char iface[64];
+            unsigned long dest = 0, gw = 0;
+            if (sscanf(line, "%63s %lx %lx", iface, &dest, &gw) != 3) continue;
+            if (dest != 0) continue;
+            struct in_addr a;
+            a.s_addr = (uint32_t)gw;
+            char buf[INET_ADDRSTRLEN];
+            inet_ntop(AF_INET, &a, buf, sizeof buf);
+            free(best);
+            best = xstrdup(buf);
+        }
+    }
+    fclose(f);
+    return best ? best : xstrdup("none");
+#else
+    FILE *f = popen("route -n get default 2>/dev/null | awk '/gateway:/{print $2}'", "r");
+    if (!f) return xstrdup("none");
+    char buf[128] = "";
+    if (!fgets(buf, sizeof buf, f)) buf[0] = '\0';
+    pclose(f);
+    buf[strcspn(buf, "\r\n")] = '\0';
+    return xstrdup(buf[0] ? buf : "none");
+#endif
+}
+
+/* One line per socket in /proc/net/{tcp,tcp6,udp,udp6}:
+ *   "tcp 127.0.0.1:8080 -> 10.0.0.5:54321 listen|established|..." */
+static char *net_proc_addr(const char *hex_addr, int family, int port) {
+    char buf[INET6_ADDRSTRLEN];
+    if (family == AF_INET) {
+        uint32_t raw = (uint32_t)strtoul(hex_addr, NULL, 16);
+        struct in_addr a;
+        a.s_addr = raw;   /* /proc stores network byte order in host hex */
+        inet_ntop(AF_INET, &a, buf, sizeof buf);
+    } else {
+        unsigned char b[16];
+        for (int i = 0; i < 16; i++) {
+            char part[3] = { hex_addr[i * 2], hex_addr[i * 2 + 1], 0 };
+            b[i] = (unsigned char)strtoul(part, NULL, 16);
+        }
+        inet_ntop(AF_INET6, b, buf, sizeof buf);
+    }
+    char out[INET6_ADDRSTRLEN + 16];
+    snprintf(out, sizeof out, "%s:%d", buf, port);
+    return xstrdup(out);
+}
+
+static char *net_tcp_state(int st) {
+    switch (st) {
+        case 1: return xstrdup("established");
+        case 2: return xstrdup("syn-sent");
+        case 3: return xstrdup("syn-recv");
+        case 4: return xstrdup("fin-wait-1");
+        case 5: return xstrdup("fin-wait-2");
+        case 6: return xstrdup("time-wait");
+        case 7: return xstrdup("closed");
+        case 8: return xstrdup("close-wait");
+        case 9: return xstrdup("last-ack");
+        case 10: return xstrdup("listen");
+        case 11: return xstrdup("closing");
+        default: return xstrdup("unknown");
+    }
+}
+
+static Value netty_connections(void) {
+    char **out = NULL;
+    int n = 0, cap = 0;
+#if defined(__linux__)
+    static const char *files[4] = { "/proc/net/tcp", "/proc/net/tcp6", "/proc/net/udp", "/proc/net/udp6" };
+    static const char *kinds[4] = { "tcp", "tcp", "udp", "udp" };
+    for (int fi = 0; fi < 4; fi++) {
+        FILE *f = fopen(files[fi], "r");
+        if (!f) continue;
+        int family = (fi % 2) ? AF_INET6 : AF_INET;
+        char line[512];
+        if (!fgets(line, sizeof line, f)) { fclose(f); continue; }
+        while (fgets(line, sizeof line, f)) {
+            char local[128], remote[128];
+            int st = 0;
+            if (sscanf(line, " %*d: %127s %127s %x", local, remote, &st) != 3) continue;
+            char *lhex = local, *rhex = remote;
+            char *lport = strchr(local, ':');
+            char *rport = strchr(remote, ':');
+            if (!lport || !rport) continue;
+            *lport++ = 0;
+            *rport++ = 0;
+            char *la = net_proc_addr(lhex, family, (int)strtol(lport, NULL, 16));
+            char *ra = net_proc_addr(rhex, family, (int)strtol(rport, NULL, 16));
+            char *state = fi < 2 ? net_tcp_state(st) : xstrdup("udp");
+            StrBuf sb = {0};
+            sb_puts(&sb, kinds[fi]);
+            sb_putc(&sb, ' ');
+            sb_puts(&sb, la);
+            sb_puts(&sb, " -> ");
+            sb_puts(&sb, ra);
+            sb_putc(&sb, ' ');
+            sb_puts(&sb, state);
+            free(la); free(ra); free(state);
+            if (n >= cap) { cap = cap ? cap * 2 : 16; out = xrealloc(out, sizeof(char *) * (size_t)cap); }
+            out[n++] = sb.buf ? sb.buf : xstrdup("");
+        }
+        fclose(f);
+    }
+#endif
+    if (n > 1) qsort(out, (size_t)n, sizeof(char *), netty_cmp_str);
+    return netty_str_array(out, n);
+}
+
+static int64_t netty_net_bytes(int sent) {
+    int64_t total = 0;
+#if defined(__linux__)
+    FILE *f = fopen("/proc/net/dev", "r");
+    if (!f) return 0;
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        char *colon = strchr(line, ':');
+        if (!colon) continue;
+        unsigned long long rx = 0, tx = 0;
+        if (sscanf(colon + 1, " %llu %*u %*u %*u %*u %*u %*u %*u %llu",
+                   &rx, &tx) != 2) continue;
+        total += (int64_t)(sent ? tx : rx);
+    }
+    fclose(f);
+#endif
+    return total;
+}
+
+/* Decode hex text (spaces, colons, 0x and newlines are ignored). */
+static int net_hex_decode(const char *hex, unsigned char **out, int *out_len) {
+    StrBuf clean = {0};
+    for (const char *p = hex ? hex : ""; *p; p++) {
+        if (*p == ' ' || *p == ':' || *p == '\n' || *p == '\t' || *p == '\r' || *p == '-') continue;
+        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) { p++; continue; }
+        if (!isxdigit((unsigned char)*p)) { free(clean.buf); return 0; }
+        sb_putc(&clean, *p);
+    }
+    if (!clean.buf || clean.len == 0 || clean.len % 2 != 0) { free(clean.buf); return 0; }
+    int n = (int)(clean.len / 2);
+    unsigned char *b = xmalloc((size_t)n);
+    for (int i = 0; i < n; i++) {
+        char part[3] = { clean.buf[i * 2], clean.buf[i * 2 + 1], 0 };
+        b[i] = (unsigned char)strtoul(part, NULL, 16);
+    }
+    free(clean.buf);
+    *out = b;
+    *out_len = n;
+    return 1;
+}
+
+static char *net_hex_encode(const unsigned char *b, int n) {
+    char *out = xmalloc((size_t)n * 2 + 1);
+    for (int i = 0; i < n; i++) sprintf(out + i * 2, "%02x", b[i]);
+    out[n * 2] = 0;
+    return out;
+}
+
+typedef struct {
+    int ok;
+    int version;
+    int proto;              /* 6 tcp, 17 udp, 1 icmp, 58 icmpv6, -1 other */
+    char src[INET6_ADDRSTRLEN], dst[INET6_ADDRSTRLEN];
+    int sport, dport;
+    int ttl;
+    int len;
+} NetPkt;
+
+static int net_parse_packet(const unsigned char *p, int len, NetPkt *pk) {
+    memset(pk, 0, sizeof *pk);
+    pk->sport = pk->dport = -1;
+    pk->proto = -1;
+    const unsigned char *ip = p;
+    int iplen = len;
+    if (len >= 14 && (p[12] == 0x08 && (p[13] == 0x00 || p[13] == 0x06))) { ip = p + 14; iplen = len - 14; }
+    if (iplen < 1) return 0;
+    int version = ip[0] >> 4;
+    if (version == 4) {
+        if (iplen < 20) return 0;
+        int hlen = (ip[0] & 0xF) * 4;
+        if (hlen < 20 || hlen > iplen) return 0;
+        inet_ntop(AF_INET, ip + 12, pk->src, sizeof pk->src);
+        inet_ntop(AF_INET, ip + 16, pk->dst, sizeof pk->dst);
+        pk->ttl = ip[8];
+        pk->proto = ip[9];
+        pk->len = (ip[2] << 8) | ip[3];
+        const unsigned char *l4 = ip + hlen;
+        int l4len = iplen - hlen;
+        if ((pk->proto == 6 || pk->proto == 17) && l4len >= 4) {
+            pk->sport = (l4[0] << 8) | l4[1];
+            pk->dport = (l4[2] << 8) | l4[3];
+        }
+    } else if (version == 6) {
+        if (iplen < 40) return 0;
+        inet_ntop(AF_INET6, ip + 8, pk->src, sizeof pk->src);
+        inet_ntop(AF_INET6, ip + 24, pk->dst, sizeof pk->dst);
+        pk->ttl = ip[7];
+        pk->proto = ip[6];
+        pk->len = 40 + ((ip[4] << 8) | ip[5]);
+        const unsigned char *l4 = ip + 40;
+        int l4len = iplen - 40;
+        if ((pk->proto == 6 || pk->proto == 17) && l4len >= 4) {
+            pk->sport = (l4[0] << 8) | l4[1];
+            pk->dport = (l4[2] << 8) | l4[3];
+        }
+    } else {
+        return 0;
+    }
+    pk->version = version;
+    pk->ok = 1;
+    return 1;
+}
+
+static const char *net_proto_name(int proto) {
+    switch (proto) {
+        case 6: return "tcp";
+        case 17: return "udp";
+        case 1: return "icmp";
+        case 58: return "icmpv6";
+        case 2: return "igmp";
+        case 47: return "gre";
+        case 50: return "esp";
+        case 51: return "ah";
+        case 89: return "ospf";
+        default: return "other";
+    }
+}
+
+static char *net_packet_summary(const char *hex) {
+    unsigned char *b = NULL;
+    int n = 0;
+    if (!net_hex_decode(hex, &b, &n))
+        netty_die("parse", "could not read the packet (write its bytes as hex, e.g. \"4500003c...\")");
+    NetPkt pk;
+    int ok = net_parse_packet(b, n, &pk);
+    free(b);
+    if (!ok) netty_die("parse", "the bytes are not an IPv4 or IPv6 packet");
+    StrBuf sb = {0};
+    sb_puts(&sb, pk.version == 4 ? "ipv4" : "ipv6");
+    sb_putc(&sb, ' ');
+    sb_puts(&sb, net_proto_name(pk.proto));
+    sb_putc(&sb, ' ');
+    sb_puts(&sb, pk.src);
+    if (pk.sport >= 0) {
+        char buf[32];
+        snprintf(buf, sizeof buf, ":%d", pk.sport);
+        sb_puts(&sb, buf);
+    }
+    sb_puts(&sb, " -> ");
+    sb_puts(&sb, pk.dst);
+    if (pk.dport >= 0) {
+        char buf[32];
+        snprintf(buf, sizeof buf, ":%d", pk.dport);
+        sb_puts(&sb, buf);
+    }
+    char tail[96];
+    snprintf(tail, sizeof tail, " ttl=%d len=%d", pk.ttl, pk.len);
+    sb_puts(&sb, tail);
+    return sb.buf ? sb.buf : xstrdup("");
+}
+
+static char *net_packet_field(const char *hex, const char *field) {
+    unsigned char *b = NULL;
+    int n = 0;
+    if (!net_hex_decode(hex, &b, &n))
+        netty_die("parse", "could not read the packet (write its bytes as hex, e.g. \"4500003c...\")");
+    NetPkt pk;
+    int ok = net_parse_packet(b, n, &pk);
+    free(b);
+    if (!ok) netty_die("parse", "the bytes are not an IPv4 or IPv6 packet");
+    char buf[64];
+    if (strcmp(field, "version") == 0) { snprintf(buf, sizeof buf, "%d", pk.version); return xstrdup(buf); }
+    if (strcmp(field, "src") == 0 || strcmp(field, "source") == 0) return xstrdup(pk.src);
+    if (strcmp(field, "dst") == 0 || strcmp(field, "destination") == 0) return xstrdup(pk.dst);
+    if (strcmp(field, "sport") == 0 || strcmp(field, "source port") == 0) { snprintf(buf, sizeof buf, "%d", pk.sport); return xstrdup(buf); }
+    if (strcmp(field, "dport") == 0 || strcmp(field, "destination port") == 0) { snprintf(buf, sizeof buf, "%d", pk.dport); return xstrdup(buf); }
+    if (strcmp(field, "proto") == 0 || strcmp(field, "protocol") == 0) return xstrdup(net_proto_name(pk.proto));
+    if (strcmp(field, "ttl") == 0) { snprintf(buf, sizeof buf, "%d", pk.ttl); return xstrdup(buf); }
+    if (strcmp(field, "len") == 0 || strcmp(field, "length") == 0) { snprintf(buf, sizeof buf, "%d", pk.len); return xstrdup(buf); }
+    netty_die("range", "unknown packet field (use src, dst, sport, dport, proto, version, ttl or len)");
+    return xstrdup("");
+}
+
+static uint16_t net_checksum(const unsigned char *b, int n) {
+    uint32_t sum = 0;
+    for (int i = 0; i + 1 < n; i += 2) sum += ((uint32_t)b[i] << 8) | b[i + 1];
+    if (n & 1) sum += (uint32_t)b[n - 1] << 8;
+    while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
+    return (uint16_t)~sum;
+}
+
+/* Craft an IPv4/UDP datagram; returns hex text. */
+static char *net_craft_udp(const char *src, const char *dst, int sport, int dport, const char *payload) {
+    struct in_addr sa, da;
+    if (inet_pton(AF_INET, src, &sa) != 1 || inet_pton(AF_INET, dst, &da) != 1)
+        netty_die("parse", "crafting a UDP packet needs IPv4 source and destination addresses");
+    if (sport < 0 || sport > 65535 || dport < 0 || dport > 65535)
+        netty_die("range", "ports must be between 0 and 65535");
+    size_t plen = strlen(payload);
+    int udp_len = 8 + (int)plen;
+    int total = 20 + udp_len;
+    unsigned char *b = xmalloc((size_t)total);
+    memset(b, 0, (size_t)total);
+    b[0] = 0x45;
+    b[2] = (unsigned char)(total >> 8); b[3] = (unsigned char)(total & 0xFF);
+    b[4] = (unsigned char)(total >> 8); b[5] = (unsigned char)(total & 0xFF);   /* id */
+    b[8] = 64;
+    b[9] = 17;
+    memcpy(b + 12, &sa, 4);
+    memcpy(b + 16, &da, 4);
+    uint16_t ipc = net_checksum(b, 20);
+    b[10] = (unsigned char)(ipc >> 8); b[11] = (unsigned char)(ipc & 0xFF);
+    unsigned char *u = b + 20;
+    u[0] = (unsigned char)(sport >> 8); u[1] = (unsigned char)(sport & 0xFF);
+    u[2] = (unsigned char)(dport >> 8); u[3] = (unsigned char)(dport & 0xFF);
+    u[4] = (unsigned char)(udp_len >> 8); u[5] = (unsigned char)(udp_len & 0xFF);
+    memcpy(u + 8, payload, plen);
+    /* UDP checksum with pseudo header */
+    int ph_len = 12 + udp_len;
+    unsigned char *ph = xmalloc((size_t)ph_len);
+    memset(ph, 0, (size_t)ph_len);
+    memcpy(ph, &sa, 4);
+    memcpy(ph + 4, &da, 4);
+    ph[9] = 17;
+    ph[11] = (unsigned char)(udp_len & 0xFF);
+    ph[10] = (unsigned char)(udp_len >> 8);
+    memcpy(ph + 12, u, (size_t)udp_len);
+    uint16_t uc = net_checksum(ph, ph_len);
+    free(ph);
+    if (uc == 0) uc = 0xFFFF;
+    u[6] = (unsigned char)(uc >> 8); u[7] = (unsigned char)(uc & 0xFF);
+    char *hex = net_hex_encode(b, total);
+    free(b);
+    return hex;
+}
+
+static char *net_craft_icmp(const char *src, const char *dst, int ident, int seq, const char *payload) {
+    struct in_addr sa, da;
+    if (inet_pton(AF_INET, src, &sa) != 1 || inet_pton(AF_INET, dst, &da) != 1)
+        netty_die("parse", "crafting an ICMP packet needs IPv4 source and destination addresses");
+    size_t plen = strlen(payload);
+    int icmp_len = 8 + (int)plen;
+    int total = 20 + icmp_len;
+    unsigned char *b = xmalloc((size_t)total);
+    memset(b, 0, (size_t)total);
+    b[0] = 0x45;
+    b[2] = (unsigned char)(total >> 8); b[3] = (unsigned char)(total & 0xFF);
+    b[8] = 64;
+    b[9] = 1;
+    memcpy(b + 12, &sa, 4);
+    memcpy(b + 16, &da, 4);
+    uint16_t ipc = net_checksum(b, 20);
+    b[10] = (unsigned char)(ipc >> 8); b[11] = (unsigned char)(ipc & 0xFF);
+    unsigned char *ic = b + 20;
+    ic[0] = 8;   /* echo request */
+    ic[4] = (unsigned char)(ident >> 8); ic[5] = (unsigned char)(ident & 0xFF);
+    ic[6] = (unsigned char)(seq >> 8); ic[7] = (unsigned char)(seq & 0xFF);
+    memcpy(ic + 8, payload, plen);
+    uint16_t cc = net_checksum(ic, icmp_len);
+    ic[2] = (unsigned char)(cc >> 8); ic[3] = (unsigned char)(cc & 0xFF);
+    char *hex = net_hex_encode(b, total);
+    free(b);
+    return hex;
+}
+
+/* Per-packet lines from a pcap file ("<n> <proto> <src>[:port] -> <dst>[:port] len=<n>"),
+ * optionally only packets of one protocol ("tcp"/"udp"/"icmp"/"arp"/"" for all). */
+static Value netty_capture_lines(const char *path, const char *filter) {
+    char **out = NULL;
+    int n = 0, cap = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        char msg[512];
+        snprintf(msg, sizeof msg, "could not read capture '%s'", path);
+        netty_die("file", msg);
+    }
+    unsigned char gh[24];
+    if (fread(gh, 1, 24, f) != 24) {
+        fclose(f);
+        char msg[512];
+        snprintf(msg, sizeof msg, "'%s' is not a pcap capture (file too short)", path);
+        netty_die("parse", msg);
+    }
+    int swap;
+    if (gh[0] == 0xa1 && gh[1] == 0xb2 && gh[2] == 0xc3 && gh[3] == 0xd4) swap = 0;
+    else if (gh[0] == 0xd4 && gh[1] == 0xc3 && gh[2] == 0xb2 && gh[3] == 0xa1) swap = 1;
+    else if (gh[0] == 0xa1 && gh[1] == 0xb2 && gh[2] == 0x3c && gh[3] == 0x4d) swap = 0;
+    else if (gh[0] == 0x4d && gh[1] == 0x3c && gh[2] == 0xb2 && gh[3] == 0xa1) swap = 1;
+    else {
+        fclose(f);
+        char msg[512];
+        snprintf(msg, sizeof msg, "'%s' is not a pcap capture (expected the pcap magic number)", path);
+        netty_die("parse", msg);
+    }
+    uint32_t linktype = net_rd32(gh + 20, swap);
+    unsigned char rh[16];
+    int64_t idx = 0;
+    while (fread(rh, 1, 16, f) == 16) {
+        uint32_t incl = net_rd32(rh + 8, swap);
+        uint32_t orig = net_rd32(rh + 12, swap);
+        if (incl > 16u * 1024 * 1024) break;
+        unsigned char *pkt = xmalloc(incl ? incl : 1);
+        size_t got = fread(pkt, 1, incl, f);
+        if (got != incl) { free(pkt); break; }
+        idx++;
+        NetPkt pk;
+        int ok = net_parse_packet(pkt, (int)incl, &pk);
+        const char *pname = ok ? net_proto_name(pk.proto) : (linktype == 1 && incl >= 14 && pkt[12] == 0x08 && pkt[13] == 0x06) ? "arp" : "other";
+        if (filter && filter[0] && strcmp(filter, pname) != 0) { free(pkt); continue; }
+        StrBuf sb = {0};
+        char buf[64];
+        snprintf(buf, sizeof buf, "%lld ", (long long)idx);
+        sb_puts(&sb, buf);
+        sb_puts(&sb, pname);
+        sb_putc(&sb, ' ');
+        if (ok) {
+            sb_puts(&sb, pk.src);
+            if (pk.sport >= 0) { snprintf(buf, sizeof buf, ":%d", pk.sport); sb_puts(&sb, buf); }
+            sb_puts(&sb, " -> ");
+            sb_puts(&sb, pk.dst);
+            if (pk.dport >= 0) { snprintf(buf, sizeof buf, ":%d", pk.dport); sb_puts(&sb, buf); }
+        } else {
+            sb_puts(&sb, "? -> ?");
+        }
+        snprintf(buf, sizeof buf, " len=%u", (unsigned)orig);
+        sb_puts(&sb, buf);
+        free(pkt);
+        if (n >= cap) { cap = cap ? cap * 2 : 16; out = xrealloc(out, sizeof(char *) * (size_t)cap); }
+        out[n++] = sb.buf ? sb.buf : xstrdup("");
+    }
+    fclose(f);
+    return netty_str_array(out, n);
+}
+
+/* Run nmap (argv built from split words + target) and return its output. */
+static char *netty_nmap(const char *target, const char *argtext) {
+    char **argv = NULL;
+    int argc = 0, cap = 0;
+    const char *base = "nmap";
+    if (argc >= cap) { cap = 8; argv = xrealloc(argv, sizeof(char *) * (size_t)cap); }
+    argv[argc++] = xstrdup(base);
+    char *copy = xstrdup(argtext ? argtext : "");
+    for (char *tok = strtok(copy, " "); tok; tok = strtok(NULL, " ")) {
+        if (argc + 2 >= cap) { cap *= 2; argv = xrealloc(argv, sizeof(char *) * (size_t)cap); }
+        argv[argc++] = xstrdup(tok);
+    }
+    argv[argc++] = xstrdup(target);
+    argv[argc] = NULL;
+    free(copy);
+    char *out = rol_run_argv(argv, 0);
+    for (int i = 0; i < argc; i++) free(argv[i]);
+    free(argv);
+    return out;
+}
+
+/* Connect and read up to 4 KiB of service banner (HTTP, SSH, SMTP...). */
+static char *netty_banner(const char *host, int64_t port, int64_t timeout_ms) {
+    if (port <= 0 || port > 65535) netty_die("range", "banner port must be between 1 and 65535");
+    char service[16];
+    snprintf(service, sizeof service, "%lld", (long long)port);
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, service, &hints, &res) != 0) return xstrdup("");
+    char *out = NULL;
+    for (struct addrinfo *ai = res; ai && !out; ai = ai->ai_next) {
+        int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (fd < 0) continue;
+        struct timeval tv;
+        tv.tv_sec = (long)(timeout_ms / 1000);
+        tv.tv_usec = (long)((timeout_ms % 1000) * 1000);
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+        if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) {
+            char buf[4097];
+            ssize_t n = recv(fd, buf, sizeof buf - 1, 0);
+            if (n <= 0) {
+                /* Some services answer only after a request: try a plain GET. */
+                const char *probe = "GET / HTTP/1.0\r\nHost: localhost\r\n\r\n";
+                send(fd, probe, strlen(probe), MSG_NOSIGNAL);
+                n = recv(fd, buf, sizeof buf - 1, 0);
+            }
+            if (n > 0) {
+                buf[n] = 0;
+                while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == ' ')) buf[--n] = 0;
+                out = xstrdup(buf);
+            } else {
+                out = xstrdup("");
+            }
+        }
+        close(fd);
+    }
+    freeaddrinfo(res);
+    return out ? out : xstrdup("");
+}
+
+/* Probe a port range with a small thread pool (asyncio's gather, in C). */
+typedef struct {
+    const char *host;
+    int64_t next, last;
+    pthread_mutex_t mu;
+    int64_t *open;
+    int n, cap;
+} NettyScanJob;
+
+static void *netty_scan_worker(void *arg) {
+    NettyScanJob *job = (NettyScanJob *)arg;
+    for (;;) {
+        pthread_mutex_lock(&job->mu);
+        int64_t port = job->next++;
+        pthread_mutex_unlock(&job->mu);
+        if (port > job->last) break;
+        if (!net_try_connect(job->host, port, 200)) continue;
+        pthread_mutex_lock(&job->mu);
+        if (job->n >= job->cap) { job->cap = job->cap ? job->cap * 2 : 8; job->open = xrealloc(job->open, sizeof(int64_t) * (size_t)job->cap); }
+        job->open[job->n++] = port;
+        pthread_mutex_unlock(&job->mu);
+    }
+    return NULL;
+}
+
+static Value netty_scan_parallel(const char *host, int64_t first, int64_t last, int workers) {
+    if (first < 0 || last > 65535 || first > last)
+        netty_die("range", "port range must be inside 0..65535, first <= last");
+    if (workers < 1) workers = 1;
+    if (workers > 64) workers = 64;
+    NettyScanJob job;
+    memset(&job, 0, sizeof job);
+    job.host = host;
+    job.next = first;
+    job.last = last;
+    pthread_mutex_init(&job.mu, NULL);
+    pthread_t *th = xmalloc(sizeof(pthread_t) * (size_t)workers);
+    for (int i = 0; i < workers; i++) pthread_create(&th[i], NULL, netty_scan_worker, &job);
+    for (int i = 0; i < workers; i++) pthread_join(th[i], NULL);
+    pthread_mutex_destroy(&job.mu);
+    free(th);
+    if (job.n > 1) {
+        for (int i = 1; i < job.n; i++)
+            for (int j = i; j > 0 && job.open[j - 1] > job.open[j]; j--) {
+                int64_t tmp = job.open[j]; job.open[j] = job.open[j - 1]; job.open[j - 1] = tmp;
+            }
+    }
+    return netty_int_array(job.open, job.n);
+}
+
+static int is_netty_builtin(const char *name) {
+    static const char *names[] = {
+        "network_interfaces", "all_interfaces", "interface_addresses", "interface_mac",
+        "interface_up", "parse_ipv4", "ip_version", "is_ip", "ip_is_private",
+        "ip_to_int", "int_to_ip", "cidr_network", "cidr_broadcast", "cidr_prefix",
+        "cidr_count", "in_subnet", "resolve", "reverse_name", "can_connect",
+        "port_open", "local_ip", "capture_packets", "capture_bytes",
+        "capture_duration", "capture_protocols",
+        "default_gateway", "connections", "bytes_sent", "bytes_received",
+        "is_loopback", "is_multicast", "hostmask", "hex_of", "text_of",
+        "packet_summary", "packet_field", "craft_udp", "craft_icmp",
+        "packets_of_capture", "analyze_capture", "nmap_scan", "banner_grab",
+        "scan_parallel", NULL
+    };
+    for (int i = 0; names[i]; i++)
+        if (strcmp(name, names[i]) == 0) return 1;
+    return 0;
+}
+
+static char *netty_arg_string(Expr *a, Frame *fr, const char *fname, int line) {
+    Value v = eval_expr(a, fr);
+    char *s = xstrdup(io_string_arg(&v, fname, line));
+    val_free(&v);
+    return s;
+}
+
+static int64_t netty_arg_int(Expr *a, Frame *fr, const char *fname, int line) {
+    Value v = eval_expr(a, fr);
+    if (v.type == VT_JSON) {
+        Value cv = json_convert_to(&v, "i64", line);
+        val_free(&v);
+        v = cv;
+    }
+    if (v.type != VT_INT && v.type != VT_CHAR && v.type != VT_FLOAT)
+        fail_at_code(4, line, "error[type]: %s expects an integer, got %s", fname, val_type_name(v.type));
+    int64_t x = v.type == VT_FLOAT ? (int64_t)v.f : v.i;
+    val_free(&v);
+    return x;
+}
+
+static Value eval_netty_call(Expr *e, Frame *fr) {
+    const char *name = e->name;
+    int line = e->line;
+    int want = (strcmp(name, "network_interfaces") == 0 || strcmp(name, "all_interfaces") == 0 ||
+                strcmp(name, "local_ip") == 0 || strcmp(name, "default_gateway") == 0 ||
+                strcmp(name, "connections") == 0 || strcmp(name, "bytes_sent") == 0 ||
+                strcmp(name, "bytes_received") == 0) ? 0
+             : strcmp(name, "can_connect") == 0 ? 3
+             : strcmp(name, "scan_parallel") == 0 ? 4
+             : (strcmp(name, "craft_udp") == 0 || strcmp(name, "craft_icmp") == 0) ? 5
+             : (strcmp(name, "in_subnet") == 0 || strcmp(name, "port_open") == 0 ||
+                strcmp(name, "packet_field") == 0 || strcmp(name, "nmap_scan") == 0 ||
+                strcmp(name, "banner_grab") == 0) ? 2 : 1;
+    io_check_argc(name, e->argc, want, line);
+    if (strcmp(name, "default_gateway") == 0) return val_string_take(netty_default_gateway());
+    if (strcmp(name, "connections") == 0) return netty_connections();
+    if (strcmp(name, "bytes_sent") == 0) return val_int(netty_net_bytes(1));
+    if (strcmp(name, "bytes_received") == 0) return val_int(netty_net_bytes(0));
+    if (strcmp(name, "network_interfaces") == 0 || strcmp(name, "all_interfaces") == 0) {
+        int n = 0;
+        char **names = net_if_names(strcmp(name, "network_interfaces") == 0, &n);
+        return netty_str_array(names, n);
+    }
+    if (strcmp(name, "local_ip") == 0) return val_string_take(netty_local_ip());
+    if (strcmp(name, "int_to_ip") == 0) {
+        /* the argument is an integer, not a string */
+        Value iv = eval_expr(e->args[0], fr);
+        if (iv.type == VT_JSON) { Value cv = json_convert_to(&iv, "i64", line); val_free(&iv); iv = cv; }
+        if (iv.type != VT_INT && iv.type != VT_CHAR && iv.type != VT_FLOAT)
+            fail_at_code(4, line, "error[type]: int_to_ip expects an integer, got %s", val_type_name(iv.type));
+        int64_t n = iv.type == VT_FLOAT ? (int64_t)iv.f : iv.i;
+        val_free(&iv);
+        if (n < 0 || n > 4294967295LL)
+            netty_die("range", "int_to_ip needs a number between 0 and 4294967295");
+        struct in_addr ia;
+        ia.s_addr = htonl((uint32_t)n);
+        char buf[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &ia, buf, sizeof buf);
+        return val_string_take(xstrdup(buf));
+    }
+    if (strcmp(name, "craft_udp") == 0) {
+        char *src = netty_arg_string(e->args[0], fr, name, line);
+        char *dst = netty_arg_string(e->args[1], fr, name, line);
+        int64_t sport = netty_arg_int(e->args[2], fr, name, line);
+        int64_t dport = netty_arg_int(e->args[3], fr, name, line);
+        char *payload = netty_arg_string(e->args[4], fr, name, line);
+        char *hex = net_craft_udp(src, dst, (int)sport, (int)dport, payload);
+        free(src); free(dst); free(payload);
+        return val_string_take(hex);
+    }
+    if (strcmp(name, "craft_icmp") == 0) {
+        char *src = netty_arg_string(e->args[0], fr, name, line);
+        char *dst = netty_arg_string(e->args[1], fr, name, line);
+        int64_t ident = netty_arg_int(e->args[2], fr, name, line);
+        int64_t seq = netty_arg_int(e->args[3], fr, name, line);
+        char *payload = netty_arg_string(e->args[4], fr, name, line);
+        char *hex = net_craft_icmp(src, dst, (int)ident, (int)seq, payload);
+        free(src); free(dst); free(payload);
+        return val_string_take(hex);
+    }
+    char *a0 = netty_arg_string(e->args[0], fr, name, line);
+    if (strcmp(name, "is_loopback") == 0 || strcmp(name, "is_multicast") == 0) {
+        NetAddr a;
+        int ok = net_parse_addr(a0, &a);
+        int yes = 0;
+        if (ok && a.family == AF_INET) {
+            if (strcmp(name, "is_loopback") == 0) yes = a.b[0] == 127;
+            else yes = a.b[0] >= 224 && a.b[0] <= 239;
+        } else if (ok) {
+            static const unsigned char lo[16] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1};
+            if (strcmp(name, "is_loopback") == 0) yes = memcmp(a.b, lo, 16) == 0;
+            else yes = a.b[0] == 0xFF;
+        }
+        free(a0);
+        return val_bool(yes);
+    }
+    if (strcmp(name, "hostmask") == 0) {
+        NetAddr a;
+        if (!net_parse_addr(a0, &a)) {
+            char msg[512];
+            snprintf(msg, sizeof msg, "could not parse '%s' as an address or subnet (write 10.0.0.0/8)", a0);
+            netty_die("parse", msg);
+        }
+        free(a0);
+        int size = net_family_size(a.family);
+        NetAddr hm = a;
+        for (int i = 0; i < size; i++) {
+            int keep = a.prefix - i * 8;
+            unsigned char mask_byte = keep >= 8 ? 0xFF : keep <= 0 ? 0 : (unsigned char)(0xFF << (8 - keep));
+            hm.b[i] = (unsigned char)~mask_byte;
+        }
+        return val_string_take(net_addr_text(&hm));
+    }
+    if (strcmp(name, "hex_of") == 0) {
+        int n = (int)strlen(a0);
+        char *hex = net_hex_encode((const unsigned char *)a0, n);
+        free(a0);
+        return val_string_take(hex);
+    }
+    if (strcmp(name, "text_of") == 0) {
+        unsigned char *b = NULL;
+        int n = 0;
+        if (!net_hex_decode(a0, &b, &n)) {
+            free(a0);
+            netty_die("parse", "text_of needs hex bytes (an even number of hex digits)");
+        }
+        char *text = xmalloc((size_t)n + 1);
+        memcpy(text, b, (size_t)n);
+        text[n] = 0;
+        free(b);
+        free(a0);
+        return val_string_take(text);
+    }
+    if (strcmp(name, "packet_summary") == 0) {
+        char *summary = net_packet_summary(a0);
+        free(a0);
+        return val_string_take(summary);
+    }
+    if (strcmp(name, "packets_of_capture") == 0) {
+        Value v = netty_capture_lines(a0, NULL);
+        free(a0);
+        return v;
+    }
+    if (strcmp(name, "analyze_capture") == 0) {
+        NetCapture c;
+        net_capture_parse(a0, &c);
+        char *path_copy = xstrdup(a0);
+        free(a0);
+        char **out = NULL;
+        int n = 0, cap = 0;
+        char buf[96];
+        snprintf(buf, sizeof buf, "packets %lld", (long long)c.packets);
+        out = xrealloc(out, sizeof(char *) * 16); cap = 16; out[n++] = xstrdup(buf);
+        snprintf(buf, sizeof buf, "bytes %lld", (long long)c.bytes);
+        out[n++] = xstrdup(buf);
+        snprintf(buf, sizeof buf, "duration %.6f", c.duration);
+        out[n++] = xstrdup(buf);
+        for (int i = 0; i < 6; i++) {
+            if (c.counts[i] == 0) continue;
+            snprintf(buf, sizeof buf, "%s %lld", NETTY_PROTO_NAMES[i], (long long)c.counts[i]);
+            out[n++] = xstrdup(buf);
+        }
+        free(path_copy);
+        return netty_str_array(out, n);
+    }
+    if (strcmp(name, "nmap_scan") == 0) {
+        char *args = netty_arg_string(e->args[1], fr, name, line);
+        char *out = netty_nmap(a0, args);
+        free(a0); free(args);
+        return val_string_take(out);
+    }
+    if (strcmp(name, "banner_grab") == 0) {
+        int64_t port = netty_arg_int(e->args[1], fr, name, line);
+        char *txt = netty_banner(a0, port, 500);
+        free(a0);
+        return val_string_take(txt);
+    }
+    if (strcmp(name, "scan_parallel") == 0) {
+        int64_t first = netty_arg_int(e->args[1], fr, name, line);
+        int64_t last = netty_arg_int(e->args[2], fr, name, line);
+        int64_t workers = netty_arg_int(e->args[3], fr, name, line);
+        Value v = netty_scan_parallel(a0, first, last, (int)workers);
+        free(a0);
+        return v;
+    }
+    if (strcmp(name, "interface_addresses") == 0) {
+        Value v = net_iface_addresses(a0);
+        free(a0);
+        return v;
+    }
+    if (strcmp(name, "interface_mac") == 0) {
+        char *mac = net_iface_mac(a0);
+        free(a0);
+        return val_string_take(mac);
+    }
+    if (strcmp(name, "interface_up") == 0) {
+        int up = net_iface_up(a0);
+        free(a0);
+        return val_bool(up);
+    }
+    if (strcmp(name, "resolve") == 0) {
+        Value v = netty_resolve_value(a0);
+        free(a0);
+        return v;
+    }
+    if (strcmp(name, "reverse_name") == 0) {
+        char *h = netty_reverse_name(a0);
+        free(a0);
+        return val_string_take(h);
+    }
+    if (strcmp(name, "parse_ipv4") == 0 || strcmp(name, "ip_to_int") == 0) {
+        struct in_addr ia;
+        unsigned char q[4];
+        if (net_fast_ipv4(a0, q)) {
+            int64_t v = ((int64_t)q[0] << 24) | ((int64_t)q[1] << 16) | ((int64_t)q[2] << 8) | q[3];
+            free(a0);
+            return val_int(v);
+        }
+        if (inet_pton(AF_INET, a0, &ia) != 1) {
+            char msg[512];
+            snprintf(msg, sizeof msg, "could not parse '%s' as an IPv4 address", a0);
+            netty_die("parse", msg);
+        }
+        int64_t v = (int64_t)ntohl(ia.s_addr);
+        free(a0);
+        return val_int(v);
+    }
+    if (strcmp(name, "ip_version") == 0) {
+        unsigned char tmp[16];
+        int v = inet_pton(AF_INET, a0, tmp) == 1 ? 4 : inet_pton(AF_INET6, a0, tmp) == 1 ? 6 : 0;
+        free(a0);
+        return val_int(v);
+    }
+    if (strcmp(name, "is_ip") == 0) {
+        unsigned char tmp[16];
+        int ok = inet_pton(AF_INET, a0, tmp) == 1 || inet_pton(AF_INET6, a0, tmp) == 1;
+        free(a0);
+        return val_bool(ok);
+    }
+    if (strcmp(name, "ip_is_private") == 0) {
+        NetAddr a;
+        int priv = net_parse_addr(a0, &a) && net_is_private_addr(&a);
+        free(a0);
+        return val_bool(priv);
+    }
+    if (strcmp(name, "cidr_network") == 0 || strcmp(name, "cidr_broadcast") == 0 ||
+        strcmp(name, "cidr_prefix") == 0 || strcmp(name, "cidr_count") == 0) {
+        NetAddr a;
+        if (!net_parse_addr(a0, &a)) {
+            char msg[512];
+            snprintf(msg, sizeof msg, "could not parse '%s' as an address or subnet (write 10.0.0.0/8)", a0);
+            netty_die("parse", msg);
+        }
+        free(a0);
+        if (strcmp(name, "cidr_prefix") == 0) return val_int(a.prefix);
+        int size = net_family_size(a.family);
+        if (strcmp(name, "cidr_count") == 0) {
+            int host_bits = size * 8 - a.prefix;
+            if (host_bits > 62) {
+                netty_die("range", "this subnet has too many addresses to count in a 64-bit number");
+            }
+            return val_int(host_bits >= 63 ? INT64_MAX : (int64_t)(1ULL << host_bits));
+        }
+        if (strcmp(name, "cidr_broadcast") == 0) {
+            for (int i = 0; i < size; i++) {
+                int keep = a.prefix - i * 8;
+                if (keep >= 8) continue;
+                a.b[i] |= keep <= 0 ? 0xFF : (unsigned char)(0xFF >> keep);
+            }
+        } else {
+            net_mask(&a);
+        }
+        return val_string_take(net_addr_text(&a));
+    }
+    if (strcmp(name, "in_subnet") == 0) {
+        char *a1 = netty_arg_string(e->args[1], fr, name, line);
+        int inside = net_in_subnet_addr(a0, a1);
+        free(a0); free(a1);
+        return val_bool(inside);
+    }
+    if (strcmp(name, "packet_field") == 0) {
+        char *field = netty_arg_string(e->args[1], fr, name, line);
+        char *v = net_packet_field(a0, field);
+        free(a0); free(field);
+        return val_string_take(v);
+    }
+    if (strcmp(name, "port_open") == 0 || strcmp(name, "can_connect") == 0) {
+        int64_t port = netty_arg_int(e->args[1], fr, name, line);
+        int64_t timeout_ms = 1000;
+        if (strcmp(name, "can_connect") == 0) timeout_ms = netty_arg_int(e->args[2], fr, name, line) * 1000;
+        int ok = net_try_connect(a0, port, timeout_ms);
+        free(a0);
+        return val_bool(ok);
+    }
+    if (strcmp(name, "capture_packets") == 0 || strcmp(name, "capture_bytes") == 0 ||
+        strcmp(name, "capture_duration") == 0 || strcmp(name, "capture_protocols") == 0) {
+        if (strcmp(name, "capture_protocols") == 0) {
+            Value v = netty_capture_protocols(a0);
+            free(a0);
+            return v;
+        }
+        NetCapture c;
+        net_capture_parse(a0, &c);
+        free(a0);
+        if (strcmp(name, "capture_packets") == 0) return val_int(c.packets);
+        if (strcmp(name, "capture_bytes") == 0) return val_int(c.bytes);
+        return val_float(c.duration);
+    }
+    free(a0);
+    fail_at(line, "unknown netty function '%s'", name);
+    return val_void();
 }
 
 /* ---- backend import (REST APIs + microservices in plain English) ----
@@ -22192,6 +23768,9 @@ static Value eval_expr(Expr *e, Frame *fr) {
             if (is_compress_builtin(e->name)) return eval_compress_call(e, fr);
             if (is_http_builtin(e->name)) return eval_http_call(e, fr);
             if (is_request_builtin(e->name)) return eval_request_call(e, fr);
+            /* A user function with the same name wins over the netty
+             * builtin, so existing programs keep working. */
+            if (is_netty_builtin(e->name) && !find_function(e->name)) return eval_netty_call(e, fr);
             if (is_backend_builtin(e->name)) return eval_backend_call(e, fr);
             if (strcmp(e->name, "ex_cmd") == 0 || strcmp(e->name, "ex_lang") == 0 ||
                 strcmp(e->name, "ex_cmd_&_lang") == 0)
@@ -24902,6 +26481,179 @@ static int exec_stmt(Stmt *s, Frame *fr) {
             val_free(&r);
             return FLOW_NORMAL;
         }
+        case ST_NETTY_OP: {
+            switch (s->netty_op) {
+                case NETTY_RESOLVE: {
+                    char *host = esp_eval_string(s->expr, fr, s->line);
+                    Value v = netty_resolve_value(host);
+                    free(host);
+                    esp_declare(fr, s->name, &v, "[string]");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_IFADDRS: {
+                    char *iface = esp_eval_string(s->expr, fr, s->line);
+                    Value v = net_iface_addresses(iface);
+                    free(iface);
+                    esp_declare(fr, s->name, &v, "[string]");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_IFMAC: {
+                    char *iface = esp_eval_string(s->expr, fr, s->line);
+                    char *mac = net_iface_mac(iface);
+                    free(iface);
+                    Value v = val_string_take(mac);
+                    esp_declare(fr, s->name, &v, "string");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_MYADDR: {
+                    Value v = val_string_take(netty_local_ip());
+                    esp_declare(fr, s->name, &v, "string");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_PORTS: {
+                    char *host = esp_eval_string(s->expr, fr, s->line);
+                    Value fv = eval_expr(s->range_start, fr);
+                    Value lv = eval_expr(s->range_end, fr);
+                    if (fv.type == VT_JSON) { Value cv = json_convert_to(&fv, "i64", s->line); val_free(&fv); fv = cv; }
+                    if (lv.type == VT_JSON) { Value cv = json_convert_to(&lv, "i64", s->line); val_free(&lv); lv = cv; }
+                    if ((fv.type != VT_INT && fv.type != VT_CHAR && fv.type != VT_FLOAT) ||
+                        (lv.type != VT_INT && lv.type != VT_CHAR && lv.type != VT_FLOAT))
+                        netty_die("type", "open ports needs integer port numbers");
+                    int64_t first = fv.type == VT_FLOAT ? (int64_t)fv.f : fv.i;
+                    int64_t last = lv.type == VT_FLOAT ? (int64_t)lv.f : lv.i;
+                    val_free(&fv);
+                    val_free(&lv);
+                    if (first < 0 || last > 65535 || first > last)
+                        netty_die("range", "open ports needs a port range inside 0..65535, first <= last");
+                    int64_t *open = NULL;
+                    int n = 0, cap = 0;
+                    for (int64_t port = first; port <= last; port++) {
+                        if (!net_try_connect(host, port, 200)) continue;
+                        if (n >= cap) { cap = cap ? cap * 2 : 8; open = xrealloc(open, sizeof(int64_t) * (size_t)cap); }
+                        open[n++] = port;
+                    }
+                    free(host);
+                    Value v = netty_int_array(open, n);
+                    esp_declare(fr, s->name, &v, "[i64]");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_CAPTURE: {
+                    char *path = esp_eval_string(s->expr, fr, s->line);
+                    Value v = netty_capture_protocols(path);
+                    free(path);
+                    esp_declare(fr, s->name, &v, "[string]");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_SUBNET: {
+                    char *ip = esp_eval_string(s->expr, fr, s->line);
+                    char *cidr = esp_eval_string(s->expr2, fr, s->line);
+                    int inside = net_in_subnet_addr(ip, cidr);
+                    free(ip);
+                    free(cidr);
+                    Value v = val_bool(inside);
+                    esp_declare(fr, s->name, &v, "bool");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_GATEWAY: {
+                    Value v = val_string_take(netty_default_gateway());
+                    esp_declare(fr, s->name, &v, "string");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_CONNS: {
+                    Value v = netty_connections();
+                    esp_declare(fr, s->name, &v, "[string]");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_BYTES: {
+                    Value v = val_int(netty_net_bytes(s->esp_arg));
+                    esp_declare(fr, s->name, &v, "i64");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_CAPTURE_PKTS: {
+                    char *path = esp_eval_string(s->expr, fr, s->line);
+                    char *filter = s->expr2 ? esp_eval_string(s->expr2, fr, s->line) : NULL;
+                    Value v = netty_capture_lines(path, filter);
+                    free(path);
+                    free(filter);
+                    esp_declare(fr, s->name, &v, "[string]");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_ANALYZE: {
+                    char *path = esp_eval_string(s->expr, fr, s->line);
+                    NetCapture c;
+                    net_capture_parse(path, &c);
+                    free(path);
+                    char **out = NULL;
+                    int n = 0;
+                    out = xrealloc(out, sizeof(char *) * 16);
+                    char buf[96];
+                    snprintf(buf, sizeof buf, "packets %lld", (long long)c.packets);
+                    out[n++] = xstrdup(buf);
+                    snprintf(buf, sizeof buf, "bytes %lld", (long long)c.bytes);
+                    out[n++] = xstrdup(buf);
+                    snprintf(buf, sizeof buf, "duration %.6f", c.duration);
+                    out[n++] = xstrdup(buf);
+                    for (int i = 0; i < 6; i++) {
+                        if (c.counts[i] == 0) continue;
+                        snprintf(buf, sizeof buf, "%s %lld", NETTY_PROTO_NAMES[i], (long long)c.counts[i]);
+                        out[n++] = xstrdup(buf);
+                    }
+                    Value v = netty_str_array(out, n);
+                    esp_declare(fr, s->name, &v, "[string]");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_NMAP: {
+                    char *target = esp_eval_string(s->expr, fr, s->line);
+                    char *args = esp_eval_string(s->expr2, fr, s->line);
+                    char *out = netty_nmap(target, args);
+                    free(target);
+                    free(args);
+                    Value v = val_string_take(out);
+                    esp_declare(fr, s->name, &v, "string");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_BANNER: {
+                    char *host = esp_eval_string(s->expr, fr, s->line);
+                    int64_t port = netty_arg_int(s->expr2, fr, "banner", s->line);
+                    char *txt = netty_banner(host, port, 500);
+                    free(host);
+                    Value v = val_string_take(txt);
+                    esp_declare(fr, s->name, &v, "string");
+                    val_free(&v);
+                    break;
+                }
+                case NETTY_PROBE_PAR: {
+                    char *host = esp_eval_string(s->expr, fr, s->line);
+                    Value fv = eval_expr(s->range_start, fr);
+                    Value lv = eval_expr(s->range_end, fr);
+                    int64_t first = fv.type == VT_FLOAT ? (int64_t)fv.f : fv.i;
+                    int64_t last = lv.type == VT_FLOAT ? (int64_t)lv.f : lv.i;
+                    val_free(&fv);
+                    val_free(&lv);
+                    Value v = netty_scan_parallel(host, first, last, 8);
+                    free(host);
+                    esp_declare(fr, s->name, &v, "[i64]");
+                    val_free(&v);
+                    break;
+                }
+                default:
+                    break;
+            }
+            return FLOW_NORMAL;
+        }
         case ST_JSON_OP: {
             switch (s->json_op) {
                 case JSON_TO: case JSON_TO_PRETTY: {
@@ -26592,6 +28344,9 @@ static void validate_expr(Expr *e) {
     if (e->kind == EX_CALL && is_request_builtin(e->name) && !g_prog->imported_request)
         fail_at(e->line, "'%s' needs the request import; add this line at the top of the file:\n"
                          "    rolang::import::<request>", e->name);
+    if (e->kind == EX_CALL && is_netty_builtin(e->name) && !find_function(e->name) && !g_prog->imported_netty)
+        fail_at(e->line, "'%s' needs the netty import; add this line at the top of the file:\n"
+                         "    rolang::import::<netty>", e->name);
     if (e->kind == EX_CALL && is_uuid_builtin(e->name) && !g_prog->imported_uuid)
         fail_at(e->line, "'%s' needs the uuid import; add this line at the top of the file:\n"
                          "    rolang::import::<uuid>", e->name);
@@ -26646,6 +28401,12 @@ static void validate_stmt(Stmt *s) {
     validate_stmt(s->body);
     validate_stmt(s->init_stmt);
     validate_stmt(s->post_stmt);
+    if (s->kind == ST_NETTY_OP) {
+        validate_expr(s->expr);
+        validate_expr(s->expr2);
+        validate_expr(s->range_start);
+        validate_expr(s->range_end);
+    }
     if (s->kind == ST_REQUEST_OP) {
         validate_expr(s->req_body);
         validate_expr(s->req_timeout);
@@ -28244,6 +30005,50 @@ static char *ct_check_expr(Expr *e) {
                     ct_check_assignable_c(at[i], "string", e->line, e->col, "argument");
                 return xstrdup("response");
             }
+            if (is_netty_builtin(e->name) && !find_function(e->name)) {
+                const char *nm = e->name;
+                int want = (strcmp(nm, "network_interfaces") == 0 || strcmp(nm, "all_interfaces") == 0 ||
+                            strcmp(nm, "local_ip") == 0 || strcmp(nm, "default_gateway") == 0 ||
+                            strcmp(nm, "connections") == 0 || strcmp(nm, "bytes_sent") == 0 ||
+                            strcmp(nm, "bytes_received") == 0) ? 0
+                         : strcmp(nm, "can_connect") == 0 ? 3
+                         : strcmp(nm, "scan_parallel") == 0 ? 4
+                         : (strcmp(nm, "craft_udp") == 0 || strcmp(nm, "craft_icmp") == 0) ? 5
+                         : (strcmp(nm, "in_subnet") == 0 || strcmp(nm, "port_open") == 0 ||
+                            strcmp(nm, "packet_field") == 0 || strcmp(nm, "nmap_scan") == 0 ||
+                            strcmp(nm, "banner_grab") == 0) ? 2 : 1;
+                if (e->argc != want)
+                    fail_at(e->line, "function '%s' takes %d argument(s) but %d were given", nm, want, e->argc);
+                char **at = ct_check_args(e);
+                for (int i = 0; i < e->argc; i++) {
+                    int int_arg = (strcmp(nm, "int_to_ip") == 0 && i == 0) ||
+                                  (strcmp(nm, "can_connect") == 0 && i >= 1) ||
+                                  (strcmp(nm, "port_open") == 0 && i == 1) ||
+                                  ((strcmp(nm, "craft_udp") == 0 || strcmp(nm, "craft_icmp") == 0) && (i == 2 || i == 3)) ||
+                                  (strcmp(nm, "banner_grab") == 0 && i == 1) ||
+                                  (strcmp(nm, "scan_parallel") == 0 && i >= 1);
+                    ct_check_assignable_c(at[i], int_arg ? "i64" : "string", e->line, e->col, "argument");
+                }
+                if (strcmp(nm, "network_interfaces") == 0 || strcmp(nm, "all_interfaces") == 0 ||
+                    strcmp(nm, "interface_addresses") == 0 || strcmp(nm, "resolve") == 0 ||
+                    strcmp(nm, "capture_protocols") == 0 || strcmp(nm, "connections") == 0 ||
+                    strcmp(nm, "packets_of_capture") == 0 || strcmp(nm, "analyze_capture") == 0) return xstrdup("[string]");
+                if (strcmp(nm, "scan_parallel") == 0) return xstrdup("[i64]");
+                if (strcmp(nm, "interface_mac") == 0 || strcmp(nm, "reverse_name") == 0 ||
+                    strcmp(nm, "local_ip") == 0 || strcmp(nm, "cidr_network") == 0 ||
+                    strcmp(nm, "cidr_broadcast") == 0 || strcmp(nm, "default_gateway") == 0 ||
+                    strcmp(nm, "hostmask") == 0 || strcmp(nm, "hex_of") == 0 ||
+                    strcmp(nm, "text_of") == 0 || strcmp(nm, "packet_summary") == 0 ||
+                    strcmp(nm, "packet_field") == 0 || strcmp(nm, "craft_udp") == 0 ||
+                    strcmp(nm, "craft_icmp") == 0 || strcmp(nm, "nmap_scan") == 0 ||
+                    strcmp(nm, "banner_grab") == 0) return xstrdup("string");
+                if (strcmp(nm, "interface_up") == 0 || strcmp(nm, "is_ip") == 0 ||
+                    strcmp(nm, "ip_is_private") == 0 || strcmp(nm, "in_subnet") == 0 ||
+                    strcmp(nm, "can_connect") == 0 || strcmp(nm, "port_open") == 0 ||
+                    strcmp(nm, "is_loopback") == 0 || strcmp(nm, "is_multicast") == 0) return xstrdup("bool");
+                if (strcmp(nm, "capture_duration") == 0) return xstrdup("f64");
+                return xstrdup("i64");
+            }
             if (is_uuid_builtin(e->name)) {
                 if (e->argc != 0)
                     fail_at(e->line, "function 'make_uuid' takes 0 argument(s) but %d were given", e->argc);
@@ -29658,6 +31463,84 @@ static void ct_check_stmt(Stmt *s) {
                 free(tt);
             }
             cdeclare(s->name, "response", 1);
+            return;
+        }
+        case ST_NETTY_OP: {
+            if (!g_prog->imported_netty)
+                fail_at(s->line, "netty statements need the netty import; add this line at the top of the file:\n"
+                                 "    rolang::import::<netty>");
+            char *tt = NULL;
+            switch (s->netty_op) {
+                case NETTY_RESOLVE: case NETTY_IFADDRS: case NETTY_IFMAC: case NETTY_CAPTURE:
+                    tt = ct_check_expr(s->expr);
+                    ct_check_assignable_c(tt, "string", s->line, s->col, "netty argument");
+                    free(tt);
+                    break;
+                case NETTY_PORTS:
+                    tt = ct_check_expr(s->expr);
+                    ct_check_assignable_c(tt, "string", s->line, s->col, "host");
+                    free(tt);
+                    tt = ct_check_expr(s->range_start);
+                    ct_check_assignable_c(tt, "i64", s->line, s->col, "first port");
+                    free(tt);
+                    tt = ct_check_expr(s->range_end);
+                    ct_check_assignable_c(tt, "i64", s->line, s->col, "last port");
+                    free(tt);
+                    break;
+                case NETTY_SUBNET:
+                    tt = ct_check_expr(s->expr);
+                    ct_check_assignable_c(tt, "string", s->line, s->col, "address");
+                    free(tt);
+                    tt = ct_check_expr(s->expr2);
+                    ct_check_assignable_c(tt, "string", s->line, s->col, "subnet");
+                    free(tt);
+                    break;
+                case NETTY_CAPTURE_PKTS: case NETTY_NMAP:
+                    tt = ct_check_expr(s->expr);
+                    ct_check_assignable_c(tt, "string", s->line, s->col, "argument");
+                    free(tt);
+                    if (s->expr2) {
+                        tt = ct_check_expr(s->expr2);
+                        ct_check_assignable_c(tt, "string", s->line, s->col, "argument");
+                        free(tt);
+                    }
+                    break;
+                case NETTY_ANALYZE:
+                    tt = ct_check_expr(s->expr);
+                    ct_check_assignable_c(tt, "string", s->line, s->col, "capture file");
+                    free(tt);
+                    break;
+                case NETTY_BANNER:
+                    tt = ct_check_expr(s->expr);
+                    ct_check_assignable_c(tt, "string", s->line, s->col, "host");
+                    free(tt);
+                    tt = ct_check_expr(s->expr2);
+                    ct_check_assignable_c(tt, "i64", s->line, s->col, "port");
+                    free(tt);
+                    break;
+                case NETTY_PROBE_PAR:
+                    tt = ct_check_expr(s->expr);
+                    ct_check_assignable_c(tt, "string", s->line, s->col, "host");
+                    free(tt);
+                    tt = ct_check_expr(s->range_start);
+                    ct_check_assignable_c(tt, "i64", s->line, s->col, "first port");
+                    free(tt);
+                    tt = ct_check_expr(s->range_end);
+                    ct_check_assignable_c(tt, "i64", s->line, s->col, "last port");
+                    free(tt);
+                    break;
+                case NETTY_MYADDR: case NETTY_GATEWAY: case NETTY_CONNS: case NETTY_BYTES:
+                    break;
+                default:
+                    break;
+            }
+            cdeclare(s->name,
+                     s->netty_op == NETTY_RESOLVE || s->netty_op == NETTY_IFADDRS ||
+                     s->netty_op == NETTY_CAPTURE || s->netty_op == NETTY_CAPTURE_PKTS ||
+                     s->netty_op == NETTY_ANALYZE || s->netty_op == NETTY_CONNS ? "[string]" :
+                     s->netty_op == NETTY_PORTS || s->netty_op == NETTY_PROBE_PAR ? "[i64]" :
+                     s->netty_op == NETTY_SUBNET ? "bool" :
+                     s->netty_op == NETTY_BYTES ? "i64" : "string", 1);
             return;
         }
         case ST_JSON_OP: {
@@ -31472,6 +33355,7 @@ static Program load_recursive(const char *path, const char *provenance, LoadSet 
         prog.imported_compress |= sub.imported_compress;
         prog.imported_http |= sub.imported_http;
         prog.imported_request |= sub.imported_request;
+        prog.imported_netty |= sub.imported_netty;
         prog.imported_uuid |= sub.imported_uuid;
         prog.imported_map |= sub.imported_map;
         prog.imported_backend |= sub.imported_backend;
@@ -32538,7 +34422,7 @@ static int do_fmt(const char *path, int check_only, int to_stdout) {
 
 typedef struct {
     int funcs, classes, enums, ifaces, tops;
-    int qk, er, io, lx, ci, gu, so, esp, ard, rpi, fs, ai, sq, sy, co, ha, js, cc, tm, wf, bl, fl, rx, cz, ht, uu, mp, ce, cg, bk, wd, nm, rq, df;
+    int qk, er, io, lx, ci, gu, so, esp, ard, rpi, fs, ai, sq, sy, co, ha, js, cc, tm, wf, bl, fl, rx, cz, ht, uu, mp, ce, cg, bk, wd, nm, rq, df, nt;
 } ReplSnap;
 
 static ReplSnap g_repl_snap;
@@ -32574,6 +34458,7 @@ static void repl_snapshot(Program *p) {
     g_repl_snap.cz = p->imported_compress;
     g_repl_snap.ht = p->imported_http;
     g_repl_snap.rq = p->imported_request;
+    g_repl_snap.nt = p->imported_netty;
     g_repl_snap.uu = p->imported_uuid;
     g_repl_snap.mp = p->imported_map;
     g_repl_snap.bk = p->imported_backend;
@@ -32617,6 +34502,7 @@ static void repl_rollback(Program *p) {
     p->imported_compress = g_repl_snap.cz;
     p->imported_http = g_repl_snap.ht;
     p->imported_request = g_repl_snap.rq;
+    p->imported_netty = g_repl_snap.nt;
     p->imported_uuid = g_repl_snap.uu;
     p->imported_map = g_repl_snap.mp;
     p->imported_backend = g_repl_snap.bk;
@@ -34159,6 +36045,22 @@ static void lsp_emit_completions(StrBuf *sb, const char *txt, int *first_io) {
                         "reply_text", "reply_json", "reply_error", "reply_status", "reply_header",
                         "reply_redirect", "backend_get", "backend_post", "backend_status", NULL}},
         {"catch_error", 3, {"catch_error", "end_catch", NULL}},
+        {"netty", 3, {"network_interfaces", "all_interfaces", "interface_addresses", "interface_mac",
+                      "interface_up", "default_gateway", "local_ip", "connections", "bytes_sent",
+                      "bytes_received", "resolve", "reverse_name", "is_ip", "ip_version",
+                      "ip_is_private", "is_loopback", "is_multicast", "ip_to_int", "int_to_ip",
+                      "cidr_network", "cidr_broadcast", "cidr_prefix", "cidr_count", "hostmask",
+                      "in_subnet", "port_open", "can_connect", "scan_parallel", "hex_of",
+                      "text_of", "packet_summary", "packet_field", "craft_udp", "craft_icmp",
+                      "packets_of_capture", "analyze_capture", "capture_packets",
+                      "capture_bytes", "capture_duration", "capture_protocols", "nmap_scan",
+                      "banner_grab", NULL}},
+        {"netty", 14, {"netty resolve", "netty addresses of", "netty hardware address of",
+                       "netty my address", "netty open ports on", "netty inspect capture",
+                       "netty in subnet", "netty default gateway", "netty connections",
+                       "netty bytes sent", "netty bytes received", "netty packets of capture",
+                       "netty analyze capture", "netty nmap scan", "netty banner from",
+                       "netty probe", NULL}},
         {"nmap", 3, {"map_string", NULL}},
         {"data_file_system", 14, {"load csv", "load tsv", "load json", "load table", "save table", "show", "show summary of",
                                   "keep rows of", "sort", "pick columns", "summarize", "average of", "total of", "minimum of",
@@ -34817,7 +36719,7 @@ static void lsp_emit_code_actions(StrBuf *sb, const char *uri, const char *txt,
                 char *module = xstrndup(mod, (size_t)(close - mod));
                 static const char *known[] = {
                     "quickprt", "errors", "io", "linux", "CLI", "GUI", "socket",
-                    "filesys", "ai", "sql", "systemproc", "hashit", "json", NULL,
+                    "filesys", "ai", "sql", "systemproc", "hashit", "json", "netty", NULL,
                 };
                 int is_known = module[0] == '.';
                 for (int i = 0; known[i] && !is_known; i++)
@@ -36658,7 +38560,8 @@ static void print_usage(FILE *out) {
         "    rolang::import::<backend>    enables REST servers and microservice clients: create_backend/on_get/on_post/listen_on/request_*/reply_*\n"
         "    rolang::import::<catch_error> enables catch_error(main); ... end_catch(main); (report every error before anything runs)\n"
         "    rolang::import::<nmap>       enables map_string{\"nmap\", ...} command maps (nmap.output runs the scan)\n"
-        "    rolang::import::<data_file_system> enables load csv/table in English: keep/sort/pick/summarize rows, average/total/correlation of columns, bar/line/scatter/pie/histogram/box/heat charts, fit line/teach classifier/clusters, save table and make dashboard (Pandas+NumPy+charts+stats+simple ML+dashboards, SPEC 10.34)\n",
+        "    rolang::import::<data_file_system> enables load csv/table in English: keep/sort/pick/summarize rows, average/total/correlation of columns, bar/line/scatter/pie/histogram/box/heat charts, fit line/teach classifier/clusters, save table and make dashboard (Pandas+NumPy+charts+stats+simple ML+dashboards, SPEC 10.34)\n"
+        "    rolang::import::<netty>      enables the networking toolkit in English: interfaces/addresses/gateway, IP and subnet analysis, name resolution, port probing and parallel scans, packet parsing/crafting, pcap capture analysis, nmap and service banners (scapy/nmap/socket/netifaces/psutil/asyncio/ipaddress/pyshark/pcapy/dpkt, SPEC 10.35)\n",
         ROLANG_VERSION);
 }
 

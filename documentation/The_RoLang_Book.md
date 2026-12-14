@@ -1,6 +1,6 @@
 # The RoLang Book
 
-### Learn RoLang by running it: core syntax, twenty-seven imports, seven mods, and one very large program
+### Learn RoLang by running it: core syntax, twenty-eight imports, seven mods, and one very large program
 
 *RoLang 1.9.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
@@ -352,7 +352,7 @@ megaproject uses a `./report` module exactly like this.
 
 ---
 
-## Chapter 4 — The twenty-seven imports
+## Chapter 4 — The twenty-eight imports
 
 ![Core, imports and mods](images/language-map.svg)
 
@@ -879,6 +879,39 @@ transport failures die, as `error[network]`. The runnable tour
 is `examples/request.ro` (it serves its own backend); the full
 rules are SPEC §10.33.
 
+### 4.20c `netty` — the networking toolkit in English
+
+`rolang::import::<netty>` is one import for what Python splits
+across `netifaces`, `psutil`, `ipaddress`, `socket` and
+`pcapy`/`dpkt`/`pyshark` — read-only, nothing crafted or injected:
+
+```ro
+rolang::import::<netty>
+
+let nics := network_interfaces();
+let addrs := interface_addresses("wlan0");
+let mine := local_ip();
+let priv := ip_is_private("10.0.0.1");
+let inside := in_subnet("10.1.2.3", "10.0.0.0/8");
+let net := cidr_network("192.168.1.77/24");
+let hosts := resolve("localhost");
+let reachable := port_open("127.0.0.1", 8080);
+let protos := capture_protocols("traffic.pcap");
+```
+
+Interfaces (`network_interfaces`, `all_interfaces`,
+`interface_addresses`, `interface_mac`, `interface_up`),
+address and subnet math (`parse_ipv4`, `int_to_ip`, `ip_version`,
+`is_ip`, `ip_is_private`, `cidr_network`, `cidr_broadcast`,
+`cidr_prefix`, `cidr_count`, `in_subnet`), DNS and probes
+(`resolve`, `reverse_name`, `can_connect`, `port_open`,
+`local_ip`), and capture summaries (`capture_packets`,
+`capture_bytes`, `capture_duration`, `capture_protocols`).
+English statements declare their result: `netty resolve
+"localhost" as addrs;`, `netty in subnet "ip" inside "cidr" as
+yes;`, `netty open ports on "host" 8000..8100 as ports;` and more
+(SPEC §10.35).
+
 ### 4.21 `uuid` — random identifiers
 
 `rolang::import::<uuid>` makes RFC 4122 version-4 UUIDs from
@@ -1324,7 +1357,7 @@ SPEC §10.32.
 ## Chapter 6 — The megaproject: everything at once
 
 [`examples/megaproject/main.ro`](../examples/megaproject/main.ro)
-is a large systems program that uses **twenty-two of the twenty-seven imports, five of the seven
+is a large systems program that uses **twenty-two of the twenty-eight imports, five of the seven
 mods, and a local module** (`./report`) in one program:
 configuration from JSON, hashing, SQLite, a socket loopback
 between a worker thread and the main thread, threads/processes/
@@ -1466,6 +1499,7 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/megaproject/report.ro`](../examples/megaproject/report.ro) | report.ro -- helper module for the megaproject (see main.ro) |
 | [`examples/modules.ro`](../examples/modules.ro) | modules.ro -- multi-file programs with `rolang::import::<./path>` |
 | [`examples/modules_lib.ro`](../examples/modules_lib.ro) | modules_lib.ro -- a module imported by modules.ro (not run directly) |
+| [`examples/netty.ro`](../examples/netty.ro) | netty.ro -- the networking toolkit in English: interfaces, IP and |
 | [`examples/nmap.ro`](../examples/nmap.ro) | nmap.ro -- run real nmap scans from RoLang code |
 | [`examples/port_scanner.ro`](../examples/port_scanner.ro) | port_scanner.ro -- simple TCP port scanner |
 | [`examples/raspberrypi.ro`](../examples/raspberrypi.ro) | raspberrypi.ro -- GPIO, camera and display on a Raspberry Pi, in English |
@@ -2499,7 +2533,7 @@ stack->main() {
 ```ro
 // everything.ro -- EVERYTHING RoLang can do, in one program.
 //
-// Imports (18 of the 27: quickprt, errors, io, linux, CLI, GUI,
+// Imports (19 of the 28: quickprt, errors, io, linux, CLI, GUI,
 // socket, filesys, ai, sql, systemproc, hashit, json,
 // thread/multiproc/asyncio, time, wifi, blues, request) and mods
 // (6 of the 7: code, esp32, arduino, raspberrypi, flipper, web_dev);
@@ -2531,6 +2565,7 @@ rolang::import::<time>
 rolang::import::<wifi>
 rolang::import::<blues>
 rolang::import::<request>
+rolang::import::<netty>
 rolang::mod::<code>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
@@ -2722,6 +2757,17 @@ build-> request_demo() {
     prt_("me={} len={}", r.status_code, r.content_length);
     request post "https://api.example.com/users" with json "{\"name\": \"Ada\"}" as created;
     prt_("created={}", created.status_code);
+  }
+}
+
+// Netty demo (defined, not called: runnable version is netty.ro).
+build-> netty_demo() {
+    let nics := network_interfaces();
+    prt_("nics={} my_ip={}", nics, local_ip());
+    prt_("subnet={} inside={}", cidr_network("192.168.1.77/24"), in_subnet("10.1.2.3", "10.0.0.0/8"));
+    netty resolve "localhost" as addrs;
+    netty in subnet "10.1.2.3" inside "10.0.0.0/8" as yes;
+    prt_("stmt {} {}", addrs.len, yes);
   }
 }
 
@@ -3810,9 +3856,9 @@ stack->main() {
 ```ro
 // grand_tour.ro -- every RoLang import and mod in one English-style program.
 //
-// Imports (26): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
+// Imports (27): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
 // ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time,
-// wifi, blues, regex, compress, http, request, uuid, map, backend,
+// wifi, blues, regex, compress, http, request, netty, uuid, map, backend,
 // catch_error, nmap.
 // Mods (7): esp32, arduino, raspberrypi, flipper, code, colorgirl, web_dev.
 //
@@ -3841,6 +3887,7 @@ rolang::import::<regex>
 rolang::import::<compress>
 rolang::import::<http>
 rolang::import::<request>
+rolang::import::<netty>
 rolang::import::<uuid>
 rolang::import::<map>
 rolang::import::<backend>
@@ -4072,6 +4119,12 @@ stack->main() {
     let tour_r2 := request_get("http://127.0.0.1:24994/hello");
     prt_("request stmt {} {} fn {} {}", tour_reply.status_code, tour_reply.text, tour_r2.status_code, tour_r2.ok);
     wait for tour_srv;
+
+    prt_("== netty ==");
+    prt_("interfaces has lo={}", network_interfaces().contains("lo"));
+    prt_("subnet {} count {}", cidr_network("192.168.1.77/24"), cidr_count("192.168.1.77/24"));
+    netty in subnet "10.1.2.3" inside "10.0.0.0/8" as tenish;
+    prt_("netty stmt subnet={}", tenish);
 
     prt_("== socket ==");
     start thread echo_server() as srv;
@@ -5040,6 +5093,94 @@ pub build-> add_to_counter(by: i64) -> i64 {
 ```
 </details>
 
+<details><summary><code>examples/netty.ro</code> — netty.ro -- the networking toolkit in English: interfaces, IP and</summary>
+
+```ro
+// netty.ro -- the networking toolkit in English: interfaces, IP and
+// subnet math, name resolution and port probes. One import instead of
+// the dozen Python libraries (netifaces, psutil, ipaddress, socket,
+// pcapy...), and nothing is crafted or injected: it only reads.
+//
+// Run it with: rolang run examples/netty.ro
+// It starts its own backend on 127.0.0.1:18151, probes it, and asks it
+// one question over a raw socket.
+rolang::import::<backend>
+rolang::import::<netty>
+rolang::import::<quickprt>
+rolang::import::<socket>
+rolang::import::<thread/multiproc/asyncio>
+rolang::import::<time>
+
+build-> ping() -> void {
+    reply_text(200, "pong");
+  }
+}
+build-> run_server(app: i64, port: i64) -> i64 {
+    serve_requests(app, port, 1);
+    return 0;
+  }
+}
+
+stack->main() {
+    let app = create_backend();
+    on_get(app, "/ping", ping);
+    start thread run_server(app, 18151) as srv;
+    let mut up := false;
+    for i in 0..50 {
+        probe "127.0.0.1:18151" as now_up;
+        if now_up { up = true; break; }}
+        sleep for 100 milliseconds;
+      }
+    }
+
+    // Connection probes (socket / asyncio, without the boilerplate).
+    prt_("server up: {}", up);
+    prt_("port open: {} can connect: {}", port_open("127.0.0.1", 18151), can_connect("127.0.0.1", 18151, 1));
+    netty open ports on "127.0.0.1" 18150..18152 as open_ports;
+    prt_("open ports in 18150..18152: {}", open_ports);
+
+    // One real question over the socket, so the backend serves it and stops.
+    // Read until the server closes (a single receive may get a partial chunk).
+    set_client("127.0.0.1:18151") {
+        connect;
+        send "GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+        let mut got := "";
+        for true {
+            receive as more;
+            if more.len == 0 { break; }}
+            got += more;
+          }
+        }
+        prt_("ping reply has pong: {}", got.contains("pong"));
+        close;
+      }
+    }
+    wait for srv;
+
+    // Interfaces (netifaces / psutil).
+    let nics := network_interfaces();
+    prt_("interfaces: {}", nics);
+    for nic in nics {
+        prt_("  {} up={} mac=[{}] addrs={}", nic, interface_up(nic), interface_mac(nic), interface_addresses(nic));
+      }
+    }
+    prt_("my address: {}", local_ip());
+
+    // Addresses and subnets (ipaddress).
+    netty resolve "localhost" as hosts;
+    prt_("localhost resolves: {}", hosts);
+    prt_("private 10.0.0.1: {} public 8.8.8.8: {}", ip_is_private("10.0.0.1"), ip_is_private("8.8.8.8"));
+    prt_("192.168.1.77/24 network {} broadcast {} hosts {}",
+         cidr_network("192.168.1.77/24"), cidr_broadcast("192.168.1.77/24"), cidr_count("192.168.1.77/24"));
+    prt_("192.168.1.9 in 192.168.1.0/24: {}", in_subnet("192.168.1.9", "192.168.1.0/24"));
+    netty in subnet "10.1.2.3" inside "10.0.0.0/8" as tenish;
+    prt_("statement subnet: {}", tenish);
+    prt_("ipv4 10.1.2.3 = {} back = {}", parse_ipv4("10.1.2.3"), int_to_ip(167838211));
+  }
+}
+```
+</details>
+
 <details><summary><code>examples/nmap.ro</code> — nmap.ro -- run real nmap scans from RoLang code</summary>
 
 ```ro
@@ -5521,6 +5662,7 @@ rolang::import::<json>
 rolang::import::<thread/multiproc/asyncio>
 rolang::import::<time>
 rolang::import::<request>
+rolang::import::<netty>
 rolang::mod::<code>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
@@ -5634,6 +5776,13 @@ build-> request_demo() {
     prt_("status={} ok={} len={}", reply.status_code, reply.ok, reply.content_length);
     let r := request_post("https://example.com/submit", "hello");
     prt_("posted={}", r.status_code);
+  }
+}
+
+// Netty demo (defined, not called: runnable version is netty.ro).
+build-> netty_demo() {
+    prt_("interfaces={}", network_interfaces());
+    prt_("private={} subnet={}", ip_is_private("10.0.0.1"), cidr_network("192.168.1.77/24"));
   }
 }
 

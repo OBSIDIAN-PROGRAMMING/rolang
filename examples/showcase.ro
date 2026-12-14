@@ -14,6 +14,7 @@ rolang::import::<json>
 rolang::import::<thread/multiproc/asyncio>
 rolang::import::<time>
 rolang::import::<request>
+rolang::import::<netty>
 rolang::mod::<code>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
@@ -127,6 +128,13 @@ build-> request_demo() {
     prt_("status={} ok={} len={}", reply.status_code, reply.ok, reply.content_length);
     let r := request_post("https://example.com/submit", "hello");
     prt_("posted={}", r.status_code);
+  }
+}
+
+// Netty demo (defined, not called: runnable version is netty.ro).
+build-> netty_demo() {
+    prt_("interfaces={}", network_interfaces());
+    prt_("private={} subnet={}", ip_is_private("10.0.0.1"), cidr_network("192.168.1.77/24"));
   }
 }
 

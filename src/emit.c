@@ -3292,6 +3292,13 @@ static void em_expr_raw(Expr *e, const char *expected) {
                 int narrow = ut && (strcmp(ut, "i8") == 0 || strcmp(ut, "i16") == 0 ||
                                      strcmp(ut, "i32") == 0 || strcmp(ut, "u8") == 0 ||
                                      strcmp(ut, "u16") == 0 || strcmp(ut, "u32") == 0);
+                if (e->op == T_MINUS && ut && (strcmp(ut, "i64") == 0 || strcmp(ut, "u64") == 0)) {
+                    fputs("((int64_t)(-(uint64_t)(", g_em->out);
+                    em_expr(e->left, ut);
+                    fputs(")))", g_em->out);
+                    free(ut);
+                    return;
+                }
                 fputs(e->op == T_BITNOT ? "(~(" : "(-(", g_em->out);
                 if (narrow) fprintf(g_em->out, "(%s)(", ut[0] == 'u' ? "uint64_t" : "int64_t");
                 em_expr(e->left, narrow ? ut : NULL);
@@ -3496,7 +3503,18 @@ static void em_expr_raw(Expr *e, const char *expected) {
              * preserving mixed-sign equality) so i32 arithmetic cannot
              * overflow signed int before the truncating cast. */
             {
-                const char *rw = prom;
+                if (!is_float && (strcmp(prom, "i64") == 0 || strcmp(prom, "u64") == 0) && (e->op == T_PLUS || e->op == T_MINUS || e->op == T_STAR)) {
+                /* Compute in uint64_t so i64/u64 overflow wraps by
+                 * definition instead of signed-overflow UB, exactly
+                 * like the interpreter's unsigned arithmetic. */
+                fprintf(g_em->out, "(%s)((uint64_t)(", em_ctype(prom));
+                em_expr(e->left, prom);
+                fprintf(g_em->out, ") %s (uint64_t)(", em_binary_op(e->op));
+                em_expr(e->right, prom);
+                fputs("))", g_em->out);
+                return;
+            }
+            const char *rw = prom;
                 if (is_float && both_f32) rw = "f32";
                 int narrow = !is_float && strcmp(prom, "i64") != 0 && strcmp(prom, "u64") != 0;
                 fprintf(g_em->out, "(%s)(", em_ctype(rw));
@@ -6376,7 +6394,14 @@ static void em_stmt_inline(Stmt *s) {
     if (s->kind == ST_EXPR) { em_expr(s->expr, NULL); return; }
     if (s->kind == ST_INCDEC) {
         if (!s->target) {
-            fprintf(g_em->out, "v_%s%s", s->name, s->delta > 0 ? "++" : "--");
+            {
+                const char *vt = em_var_type(s->name);
+                if (vt && (strcmp(vt, "i64") == 0 || strcmp(vt, "u64") == 0)) {
+                    fprintf(g_em->out, "v_%s = (int64_t)((uint64_t)v_%s %s 1)", s->name, s->name, s->delta > 0 ? "+" : "-");
+                } else {
+                    fprintf(g_em->out, "v_%s%s", s->name, s->delta > 0 ? "++" : "--");
+                }
+            }
         } else if (s->target->kind == EX_INDEX) {
             /* handled as a full statement expression (still inline-safe) */
             em_stmt(s);
@@ -6390,12 +6415,22 @@ static void em_stmt_inline(Stmt *s) {
     }
     if (s->kind == ST_ASSIGN) {
         if (!s->target) {
-            fprintf(g_em->out, "v_%s %s ", s->name, em_compound_suffix(s->op));
             {
-                const char *save_hint = g_em_expected;
-                g_em_expected = em_var_type(s->name);
-                em_expr(s->expr, em_var_type(s->name));
-                g_em_expected = save_hint;
+                const char *vt = em_var_type(s->name);
+                int wrap = vt && (strcmp(vt, "i64") == 0 || strcmp(vt, "u64") == 0) &&
+                           (s->op == T_PLUSEQ || s->op == T_MINUSEQ || s->op == T_STAREQ);
+                if (wrap) {
+                    const char *sym = s->op == T_PLUSEQ ? "+" : s->op == T_MINUSEQ ? "-" : "*";
+                    fprintf(g_em->out, "v_%s = (int64_t)((uint64_t)v_%s %s (uint64_t)(", s->name, s->name, sym);
+                    em_expr(s->expr, vt);
+                    fputs("));", g_em->out);
+                } else {
+                    fprintf(g_em->out, "v_%s %s ", s->name, em_compound_suffix(s->op));
+                    const char *save_hint = g_em_expected;
+                    g_em_expected = vt;
+                    em_expr(s->expr, vt);
+                    g_em_expected = save_hint;
+                }
             }
         } else if (s->target->kind == EX_INDEX) {
             em_stmt(s);

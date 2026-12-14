@@ -1768,6 +1768,7 @@ static void stmt_add(Stmt *block, Stmt *child) {
 typedef struct {
     Token *toks;
     int pos, count;
+    int depth;                /* nesting guard: parse_expr/parse_stmt/parse_type */
     int last_pub;               /* set when parse_program consumed a `pub` */
     char **known_classes;       /* class names prescanned from `class X` */
     int known_class_count;
@@ -2268,7 +2269,15 @@ static int generic_binds_to_args(TypeBinds *b, char **params, int nparams,
     return 1;
 }
 
+static char *parse_type_inner(Parser *p);
 static char *parse_type(Parser *p) {
+    if (++p->depth > 1000)
+        fail_at(peek(p)->line, "parse error: type nested too deeply (limit 1000)");
+    char *t = parse_type_inner(p);
+    p->depth--;
+    return t;
+}
+static char *parse_type_inner(Parser *p) {
     if (check(p, T_LPAREN)) {
         /* Function type: (T1, T2) -> R  (B9 closures). */
         advance(p);
@@ -3294,7 +3303,15 @@ static Expr *parse_and(Parser *p) {
     static const TokType ops[] = { T_ANDAND };
     return parse_binary_level(p, parse_bitor, ops, 1);
 }
+static Expr *parse_expr_inner(Parser *p);
 static Expr *parse_expr(Parser *p) {
+    if (++p->depth > 1000)
+        fail_at(peek(p)->line, "parse error: expression nested too deeply (limit 1000)");
+    Expr *e = parse_expr_inner(p);
+    p->depth--;
+    return e;
+}
+static Expr *parse_expr_inner(Parser *p) {
     static const TokType ops[] = { T_OROR };
     return parse_binary_level(p, parse_and, ops, 1);
 }
@@ -7516,7 +7533,15 @@ static Stmt *parse_colorgirl_def_stmt(Parser *p, Token *t) {
     return s;
 }
 
+static Stmt *parse_stmt_inner(Parser *p);
 static Stmt *parse_stmt(Parser *p) {
+    if (++p->depth > 1000)
+        fail_at(peek(p)->line, "parse error: statement nested too deeply (limit 1000)");
+    Stmt *s = parse_stmt_inner(p);
+    p->depth--;
+    return s;
+}
+static Stmt *parse_stmt_inner(Parser *p) {
     Token *t = peek(p);
     if (t->type == T_CODE_BLOCK) {
         advance(p);
@@ -9998,12 +10023,19 @@ static Scope *scope_new(Scope *parent) {
 
 static void scope_free(Scope *s) {
     if (!s) return;
+    int was_empty = (s->count == 0);
     for (int i = 0; i < s->count; i++) {
         /* name/decl_type are interned (never freed). */
         val_free(&s->binds[i].val);
         s->binds[i].shared_cell = NULL;
     }
     s->count = 0;
+    /* Recycle the serial of an empty scope that was the most recent
+     * allocation: lookup_binding memo validation hashes chain serials,
+     * and per-iteration empty block scopes would otherwise bust the
+     * memo every iteration. Empty scopes never declare, so they never
+     * become a found_scope; LIFO nesting makes the restore exact. */
+    if (was_empty && s->serial == g_scope_serial - 1) g_scope_serial--;
     s->parent = g_scope_pool;
     g_scope_pool = s;
 }

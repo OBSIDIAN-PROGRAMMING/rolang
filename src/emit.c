@@ -6398,6 +6398,8 @@ static void em_stmt_inline(Stmt *s) {
                 const char *vt = em_var_type(s->name);
                 if (vt && (strcmp(vt, "i64") == 0 || strcmp(vt, "u64") == 0)) {
                     fprintf(g_em->out, "v_%s = (int64_t)((uint64_t)v_%s %s 1)", s->name, s->name, s->delta > 0 ? "+" : "-");
+                } else if (vt && strcmp(vt, "i32") == 0) {
+                    fprintf(g_em->out, "v_%s = (int32_t)((int64_t)v_%s %s 1)", s->name, s->name, s->delta > 0 ? "+" : "-");
                 } else {
                     fprintf(g_em->out, "v_%s%s", s->name, s->delta > 0 ? "++" : "--");
                 }
@@ -6407,9 +6409,25 @@ static void em_stmt_inline(Stmt *s) {
             em_stmt(s);
         } else {
             char *bt = em_infer_type(s->target->left);
-            fputc('(', g_em->out);
-            em_expr(s->target->left, bt);
-            fprintf(g_em->out, ")->f_%s%s", s->target->name, s->delta > 0 ? "++" : "--");
+            const FieldDef *fd = NULL;
+            ClassDef *cd = find_class(bt);
+            if (cd) for (int i = 0; i < cd->field_count; i++)
+                if (strcmp(cd->fields[i].name, s->target->name) == 0) fd = &cd->fields[i];
+            if (fd && (strcmp(fd->decl_type, "i64") == 0 || strcmp(fd->decl_type, "u64") == 0 ||
+                       strcmp(fd->decl_type, "i32") == 0)) {
+                int id = em_tmp();
+                int is32 = strcmp(fd->decl_type, "i32") == 0;
+                fprintf(g_em->out, "({ %s __o%d = ", em_ctype(bt), id);
+                em_expr(s->target->left, bt);
+                fprintf(g_em->out, "; __o%d->f_%s = (%s)((%s)__o%d->f_%s %s 1); 0; })",
+                        id, s->target->name, em_ctype(fd->decl_type),
+                        is32 ? "int64_t" : "uint64_t", id, s->target->name,
+                        s->delta > 0 ? "+" : "-");
+            } else {
+                fputc('(', g_em->out);
+                em_expr(s->target->left, bt);
+                fprintf(g_em->out, ")->f_%s%s", s->target->name, s->delta > 0 ? "++" : "--");
+            }
         }
         return;
     }
@@ -6424,6 +6442,12 @@ static void em_stmt_inline(Stmt *s) {
                     fprintf(g_em->out, "v_%s = (int64_t)((uint64_t)v_%s %s (uint64_t)(", s->name, s->name, sym);
                     em_expr(s->expr, vt);
                     fputs("));", g_em->out);
+                } else if (vt && strcmp(vt, "i32") == 0 &&
+                           (s->op == T_PLUSEQ || s->op == T_MINUSEQ || s->op == T_STAREQ)) {
+                    const char *sym = s->op == T_PLUSEQ ? "+" : s->op == T_MINUSEQ ? "-" : "*";
+                    fprintf(g_em->out, "v_%s = (int32_t)((int64_t)v_%s %s (int64_t)(", s->name, s->name, sym);
+                    em_expr(s->expr, vt);
+                    fputs("));", g_em->out);
                 } else {
                     fprintf(g_em->out, "v_%s %s ", s->name, em_compound_suffix(s->op));
                     const char *save_hint = g_em_expected;
@@ -6436,10 +6460,30 @@ static void em_stmt_inline(Stmt *s) {
             em_stmt(s);
         } else {
             char *bt = em_infer_type(s->target->left);
-            fputc('(', g_em->out);
-            em_expr(s->target->left, bt);
-            fprintf(g_em->out, ")->f_%s %s ", s->target->name, em_compound_suffix(s->op));
-            em_expr(s->expr, NULL);
+            const FieldDef *fd = NULL;
+            ClassDef *cd = find_class(bt);
+            if (cd) for (int i = 0; i < cd->field_count; i++)
+                if (strcmp(cd->fields[i].name, s->target->name) == 0) fd = &cd->fields[i];
+            if (fd && (strcmp(fd->decl_type, "i64") == 0 || strcmp(fd->decl_type, "u64") == 0 ||
+                       strcmp(fd->decl_type, "i32") == 0) &&
+                (s->op == T_PLUSEQ || s->op == T_MINUSEQ || s->op == T_STAREQ)) {
+                int id = em_tmp();
+                int is32 = strcmp(fd->decl_type, "i32") == 0;
+                const char *sym = s->op == T_PLUSEQ ? "+" : s->op == T_MINUSEQ ? "-" : "*";
+                fprintf(g_em->out, "({ %s __o%d = ", em_ctype(bt), id);
+                em_expr(s->target->left, bt);
+                fprintf(g_em->out, "; __o%d->f_%s = (%s)((%s)__o%d->f_%s %s (%s)(",
+                        id, s->target->name, em_ctype(fd->decl_type),
+                        is32 ? "int64_t" : "uint64_t", id, s->target->name, sym,
+                        is32 ? "int64_t" : "uint64_t");
+                em_expr(s->expr, fd->decl_type);
+                fputs(")); 0; })", g_em->out);
+            } else {
+                fputc('(', g_em->out);
+                em_expr(s->target->left, bt);
+                fprintf(g_em->out, ")->f_%s %s ", s->target->name, em_compound_suffix(s->op));
+                em_expr(s->expr, NULL);
+            }
         }
         return;
     }
@@ -9346,6 +9390,12 @@ static void em_stmt(Stmt *s) {
                         fprintf(g_em->out, "ro_str_append_owned(__a%d->elems[__i%d], ", id, id);
                         em_expr(s->expr, "string");
                         fputc(')', g_em->out);
+                    } else if ((strcmp(elem, "i64") == 0 || strcmp(elem, "u64") == 0) &&
+                               (s->op == T_PLUSEQ || s->op == T_MINUSEQ || s->op == T_STAREQ)) {
+                        const char *sym = s->op == T_PLUSEQ ? "+" : s->op == T_MINUSEQ ? "-" : "*";
+                        fprintf(g_em->out, "(int64_t)((uint64_t)__a%d->elems[__i%d] %s (uint64_t)(", id, id, sym);
+                        em_expr(s->expr, elem);
+                        fputs("))", g_em->out);
                     } else {
                         fprintf(g_em->out, "__a%d->elems[__i%d] %s ", id, id,
                                 em_binary_op(compound_op_to_binary(s->op)));
@@ -9439,6 +9489,22 @@ static void em_stmt(Stmt *s) {
                         if (rel) { fprintf(g_em->out, "%s; ", rel); free(rel); }
                     }
                     fprintf(g_em->out, "(void)__old%d; });\n", id);
+                    return;
+                }
+                if (fd && (strcmp(fd->decl_type, "i64") == 0 || strcmp(fd->decl_type, "u64") == 0 ||
+                           strcmp(fd->decl_type, "i32") == 0) &&
+                    (s->op == T_PLUSEQ || s->op == T_MINUSEQ || s->op == T_STAREQ)) {
+                    int id = em_tmp();
+                    int is32 = strcmp(fd->decl_type, "i32") == 0;
+                    const char *sym = s->op == T_PLUSEQ ? "+" : s->op == T_MINUSEQ ? "-" : "*";
+                    fprintf(g_em->out, "({ %s __o%d = ", em_ctype(bt), id);
+                    em_expr(s->target->left, bt);
+                    fprintf(g_em->out, "; __o%d->f_%s = (%s)((%s)__o%d->f_%s %s (%s)(",
+                            id, s->target->name, em_ctype(fd->decl_type),
+                            is32 ? "int64_t" : "uint64_t", id, s->target->name, sym,
+                            is32 ? "int64_t" : "uint64_t");
+                    em_expr(s->expr, fd->decl_type);
+                    fputs(")); });\n", g_em->out);
                     return;
                 }
                 fputc('(', g_em->out);
@@ -9544,6 +9610,14 @@ static void em_stmt(Stmt *s) {
                 fputs("));\n", g_em->out);
                 return;
             }
+            if (vt && (strcmp(vt, "i64") == 0 || strcmp(vt, "u64") == 0) &&
+                (s->op == T_PLUSEQ || s->op == T_MINUSEQ || s->op == T_STAREQ)) {
+                const char *sym = s->op == T_PLUSEQ ? "+" : s->op == T_MINUSEQ ? "-" : "*";
+                fprintf(g_em->out, "v_%s = (int64_t)((uint64_t)v_%s %s (uint64_t)(", s->name, s->name, sym);
+                em_expr(s->expr, vt);
+                fputs("));\n", g_em->out);
+                return;
+            }
             fprintf(g_em->out, "v_%s %s ", s->name, em_compound_suffix(s->op));
             {
                 const char *save_hint = g_em_expected;
@@ -9565,11 +9639,38 @@ static void em_stmt(Stmt *s) {
                     em_expr(s->target->left, bt);
                     fprintf(g_em->out, "; int64_t __i%d = ", id);
                     em_expr(s->target->right, "i64");
-                    fprintf(g_em->out, "; if (__i%d < 0 || __i%d >= __a%d->count) ro_index_err(__i%d, __a%d->count); __a%d->elems[__i%d] = (%s)(__a%d->elems[__i%d] %s 1); 0; });\n",
-                            id, id, id, id, id, id, id, em_ctype(elem), id, id,
-                            s->delta > 0 ? "+" : "-");
+                    if (strcmp(elem, "i64") == 0 || strcmp(elem, "u64") == 0 ||
+                        strcmp(elem, "i32") == 0) {
+                        fprintf(g_em->out, "; if (__i%d < 0 || __i%d >= __a%d->count) ro_index_err(__i%d, __a%d->count); __a%d->elems[__i%d] = (%s)((%s)__a%d->elems[__i%d] %s 1); 0; });\n",
+                                id, id, id, id, id, id, id, em_ctype(elem),
+                                strcmp(elem, "i32") == 0 ? "int64_t" : "uint64_t", id, id,
+                                s->delta > 0 ? "+" : "-");
+                    } else {
+                        fprintf(g_em->out, "; if (__i%d < 0 || __i%d >= __a%d->count) ro_index_err(__i%d, __a%d->count); __a%d->elems[__i%d] = (%s)(__a%d->elems[__i%d] %s 1); 0; });\n",
+                                id, id, id, id, id, id, id, em_ctype(elem), id, id,
+                                s->delta > 0 ? "+" : "-");
+                    }
                     free(elem);
                     return;
+                }
+                {
+                    const FieldDef *fd = NULL;
+                    ClassDef *cd = find_class(bt);
+                    if (cd) for (int i = 0; i < cd->field_count; i++)
+                        if (strcmp(cd->fields[i].name, s->target->name) == 0) fd = &cd->fields[i];
+                    if (fd && (strcmp(fd->decl_type, "i64") == 0 || strcmp(fd->decl_type, "u64") == 0 ||
+                               strcmp(fd->decl_type, "i32") == 0)) {
+                        int id = em_tmp();
+                        int is32 = strcmp(fd->decl_type, "i32") == 0;
+                        em_ind(g_em->indent);
+                        fprintf(g_em->out, "({ %s __o%d = ", em_ctype(bt), id);
+                        em_expr(s->target->left, bt);
+                        fprintf(g_em->out, "; __o%d->f_%s = (%s)((%s)__o%d->f_%s %s 1); });\n",
+                                id, s->target->name, em_ctype(fd->decl_type),
+                                is32 ? "int64_t" : "uint64_t", id, s->target->name,
+                                s->delta > 0 ? "+" : "-");
+                        return;
+                    }
                 }
                 em_ind(g_em->indent);
                 fputc('(', g_em->out);
@@ -9582,6 +9683,12 @@ static void em_stmt(Stmt *s) {
                 if (vt && strcmp(vt, "i32") == 0) {
                     em_ind(g_em->indent);
                     fprintf(g_em->out, "v_%s = (int32_t)((int64_t)v_%s %s 1);\n",
+                            s->name, s->name, s->delta > 0 ? "+" : "-");
+                    return;
+                }
+                if (vt && (strcmp(vt, "i64") == 0 || strcmp(vt, "u64") == 0)) {
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "v_%s = (int64_t)((uint64_t)v_%s %s 1);\n",
                             s->name, s->name, s->delta > 0 ? "+" : "-");
                     return;
                 }
@@ -11466,6 +11573,23 @@ static const char *EM_PRELUDE_HEAD =
 "#include <string.h>\n"
 "#include <math.h>\n"
 "#include <pthread.h>\n"
+"#include <setjmp.h>\n"
+"static _Thread_local jmp_buf *ro_handler_guard;\n"
+"static _Thread_local char ro_handler_guard_msg[1024];\n"
+"static _Thread_local int ro_handler_guard_code;\n"
+"static int ro_handler_guard_hit(const char *kind, const char *msg, int code) {\n"
+"    if (!ro_handler_guard) return 0;\n"
+"    ro_handler_guard_code = code;\n"
+"    snprintf(ro_handler_guard_msg, sizeof ro_handler_guard_msg, \"error[%s]: %s\", kind ? kind : \"unknown\", msg ? msg : \"\");\n"
+"    longjmp(*ro_handler_guard, 1);\n"
+"    return 0;\n"
+"}\n"
+"static _Thread_local pthread_mutex_t *ro_held_locks[64];\n"
+"static _Thread_local int ro_held_lock_count;\n"
+"static void ro_handler_unwind_locks(void) {\n"
+"    while (ro_held_lock_count > 0) pthread_mutex_unlock(ro_held_locks[--ro_held_lock_count]);\n"
+"}\n"
+"static void (*ro_handler_sql_rollback_hook)(void);\n"
 "#include <errno.h>\n"
 "#include <sys/types.h>\n"
 "#include <sys/stat.h>\n"
@@ -12050,7 +12174,7 @@ static const char EM_SOCK_PRELUDE[] =
 "    int code = strcmp(kind, \"network\") == 0 ? 8 :\n"
 "               strcmp(kind, \"timeout\") == 0 ? 14 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "static void ro_sock_die_errno(const char *kind, const char *prefix) {\n"
 "    char buf[512];\n"
@@ -12160,7 +12284,7 @@ static const char EM_SOCK_PRELUDE[] =
 "        int fd = socket(rt->addr.ss_family, rt->udp ? SOCK_DGRAM : SOCK_STREAM, 0);\n"
 "        if (fd < 0) ro_sock_die_errno(\"network\", \"could not create socket\");\n"
 "        int one = 1;\n"
-"        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);\n"
+"        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);\n"
 "        if (bind(fd, (struct sockaddr *)&rt->addr, rt->addrlen) != 0) {\n"
 "            char buf[512];\n"
 "            snprintf(buf, sizeof buf, \"could not listen on %s: %s\",\n"
@@ -12315,8 +12439,14 @@ static const char EM_SOCK_PRELUDE[] =
 "    int fds[3] = { rt->listen_fd, rt->conn_fd, rt->fd };\n"
 "    for (int i = 0; i < 3; i++) {\n"
 "        if (fds[i] >= 0) {\n"
+"#ifdef _WIN32\n"
+"            DWORD tv_ms = (DWORD)(secs * 1000);\n"
+"            setsockopt(fds[i], SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv_ms, sizeof tv_ms);\n"
+"            setsockopt(fds[i], SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv_ms, sizeof tv_ms);\n"
+"#else\n"
 "            setsockopt(fds[i], SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);\n"
 "            setsockopt(fds[i], SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);\n"
+"#endif\n"
 "        }\n"
 "    }\n"
 "}\n"
@@ -12369,7 +12499,7 @@ static const char EM_ESP_PRELUDE[] =
 "static _Noreturn void ro_esp_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"range\") == 0 ? 5 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "static void ro_esp_reset(RoEsp *r) {\n"
 "    int dev = r->device;\n"
@@ -12556,7 +12686,7 @@ static const char EM_DATA_PRELUDE[] =
 "               strcmp(kind, \"range\") == 0 ? 5 : strcmp(kind, \"parse\") == 0 ? 6 :\n"
 "               strcmp(kind, \"math\") == 0 ? 12 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "static _Noreturn void ro_data_fail(const char *kind, const char *fmt, ...) {\n"
 "    char buf[1024];\n"
@@ -14473,7 +14603,7 @@ static const char EM_FILESYS_PRELUDE[] =
 "static _Noreturn void ro_fs_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"file\") == 0 ? 2 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "static void ro_fs_open_for(const char *path, const char *mode, const char *verb) {\n"
 "    if (ro_fs_cur) { fclose(ro_fs_cur); ro_fs_cur = NULL; }\n"
@@ -14662,7 +14792,7 @@ static const char EM_AI_PRELUDE[] =
 "static _Noreturn void ro_ai_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"network\") == 0 ? 8 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "static void ro_ai_json_escape(StrBuf *sb, const char *s) {\n"
 "    for (const unsigned char *p = (const unsigned char *)(s ? s : \"\"); *p; p++) {\n"
@@ -15147,6 +15277,9 @@ static const char EM_SQL_PRELUDE[] =
 "    int (*p_bind_double)(void *, int, double);\n"
 "    int (*p_bind_null)(void *, int);\n"
 "    const char *(*p_errmsg)(void *);\n"
+"    int (*p_exec)(void *, const char *, void *, void *, char **);\n"
+"    int (*p_get_autocommit)(void *);\n"
+"    void (*p_free)(void *);\n"
 "} RoSqlApi;\n"
 "static RoSqlApi ro_sql;\n"
 "static void *ro_sqldb;\n"
@@ -15155,7 +15288,7 @@ static const char EM_SQL_PRELUDE[] =
 "static _Noreturn void ro_sql_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"file\") == 0 ? 2 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "static void ro_sql_die_err(void) {\n"
 "    const char *m = ro_sqldb ? ro_sql.p_errmsg(ro_sqldb) : \"no database is open\";\n"
@@ -15196,6 +15329,9 @@ static const char EM_SQL_PRELUDE[] =
 "    RO_SQL_SYM(p_bind_double, \"sqlite3_bind_double\");\n"
 "    RO_SQL_SYM(p_bind_null, \"sqlite3_bind_null\");\n"
 "    RO_SQL_SYM(p_errmsg, \"sqlite3_errmsg\");\n"
+"    RO_SQL_SYM(p_exec, \"sqlite3_exec\");\n"
+"    RO_SQL_SYM(p_get_autocommit, \"sqlite3_get_autocommit\");\n"
+"    RO_SQL_SYM(p_free, \"sqlite3_free\");\n"
 "#undef RO_SQL_SYM\n"
 "}\n"
 "static char *ro_sql_cache_sql;\n"
@@ -15205,8 +15341,18 @@ static const char EM_SQL_PRELUDE[] =
 "    if (ro_sql_cache_stmt) { ro_sql.p_finalize(ro_sql_cache_stmt); ro_sql_cache_stmt = NULL; }\n"
 "    free(ro_sql_cache_sql); ro_sql_cache_sql = NULL; ro_sql_cache_ptr = NULL;\n"
 "}\n"
+"static void ro_handler_rollback_sql_impl(void) {\n"
+"    if (!ro_sqldb || !ro_sql.p_get_autocommit) return;\n"
+"    ro_sql_cache_drop();\n"
+"    if (!ro_sql.p_get_autocommit(ro_sqldb)) {\n"
+"        char *err = NULL;\n"
+"        (void)ro_sql.p_exec(ro_sqldb, \"ROLLBACK\", NULL, NULL, &err);\n"
+"        if (err) ro_sql.p_free(err);\n"
+"    }\n"
+"}\n"
 "static void ro_sql_open(const char *path) {\n"
 "    ro_sql_load();\n"
+"    ro_handler_sql_rollback_hook = ro_handler_rollback_sql_impl;\n"
 "    ro_sql_cache_drop();\n"
 "    if (ro_sqldb) { ro_sql.p_close(ro_sqldb); ro_sqldb = NULL; }\n"
 "    if (ro_sql.p_open(path ? path : \"\", &ro_sqldb) != 0) {\n"
@@ -15295,7 +15441,7 @@ static const char EM_SYSPROC_PRELUDE[] =
 "#include <sys/utsname.h>\n"
 "static _Noreturn void ro_sys_die_file(const char *msg) {\n"
 "    fprintf(stderr, \"error[file]: %s\\n\", msg);\n"
-"    exit(2);\n"
+"    ro_handler_guard_hit(\"file\", msg, 2); exit(2);\n"
 "}\n"
 "static void ro_sys_stat_or_die(const char *path, struct stat *st) {\n"
 "    if (stat(path, st) != 0) {\n"
@@ -15510,7 +15656,7 @@ static const char EM_CODE_PRELUDE[] =
 "static char *ro_code_cur_plain;\n"
 "static _Noreturn void ro_code_die_msg(const char *msg) {\n"
 "    fprintf(stderr, \"error[state]: %s\\n\", msg);\n"
-"    exit(10);\n"
+"    ro_handler_guard_hit(\"state\", msg, 10); exit(10);\n"
 "}\n"
 "static int ro_code_decode(int rc) {\n"
 "    if (rc == -1) return 127;\n"
@@ -16138,7 +16284,7 @@ static const char EM_HASHIT_PRELUDE[] =
 "static _Noreturn void ro_hash_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"file\") == 0 ? 2 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "static void ro_hash_load(void) {\n"
 "    if (ro_hash_tried) return;\n"
@@ -16396,7 +16542,7 @@ static const char EM_JSON_PRELUDE[] =
 "               strcmp(kind, \"range\") == 0 ? 5 :\n"
 "               strcmp(kind, \"parse\") == 0 ? 6 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "static RoJson *ro_json_new(int kind) {\n"
 "    RoJson *j = xmalloc(sizeof(RoJson));\n"
@@ -16608,7 +16754,7 @@ static const char EM_JSON_PRELUDE[] =
 "} RoJsonParse;\n"
 "static _Noreturn void ro_json_parse_die(RoJsonParse *p, const char *detail) {\n"
 "    fprintf(stderr, \"error[parse]: invalid JSON at position %zu: %s\\n\", p->pos, detail);\n"
-"    exit(6);\n"
+"    { char _gm[640]; snprintf(_gm, sizeof _gm, \"invalid JSON at position %zu: %s\", p->pos, detail); ro_handler_guard_hit(\"parse\", _gm, 6); } exit(6);\n"
 "}\n"
 "static void ro_json_skip_ws(RoJsonParse *p) {\n"
 "    while (p->pos < p->len) {\n"
@@ -17135,7 +17281,7 @@ static const char EM_CONC_PRELUDE[] =
 "               strcmp(kind, \"range\") == 0 ? 5 :\n"
 "               strcmp(kind, \"parse\") == 0 ? 6 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "static void *ro_conc_alloc(size_t size) {\n"
 "    void *p = mmap(NULL, size, PROT_READ | PROT_WRITE,\n"
@@ -17565,12 +17711,14 @@ static const char EM_CONC_PRELUDE[] =
 "    pthread_mutex_lock(&l->mu);\n"
 "    l->owner = pthread_self();\n"
 "    l->owner_valid = 1;\n"
+"    if (ro_held_lock_count < 64) ro_held_locks[ro_held_lock_count++] = &l->mu;\n"
 "}\n"
 "static void ro_unlock_op(RoLock *l) {\n"
 "    if (!l->owner_valid)\n"
 "        ro_conc_die(\"state\", \"cannot unlock a lock that is not locked\");\n"
 "    if (!pthread_equal(l->owner, pthread_self()))\n"
 "        ro_conc_die(\"state\", \"cannot unlock a lock held by another thread\");\n"
+"    for (int i = ro_held_lock_count - 1; i >= 0; i--) if (ro_held_locks[i] == &l->mu) { ro_held_locks[i] = ro_held_locks[--ro_held_lock_count]; break; }\n"
 "    l->owner_valid = 0;\n"
 "    pthread_mutex_unlock(&l->mu);\n"
 "}\n"
@@ -17825,7 +17973,7 @@ static const char EM_TIME_PRELUDE[] =
 "static _Noreturn void ro_time_die_parse(const char *fmt, const char *text) {\n"
 "    fprintf(stderr, \"error[parse]: could not parse \\\"%s\\\" with format \\\"%s\\\"\\n\",\n"
 "            text ? text : \"\", fmt ? fmt : \"\");\n"
-"    exit(6);\n"
+"    { char _gm[640]; snprintf(_gm, sizeof _gm, \"could not parse \\\"%s\\\" with format \\\"%s\\\"\", text ? text : \"\", fmt ? fmt : \"\"); ro_handler_guard_hit(\"parse\", _gm, 6); } exit(6);\n"
 "}\n"
 "static char *ro_time_format(const char *fmt, double t, int utc, int use_now) {\n"
 "    time_t tt = use_now ? time(NULL) : (time_t)t;\n"
@@ -18016,7 +18164,7 @@ static const char EM_FLIP_PRELUDE[] =
 "static _Noreturn void ro_flip_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"range\") == 0 ? 5 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "\n"
 "static char *ro_flip_fmt(const char *fmt, ...) {\n"
@@ -18500,7 +18648,7 @@ static const char EM_REGEX_PRELUDE[] =
 "static _Noreturn void ro_regex_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"parse\") == 0 ? 6 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "typedef struct {\n"
 "    void *handle;\n"
@@ -18707,7 +18855,7 @@ static const char EM_COMPRESS_PRELUDE[] =
 "static _Noreturn void ro_comp_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"parse\") == 0 ? 6 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "typedef struct {\n"
 "    void *handle;\n"
@@ -18837,7 +18985,7 @@ static const char EM_HTTP_PRELUDE[] =
 "static _Noreturn void ro_http_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"network\") == 0 ? 8 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "typedef struct {\n"
 "    void *handle;\n"
@@ -18943,7 +19091,7 @@ static const char EM_HTTP_PRELUDE[] =
 "            struct addrinfo *res = NULL;\n"
 "            if (getaddrinfo(hostname, portstr, &hints, &res) != 0) return 0;\n"
 "            int fd = -1;\n"
-"            for (struct addrinfo *ai = res; ai; ai = ai->ai_next) { fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol); if (fd < 0) continue; struct timeval tv; tv.tv_sec = 30; tv.tv_usec = 0; setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv); setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv); if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) break; close(fd); fd = -1; }\n"
+"            for (struct addrinfo *ai = res; ai; ai = ai->ai_next) { fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol); if (fd < 0) continue; \n#ifdef _WIN32\n DWORD tv_ms = 30000; setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv_ms, sizeof tv_ms); setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv_ms, sizeof tv_ms);\n#else\n struct timeval tv; tv.tv_sec = 30; tv.tv_usec = 0; setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv); setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);\n#endif\n if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) break; close(fd); fd = -1; }\n"
 "            freeaddrinfo(res);\n"
 "            if (fd < 0) return 0;\n"
 "            c->fd = fd; c->len = c->pos = 0; strcpy(c->key, hostport);\n"
@@ -20366,11 +20514,17 @@ static const char EM_NETTY_PRELUDE[] =
 "    for (struct addrinfo *ai = res; ai && !out; ai = ai->ai_next) {\n"
 "        int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);\n"
 "        if (fd < 0) continue;\n"
+"#ifdef _WIN32\n"
+"        DWORD tv_ms = (DWORD)timeout_ms;\n"
+"        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv_ms, sizeof tv_ms);\n"
+"        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv_ms, sizeof tv_ms);\n"
+"#else\n"
 "        struct timeval tv;\n"
 "        tv.tv_sec = (long)(timeout_ms / 1000);\n"
 "        tv.tv_usec = (long)((timeout_ms % 1000) * 1000);\n"
 "        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);\n"
 "        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);\n"
+"#endif\n"
 "        if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) {\n"
 "            char buf[4097];\n"
 "            ssize_t n = recv(fd, buf, sizeof buf - 1, 0);\n"
@@ -20508,7 +20662,7 @@ static const char EM_BACKEND_PRELUDE[] =
 "static _Noreturn void ro_backend_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"network\") == 0 ? 8 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "/* Fixed-size key/value tables: no heap traffic per request. Keys\n"
 " * longer than 95 chars and values longer than 1023 chars truncate;\n"
@@ -20711,7 +20865,20 @@ static const char EM_BACKEND_PRELUDE[] =
 "static void ro_backend_invoke(void *ctx) {\n"
 "    if (!ctx) return;\n"
 "    RoBackendClosure *cl = (RoBackendClosure *)ctx;\n"
-"    cl->call(cl->env);\n"
+"    jmp_buf jb;\n"
+"    jmp_buf *prev_guard = ro_handler_guard;\n"
+"    ro_handler_guard = &jb;\n"
+"    if (setjmp(jb) == 0) {\n"
+"        cl->call(cl->env);\n"
+"        ro_handler_guard = prev_guard;\n"
+"    } else {\n"
+"        ro_handler_guard = prev_guard;\n"
+"        ro_handler_unwind_locks();\n"
+"        if (ro_handler_sql_rollback_hook) ro_handler_sql_rollback_hook();\n"
+"        fprintf(stderr, \"%s\\n\", ro_handler_guard_msg);\n"
+"        fflush(stderr);\n"
+"        if (ro_be_cur && ro_be_cur->active && !ro_be_cur->replied) ro_be_reply_error(ro_be_cur, 500, \"internal error\");\n"
+"    }\n"
 "}\n"
 "static const char *ro_be_content_type_for(const char *path) {\n"
 "    size_t n = strlen(path);\n"
@@ -20926,13 +21093,19 @@ static const char EM_BACKEND_PRELUDE[] =
 "    RoBackendConn conn;\n"
 "    memset(&conn, 0, sizeof conn);\n"
 "    conn.fd = arg->fd;\n"
+"#ifdef _WIN32\n"
+"    DWORD tv_ms = 30000;\n"
+"    setsockopt(arg->fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv_ms, sizeof tv_ms);\n"
+"    setsockopt(arg->fd, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv_ms, sizeof tv_ms);\n"
+"#else\n"
 "    struct timeval tv;\n"
 "    tv.tv_sec = 30; tv.tv_usec = 0;\n"
 "    setsockopt(arg->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);\n"
 "    setsockopt(arg->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);\n"
+"#endif\n"
 "    {\n"
 "        int one = 1;\n"
-"        setsockopt(arg->fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);\n"
+"        setsockopt(arg->fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);\n"
 "    }\n"
 "    int dead = 0;\n"
 "    while (!dead) {\n"
@@ -21140,7 +21313,7 @@ static const char EM_BACKEND_PRELUDE[] =
 "    int fd = socket(AF_INET, SOCK_STREAM, 0);\n"
 "    if (fd < 0) ro_backend_die(\"network\", \"could not create a socket for the backend server\");\n"
 "    int one = 1;\n"
-"    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);\n"
+"    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);\n"
 "    struct sockaddr_in addr;\n"
 "    memset(&addr, 0, sizeof addr);\n"
 "    addr.sin_family = AF_INET;\n"
@@ -21341,7 +21514,7 @@ static const char EM_MAP_PRELUDE[] =
 "static _Noreturn void ro_map_die(const char *kind, const char *msg) {\n"
 "    int code = strcmp(kind, \"range\") == 0 ? 5 : 10;\n"
 "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
-"    exit(code);\n"
+"    ro_handler_guard_hit(kind, msg, code); exit(code);\n"
 "}\n"
 "RO_INLINE uint64_t ro_map_hash(const char *s) {\n"
 "    uint64_t h = 1469598103934665603ULL;\n"
@@ -21546,15 +21719,15 @@ static void em_prelude(void) {
           "    return 1;\n"
           "}\n"
           "static _Noreturn void ro_fatal(const char *kind, const char *msg) {\n"
-          "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg); exit(ro_err_code(kind));\n"
+          "    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg); ro_handler_guard_hit(kind, msg, ro_err_code(kind)); exit(ro_err_code(kind));\n"
           "}\n"
           "static _Noreturn void ro_fatal_result(const char *kind, const char *msg) { ro_fatal(kind ? kind : \"unknown\", msg ? msg : \"error\"); }\n"
           "static _Noreturn void ro_fatal_range(const char *msg) { ro_fatal(\"range\", msg); }\n"
           "static _Noreturn void ro_index_err(int64_t idx, int64_t len) {\n"
-          "    fprintf(stderr, \"error[range]: index %lld out of bounds for array of length %lld\\n\", (long long)idx, (long long)len); exit(5);\n"
+          "    fprintf(stderr, \"error[range]: index %lld out of bounds for array of length %lld\\n\", (long long)idx, (long long)len); { char _gm[256]; snprintf(_gm, sizeof _gm, \"index %lld out of bounds for array of length %lld\", (long long)idx, (long long)len); ro_handler_guard_hit(\"range\", _gm, 5); } exit(5);\n"
           "}\n"
-          "static _Noreturn void ro_fmt_die(const char *msg) { fprintf(stderr, \"prt_: %s\\n\", msg); exit(1); }\n"
-          "static _Noreturn void ro_fmt_die_at(const char *file, int line, const char *msg) { fprintf(stderr, \"%s:%d: error: prt_: %s\\n\", file, line, msg); exit(1); }\n"
+          "static _Noreturn void ro_fmt_die(const char *msg) { fprintf(stderr, \"prt_: %s\\n\", msg); ro_handler_guard_hit(\"unknown\", msg, 1); exit(1); }\n"
+          "static _Noreturn void ro_fmt_die_at(const char *file, int line, const char *msg) { fprintf(stderr, \"%s:%d: error: prt_: %s\\n\", file, line, msg); ro_handler_guard_hit(\"unknown\", msg, 1); exit(1); }\n"
           "static char *ro_strcat(const char *a, const char *b) {\n"
           "    size_t na = strlen(a), nb = strlen(b); RoStrHdr *h = xmalloc(sizeof(RoStrHdr) + na + nb + 1); h->refcount = 1; h->len = (int64_t)(na + nb); h->cap = (int64_t)(na + nb); h->cplen = -1;\n"
           "    memcpy(h->data, a, na); memcpy(h->data + na, b, nb + 1); return h->data;\n"
@@ -21705,7 +21878,7 @@ static void em_prelude(void) {
           "}\n"
           "static _Noreturn void ro_divzero(void) { ro_fatal(\"divzero\", \"division by zero\"); }\n"
           "static _Thread_local int64_t ro_depth;\n"
-          "static _Noreturn void ro_depth_die(const char *name) { fprintf(stderr, \"runtime error: call stack too deep (infinite recursion in '%s'?)\\n\", name); exit(1); }\n"
+          "static _Noreturn void ro_depth_die(const char *name) { fprintf(stderr, \"runtime error: call stack too deep (infinite recursion in '%s'?)\\n\", name); { char _gm[256]; snprintf(_gm, sizeof _gm, \"runtime error: call stack too deep (infinite recursion in '%s'?)\", name); ro_handler_guard_hit(\"unknown\", _gm, 1); } exit(1); }\n"
           "static void ro_depth_enter(const char *name) {\n"
           "    if (++ro_depth > 1000) ro_depth_die(name);\n"
           "}\n"

@@ -5634,6 +5634,196 @@ shr=0
 EOF2
 expect_run "i64 overflow wraps, INT64_MIN div wraps, shift counts mask mod 64" "$TMP/wrap.ro" "$TMP/wrap.expected"
 
+# --- backend handler-fatal recovery (500 + server survives, both engines) ----
+cat > "$TMP/backend_fatal_probe.py" <<'PYEOF'
+import socket, sys, time
+port = int(sys.argv[1]); mode = sys.argv[2]
+def req(raw):
+    s = None
+    for _ in range(50):
+        try: s = socket.create_connection(("127.0.0.1", port), timeout=10); break
+        except OSError: time.sleep(0.1)
+    if s is None: raise RuntimeError("server did not start")
+    s.sendall(raw); data = b""
+    try:
+        while True:
+            if b"\r\n\r\n" in data:
+                head, body = data.split(b"\r\n\r\n", 1)
+                cl = None
+                for ln in head.decode("latin1").split("\r\n")[1:]:
+                    if ln.lower().startswith("content-length:"): cl = int(ln.split(":",1)[1])
+                if cl is not None and len(body) >= cl: break
+            chunk = s.recv(65536)
+            if not chunk: break
+            data += chunk
+    finally: s.close()
+    head, body = (data.split(b"\r\n\r\n", 1) + [b""])[:2] if b"\r\n\r\n" in data else (data, b"")
+    print(head.decode("latin1").split("\r\n")[0] + " body=" + body.decode().strip())
+if mode == "fatal":
+    req(b"POST /boom HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+    req(b"GET /safe HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+elif mode == "locktx":
+    req(b"POST /txrisky HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+    req(b"GET /safe HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+    req(b"GET /count HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+PYEOF
+cat > "$TMP/backend_fatal.ro" <<'EOF'
+rolang::import::<backend>
+rolang::import::<json>
+rolang::import::<quickprt>
+build-> boom() -> void {
+    let b := request_body();
+    from json b as d;
+    let q: i64 = d.qty;
+    reply_json(200, json {"qty": q});
+  }
+}
+build-> safe() -> void {
+    reply_text(200, "still-alive");
+  }
+}
+stack->main() {
+    let app = create_backend();
+    on_post(app, "/boom", boom);
+    on_get(app, "/safe", safe);
+    serve_requests(app, 18086, 2);
+    prt_("fatal probe survived");
+  }
+}
+EOF
+"$BIN" compile "$TMP/backend_fatal.ro" -o "$TMP/backend_fatal.bin" >/dev/null 2>&1
+if command -v python3 >/dev/null 2>&1; then
+    timeout 30 "$BIN" run "$TMP/backend_fatal.ro" >"$TMP/bf_i_srv.out" 2>&1 &
+    BE_PID=$!
+    python3 "$TMP/backend_fatal_probe.py" 18086 fatal >"$TMP/bf_i.out" 2>&1; BE_PRC=$?
+    wait "$BE_PID" 2>/dev/null
+    timeout 30 "$TMP/backend_fatal.bin" >"$TMP/bf_n_srv.out" 2>&1 &
+    BE_PID=$!
+    python3 "$TMP/backend_fatal_probe.py" 18086 fatal >"$TMP/bf_n.out" 2>&1; BE_NRC=$?
+    wait "$BE_PID" 2>/dev/null
+    if [ "$BE_PRC" = 0 ] && [ "$BE_NRC" = 0 ] && diff -q "$TMP/bf_i.out" "$TMP/bf_n.out" >/dev/null \
+       && grep -qF 'HTTP/1.1 500 Internal Server Error body={"error":"internal error"}' "$TMP/bf_i.out" \
+       && grep -qF "HTTP/1.1 200 OK body=still-alive" "$TMP/bf_i.out" \
+       && grep -qF "fatal probe survived" "$TMP/bf_i_srv.out" \
+       && grep -qF "fatal probe survived" "$TMP/bf_n_srv.out"; then
+        pass "backend: handler fatal replies 500 and server survives (interp==native)"
+    else
+        bad "backend: handler fatal recovery interp==native (i=$BE_PRC n=$BE_NRC)"
+        cat "$TMP/bf_i.out" "$TMP/bf_n.out" "$TMP/bf_i_srv.out" "$TMP/bf_n_srv.out" 2>/dev/null
+    fi
+else
+    pass "backend: handler fatal recovery (skipped: no python3)"
+fi
+cat > "$TMP/backend_locktx.ro" <<'EOF'
+rolang::import::<backend>
+rolang::import::<json>
+rolang::import::<quickprt>
+rolang::import::<sql>
+rolang::import::<thread/multiproc/asyncio>
+make lock guard;
+build-> txrisky() -> void {
+    lock guard;
+    begin transaction;
+    insert into t values(1, "x");
+    let b := request_body();
+    from json b as d;
+    let q: i64 = d.qty;
+    commit;
+    unlock guard;
+    reply_text(200, "committed");
+  }
+}
+build-> safe() -> void {
+    lock guard;
+    unlock guard;
+    reply_text(200, "lock-free");
+  }
+}
+build-> cnt() -> void {
+    select count(*) as n from t {
+        reply_text(200, sprint("count={}", n));
+      }
+    }
+  }
+}
+stack->main() {
+    open_database(":memory:");
+    create table t(id integer primary key, v text);
+    let app = create_backend();
+    on_post(app, "/txrisky", txrisky);
+    on_get(app, "/safe", safe);
+    on_get(app, "/count", cnt);
+    serve_requests(app, 18087, 3);
+    prt_("locktx probe survived");
+  }
+}
+EOF
+"$BIN" compile "$TMP/backend_locktx.ro" -o "$TMP/backend_locktx.bin" >/dev/null 2>&1
+if command -v python3 >/dev/null 2>&1; then
+    timeout 30 "$BIN" run "$TMP/backend_locktx.ro" >"$TMP/bl_i_srv.out" 2>&1 &
+    BE_PID=$!
+    python3 "$TMP/backend_fatal_probe.py" 18087 locktx >"$TMP/bl_i.out" 2>&1; BE_PRC=$?
+    wait "$BE_PID" 2>/dev/null
+    timeout 30 "$TMP/backend_locktx.bin" >"$TMP/bl_n_srv.out" 2>&1 &
+    BE_PID=$!
+    python3 "$TMP/backend_fatal_probe.py" 18087 locktx >"$TMP/bl_n.out" 2>&1; BE_NRC=$?
+    wait "$BE_PID" 2>/dev/null
+    if [ "$BE_PRC" = 0 ] && [ "$BE_NRC" = 0 ] && diff -q "$TMP/bl_i.out" "$TMP/bl_n.out" >/dev/null \
+       && grep -qF 'HTTP/1.1 500 Internal Server Error body={"error":"internal error"}' "$TMP/bl_i.out" \
+       && grep -qF "HTTP/1.1 200 OK body=lock-free" "$TMP/bl_i.out" \
+       && grep -qF "HTTP/1.1 200 OK body=count=0" "$TMP/bl_i.out" \
+       && grep -qF "locktx probe survived" "$TMP/bl_i_srv.out" \
+       && grep -qF "locktx probe survived" "$TMP/bl_n_srv.out"; then
+        pass "backend: fatal under lock+tx unwinds lock and rolls back (interp==native)"
+    else
+        bad "backend: fatal lock/tx unwind interp==native (i=$BE_PRC n=$BE_NRC)"
+        cat "$TMP/bl_i.out" "$TMP/bl_n.out" "$TMP/bl_i_srv.out" "$TMP/bl_n_srv.out" 2>/dev/null
+    fi
+else
+    pass "backend: fatal lock/tx unwind (skipped: no python3)"
+fi
+cat > "$TMP/fieldwrap.ro" <<'EOF2'
+rolang::import::<quickprt>
+class Box {
+    mut v: i64;
+  }
+}
+stack->main() {
+    let b := Box(9223372036854775807);
+    b.v++;
+    prt_("after++ {}", b.v);
+    b.v += 1;
+    prt_("after+= {}", b.v);
+    let mut x: i64 = 9223372036854775807;
+    x++;
+    prt_("local++ {}", x);
+    x += 1;
+    prt_("local+= {}", x);
+    let mut arr = [9223372036854775807];
+    arr[0]++;
+    prt_("arr++ {}", arr[0]);
+    arr[0] += 1;
+    prt_("arr+= {}", arr[0]);
+  }
+}
+EOF2
+cat > "$TMP/fieldwrap.expected" <<'EOF2'
+after++ -9223372036854775808
+after+= -9223372036854775807
+local++ -9223372036854775808
+local+= -9223372036854775807
+arr++ -9223372036854775808
+arr+= -9223372036854775807
+EOF2
+expect_run "i64 field/local/array ++ and += wrap (interpreter)" "$TMP/fieldwrap.ro" "$TMP/fieldwrap.expected"
+"$BIN" compile "$TMP/fieldwrap.ro" -o "$TMP/fieldwrap.bin" >/dev/null 2>&1
+if "$TMP/fieldwrap.bin" >"$TMP/fieldwrap.out" 2>/dev/null && diff -q "$TMP/fieldwrap.expected" "$TMP/fieldwrap.out" >/dev/null; then
+    pass "i64 field/local/array ++ and += wrap (compiled)"
+else
+    bad "i64 field/local/array ++ and += wrap (compiled)"
+    cat "$TMP/fieldwrap.out" 2>/dev/null
+fi
+
 # --- summary ------------------------------------------------------------------
 echo
 if [ "$failures" = 0 ]; then

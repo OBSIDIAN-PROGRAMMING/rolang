@@ -203,8 +203,8 @@ def unit_io(u):
         src = P('let s := readln();\n    prt_("[{}]", s);', ["io", "quickprt"])
         check(u, f"rl{i}", src, f"[line{i}]\n", stdin=f"line{i}\n")
     for i in range(20):
-        src = P('let w := write_file("sweep.txt", "data{i}");\n'
-                '    let c := read_file("sweep.txt");\n'
+        src = P('let w := write_file("sweep{i}.txt", "data{i}");\n'
+                '    let c := read_file("sweep{i}.txt");\n'
                 '    if c.ok {\n'
                 '        prt_("{}", c.value);\n'
                 '      }\n'
@@ -313,8 +313,8 @@ def unit_json(u):
     for i in range(20):
         src = P(
             f'let lit = json {{ "n": {i} }};\n'
-            '    write json file "sweep.json" with lit;\n'
-            '    read json file "sweep.json" as loaded;\n'
+            f'    write json file "sweep{i}.json" with lit;\n'
+            f'    read json file "sweep{i}.json" as loaded;\n'
             '    prt_("{}", loaded.n);',
             ["json", "quickprt"])
         check(u, f"wr{i}", src, f"{i}\n", cwd=d, parity=True)

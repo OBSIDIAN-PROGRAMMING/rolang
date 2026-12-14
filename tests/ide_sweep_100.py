@@ -173,8 +173,10 @@ def main():
     a = ap.parse_args()
 
     ROLANG = a.rolang or shutil.which("rolang") or os.path.join(ROOT, "rolang")
+    ROLANG = os.path.abspath(ROLANG)
     ROSTUDIO = a.rostudio or shutil.which("rostudio") or \
         os.path.expanduser("~/.local/bin/rostudio")
+    ROSTUDIO = os.path.abspath(ROSTUDIO)
     sweep_path = a.sweep or os.environ.get("SWEEP_PATH") or \
         os.path.join(HERE, "import_sweep.py")
     sweep = load_sweep(sweep_path)

@@ -1,0 +1,14 @@
+rolang::import::<quickprt>
+rolang::import::<systemproc>
+stack->main() {
+    let mut t: i64 = 0;
+    for i in 0..600000 {
+        join path "/tmp/a/b" sprint("file{}.txt", i) as joined;
+        folder of joined as dir;
+        file name of joined as base;
+        t += joined.len + dir.len + base.len;
+      }
+    }
+    prt_("t={}", t);
+  }
+}

@@ -1,0 +1,23 @@
+rolang::import::<quickprt>
+rolang::import::<errors>
+rolang::import::<io>
+
+build-> conv(s: string) -> Result[i64, parse] {
+    let n := parse_i64(s)?;
+    return ok(n * 2);
+  }
+}
+
+stack->main() {
+    let mut s: i64 = 0;
+    for i in 0..200000 {
+        let r := conv(sprint("{}", i));
+        if r.ok {
+            s += r.value;
+          }
+        }
+      }
+    }
+    prt_("s={}", s);
+}
+}

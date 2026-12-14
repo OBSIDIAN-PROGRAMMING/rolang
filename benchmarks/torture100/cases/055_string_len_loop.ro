@@ -1,0 +1,14 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let s := "abcd".repeat(2500);
+    let mut t: i64 = 0;
+    let mut k: i64 = 0;
+    while k < 200000 {
+        t += s.len;
+        k++;
+      }
+    }
+    prt_("t={}", t);
+}
+}

@@ -1,0 +1,22 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let a := "x".repeat(2000) + "a";
+    let b := "x".repeat(2000) + "b";
+    let c := a;
+    let mut n1: i64 = 0;
+    let mut n2: i64 = 0;
+    for i in 0..50000 {
+        if a == b {
+            n1++;
+          }
+        }
+        if a == c {
+            n2++;
+          }
+        }
+      }
+    }
+    prt_("n1={} n2={}", n1, n2);
+}
+}

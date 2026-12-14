@@ -1,0 +1,9 @@
+region,product,units,price,revenue
+north,"lamps, large",12,9.5,114
+south,lamps,7,9.5,66.5
+north,cables,30,2,60
+east,"lamps, large",3,9.5,28.5
+south,cables,25,2,50
+east,cables,11,2,22
+north,"lamps, large",5,9.5,47.5
+west,lamps,9,9.5,85.5

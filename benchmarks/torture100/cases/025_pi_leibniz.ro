@@ -1,0 +1,18 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut s: f64 = 0.0;
+    for i in 0..2000000 {
+        let term: f64 = 1.0 / (2 * i + 1);
+        if i % 2 == 0 {
+            s += term;
+          }
+        } else {
+            s -= term;
+          }
+        }
+      }
+    }
+    prt_("pi={:.6}", s * 4.0);
+}
+}

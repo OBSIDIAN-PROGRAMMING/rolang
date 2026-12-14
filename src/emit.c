@@ -215,7 +215,7 @@ static char *em_ctype_base(const char *t) {
     if (strcmp(t, "hasher") == 0 || strcmp(t, "json") == 0 || strcmp(t, "map") == 0 || strcmp(t, "job") == 0 ||
         strcmp(t, "lock") == 0 || strcmp(t, "event") == 0 || strcmp(t, "semaphore") == 0 ||
         strcmp(t, "condition") == 0 || strcmp(t, "barrier") == 0 || strcmp(t, "queue") == 0 ||
-        strcmp(t, "shared") == 0) return xstrdup("void*");
+        strcmp(t, "shared") == 0 || strcmp(t, "response") == 0 || strcmp(t, "table") == 0) return xstrdup("void*");
     if (strcmp(t, "string") == 0 || strcmp(t, "code") == 0 || strcmp(t, "unknown") == 0) return xstrdup("char*");
     if (em_is_array_type(t)) return xstrdup("struct placeholder");
     if (em_is_result_type(t)) return xstrdup("struct placeholder");
@@ -248,7 +248,7 @@ static char *em_ctype(const char *t) {
     if (strcmp(t, "hasher") == 0 || strcmp(t, "json") == 0 || strcmp(t, "map") == 0 || strcmp(t, "job") == 0 ||
         strcmp(t, "lock") == 0 || strcmp(t, "event") == 0 || strcmp(t, "semaphore") == 0 ||
         strcmp(t, "condition") == 0 || strcmp(t, "barrier") == 0 || strcmp(t, "queue") == 0 ||
-        strcmp(t, "shared") == 0) return xstrdup("void*");
+        strcmp(t, "shared") == 0 || strcmp(t, "response") == 0 || strcmp(t, "table") == 0) return xstrdup("void*");
     if (strcmp(t, "string") == 0 || strcmp(t, "code") == 0 || strcmp(t, "unknown") == 0) return xstrdup("char*");
     if (em_is_array_type(t)) {
         char *s = em_array_struct_name(t);
@@ -341,6 +341,8 @@ static char *em_elem_fmt_name(const char *t) {
     if (strcmp(t, "bool") == 0) return xstrdup("ro_fmt_bool");
     if (strcmp(t, "char") == 0) return xstrdup("ro_fmt_char");
     if (strcmp(t, "string") == 0 || strcmp(t, "code") == 0 || strcmp(t, "unknown") == 0) return xstrdup("ro_fmt_str");
+    if (strcmp(t, "table") == 0) return xstrdup("ro_fmt_table");
+    if (strcmp(t, "response") == 0) return xstrdup("ro_fmt_resp");
     if (em_is_array_type(t)) {
         char *s = em_array_struct_name(t);
         out = xmalloc(strlen(s) + 10);
@@ -380,6 +382,7 @@ static char *em_elem_fmt_name(const char *t) {
  * pointers (pass the value); everything else is passed by address. */
 static int em_elem_is_pointer(const char *t) {
     return t && (em_is_array_type(t) || em_is_fn_type(t) ||
+                 strcmp(t, "response") == 0 ||
                  find_class(t) != NULL || find_enum_fwd(t) != NULL);
 }
 
@@ -685,10 +688,17 @@ static char *em_retain_call(const char *t, const char *expr) {
         sprintf(out, "if (%s) ((RoMap *)(%s))->refcount++", expr, expr);
         return out;
     }
+    if (strcmp(t, "table") == 0) {
+        out = xmalloc(strlen(expr) * 2 + 48);
+        sprintf(out, "if (%s) ((RoData *)(%s))->refcount++", expr, expr);
+        return out;
+    }
     if (strcmp(t, "json") == 0 || strcmp(t, "hasher") == 0 || strcmp(t, "job") == 0 ||
         strcmp(t, "lock") == 0 || strcmp(t, "event") == 0 || strcmp(t, "semaphore") == 0 ||
-        strcmp(t, "condition") == 0 || strcmp(t, "barrier") == 0 || strcmp(t, "queue") == 0) {
-        const char *cast = strcmp(t, "json") == 0 ? "RoJson" :
+        strcmp(t, "condition") == 0 || strcmp(t, "barrier") == 0 || strcmp(t, "queue") == 0 ||
+        strcmp(t, "response") == 0) {
+        const char *cast = strcmp(t, "response") == 0 ? "RoResponse" :
+                           strcmp(t, "json") == 0 ? "RoJson" :
                            strcmp(t, "hasher") == 0 ? "RoHash" :
                            strcmp(t, "job") == 0 ? "RoJob" :
                            strcmp(t, "lock") == 0 ? "RoLock" :
@@ -727,7 +737,7 @@ static char *em_release_call(const char *t, const char *expr) {
     }
     if (em_is_array_type(t) || em_is_fn_type(t) || find_class(t) ||
         find_enum_fwd(t) || strcmp(t, "hasher") == 0 || strcmp(t, "json") == 0 ||
-        strcmp(t, "map") == 0 ||
+        strcmp(t, "map") == 0 || strcmp(t, "response") == 0 || strcmp(t, "table") == 0 ||
         strcmp(t, "job") == 0 || strcmp(t, "lock") == 0 || strcmp(t, "event") == 0 ||
         strcmp(t, "semaphore") == 0 || strcmp(t, "condition") == 0 ||
         strcmp(t, "barrier") == 0 || strcmp(t, "queue") == 0 || strcmp(t, "shared") == 0) {
@@ -762,6 +772,8 @@ static char *em_release_name_for(const char *t) {
     if (strcmp(t, "hasher") == 0) return xstrdup("ro_hash_release");
     if (strcmp(t, "json") == 0) return xstrdup("ro_json_release");
     if (strcmp(t, "map") == 0) return xstrdup("ro_map_release");
+    if (strcmp(t, "table") == 0) return xstrdup("ro_data_release");
+    if (strcmp(t, "response") == 0) return xstrdup("ro_resp_release");
     if (strcmp(t, "job") == 0) return xstrdup("ro_job_release");
     if (strcmp(t, "lock") == 0) return xstrdup("ro_lock_release");
     if (strcmp(t, "event") == 0) return xstrdup("ro_event_release");
@@ -1129,7 +1141,7 @@ static void em_var_pop_scope(void) {
 static int em_is_ref_type(const char *t) {
     return t && (em_is_array_type(t) || em_is_fn_type(t) || find_class(t) != NULL ||
                  find_enum_fwd(t) != NULL || strcmp(t, "hasher") == 0 ||
-                 strcmp(t, "json") == 0 || strcmp(t, "map") == 0 || strcmp(t, "job") == 0 ||
+                 strcmp(t, "json") == 0 || strcmp(t, "map") == 0 || strcmp(t, "response") == 0 || strcmp(t, "job") == 0 ||
                  strcmp(t, "lock") == 0 || strcmp(t, "event") == 0 ||
                  strcmp(t, "semaphore") == 0 || strcmp(t, "condition") == 0 ||
                  strcmp(t, "barrier") == 0 || strcmp(t, "queue") == 0);
@@ -1599,6 +1611,12 @@ static char *em_infer_call_type(Expr *e) {
     if (is_compress_builtin(e->name)) return xstrdup("string");
     if (is_http_builtin(e->name))
         return xstrdup(strcmp(e->name, "http_status") == 0 ? "i64" : "string");
+    if (is_request_builtin(e->name)) {
+        if (strcmp(e->name, "make_session") == 0) return xstrdup("i64");
+        if (strcmp(e->name, "session_header") == 0 || strcmp(e->name, "session_timeout") == 0)
+            return xstrdup("void");
+        return xstrdup("response");
+    }
     if (is_backend_builtin(e->name)) {
         if (strcmp(e->name, "create_backend") == 0) return xstrdup("i64");
         if (strcmp(e->name, "backend_status") == 0) return xstrdup("i64");
@@ -1751,6 +1769,18 @@ static char *em_infer_type(Expr *e) {
         case EX_FIELD: {
             char *bt = em_infer_type(e->left);
             if (strcmp(bt, "map") == 0 && strcmp(e->name, "output") == 0) return xstrdup("string");
+            if (strcmp(bt, "table") == 0) {
+                if (strcmp(e->name, "rows") == 0 || strcmp(e->name, "cols") == 0) return xstrdup("i64");
+                return xstrdup("f64");
+            }
+            if (strcmp(bt, "response") == 0) {
+                if (strcmp(e->name, "status_code") == 0 || strcmp(e->name, "content_length") == 0)
+                    return xstrdup("i64");
+                if (strcmp(e->name, "ok") == 0) return xstrdup("bool");
+                if (strcmp(e->name, "text") == 0 || strcmp(e->name, "url") == 0)
+                    return xstrdup("string");
+                return xstrdup("unknown");
+            }
             if (strcmp(bt, "json") == 0) {
                 if (strcmp(e->name, "len") == 0) return xstrdup("i64");
                 return xstrdup("json");
@@ -1789,6 +1819,13 @@ static char *em_infer_type(Expr *e) {
                 return xstrdup(ncd ? ncd->name : e->left->name);
             }
             char *bt = em_infer_type(e->left);
+            if (strcmp(bt, "response") == 0) {
+                if (strcmp(e->name, "json") == 0) return xstrdup("json");
+                if (strcmp(e->name, "header") == 0 || strcmp(e->name, "header_or") == 0)
+                    return xstrdup("string");
+                if (strcmp(e->name, "has_header") == 0) return xstrdup("bool");
+                return xstrdup("unknown");
+            }
             if (em_is_result_type(bt) && strcmp(e->name, "unwrap") == 0) {
                 char *vt = NULL, *ek = NULL;
                 result_type_parts(bt, &vt, &ek);
@@ -2278,6 +2315,14 @@ static void em_boxed(Expr *e) {
         free(s);
     } else if (strcmp(t, "map") == 0) {
         fputs("ro_box_map((RoMap *)(", g_em->out);
+        em_expr(e, t);
+        fputs("))", g_em->out);
+    } else if (strcmp(t, "table") == 0) {
+        fputs("ro_box_table((RoData *)(", g_em->out);
+        em_expr(e, t);
+        fputs("))", g_em->out);
+    } else if (strcmp(t, "response") == 0) {
+        fputs("ro_box_response((RoResponse *)(", g_em->out);
         em_expr(e, t);
         fputs("))", g_em->out);
     } else if (strcmp(t, "json") == 0) {
@@ -2823,6 +2868,14 @@ static void em_emit_box_c(const char *cexpr, const char *t) {
     }
     if (strcmp(t, "map") == 0) {
         fprintf(g_em->out, "ro_box_map((RoMap *)(%s))", cexpr);
+        return;
+    }
+    if (strcmp(t, "table") == 0) {
+        fprintf(g_em->out, "ro_box_table((RoData *)(%s))", cexpr);
+        return;
+    }
+    if (strcmp(t, "response") == 0) {
+        fprintf(g_em->out, "ro_box_response((RoResponse *)(%s))", cexpr);
         return;
     }
     if (strcmp(t, "json") == 0) {
@@ -3625,6 +3678,26 @@ static void em_expr_raw(Expr *e, const char *expected) {
                 fputs("))", g_em->out);
                 return;
             }
+            if (strcmp(bt, "table") == 0) {
+                const char *fn = strcmp(e->name, "rows") == 0 ? "ro_data_rows" :
+                                 strcmp(e->name, "cols") == 0 ? "ro_data_cols" :
+                                 strcmp(e->name, "slope") == 0 ? "ro_data_slope" :
+                                 strcmp(e->name, "intercept") == 0 ? "ro_data_intercept" : "ro_data_score";
+                fprintf(g_em->out, "%s((RoData *)(", fn);
+                em_expr(e->left, "table");
+                fputs("))", g_em->out);
+                return;
+            }
+            if (strcmp(bt, "response") == 0) {
+                const char *fn = strcmp(e->name, "status_code") == 0 ? "ro_resp_status" :
+                                 strcmp(e->name, "ok") == 0 ? "ro_resp_ok" :
+                                 strcmp(e->name, "text") == 0 ? "ro_resp_text" :
+                                 strcmp(e->name, "url") == 0 ? "ro_resp_url" : "ro_resp_clen";
+                fprintf(g_em->out, "%s((RoResponse *)(", fn);
+                em_expr(e->left, "response");
+                fputs("))", g_em->out);
+                return;
+            }
             if (strcmp(e->name, "len") == 0 &&
                 ((strcmp(bt, "string") == 0 || strcmp(bt, "code") == 0) || em_is_array_type(bt))) {
                 if (em_is_owned_temp(e->left)) {
@@ -3698,6 +3771,28 @@ static void em_expr_raw(Expr *e, const char *expected) {
         case EX_METHOD: {
             char *bt = em_infer_type(e->left);
             int id;
+            if (strcmp(bt, "response") == 0) {
+                if (strcmp(e->name, "json") == 0) {
+                    fputs("ro_resp_json((RoResponse *)(", g_em->out);
+                    em_expr(e->left, "response");
+                    fputs("))", g_em->out);
+                } else if (strcmp(e->name, "header") == 0 || strcmp(e->name, "has_header") == 0) {
+                    fprintf(g_em->out, "ro_resp_%s((RoResponse *)(", e->name);
+                    em_expr(e->left, "response");
+                    fputs("), ", g_em->out);
+                    em_expr(e->args[0], "string");
+                    fputc(')', g_em->out);
+                } else if (strcmp(e->name, "header_or") == 0) {
+                    fputs("ro_resp_header_or((RoResponse *)(", g_em->out);
+                    em_expr(e->left, "response");
+                    fputs("), ", g_em->out);
+                    em_expr(e->args[0], "string");
+                    fputs(", ", g_em->out);
+                    em_expr(e->args[1], "string");
+                    fputc(')', g_em->out);
+                }
+                return;
+            }
             if (e->left->kind == EX_VAR && strcmp(e->name, "new") == 0 &&
                 find_class(e->left->name)) {
                 ClassDef *cd = em_resolve_ctor_class(e->left->name, e);
@@ -4559,6 +4654,67 @@ static void em_expr_raw(Expr *e, const char *expected) {
                 fputc(')', g_em->out);
                 return;
             }
+            if (is_request_builtin(e->name)) {
+                const char *nm = e->name;
+                if (strcmp(nm, "make_session") == 0) {
+                    fputs("ro_req_make_session()", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "session_header") == 0) {
+                    fputs("ro_req_session_header(", g_em->out);
+                    em_expr(e->args[0], "i64");
+                    fputs(", ", g_em->out);
+                    em_expr(e->args[1], "string");
+                    fputs(", ", g_em->out);
+                    em_expr(e->args[2], "string");
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "session_timeout") == 0) {
+                    fputs("ro_req_session_timeout(", g_em->out);
+                    em_expr(e->args[0], "i64");
+                    fputs(", ", g_em->out);
+                    em_expr(e->args[1], "i64");
+                    fputc(')', g_em->out);
+                    return;
+                }
+                int is_sess = strncmp(nm, "session_", 8) == 0;
+                int is_send = strcmp(nm, "request_send") == 0 || strcmp(nm, "session_send") == 0;
+                const char *verb = NULL;
+                int has_body = 0;
+                if (!is_send) {
+                    const char *v = nm + 8;   /* both prefixes are 8 chars */
+                    if (strcmp(v, "get") == 0) verb = "GET";
+                    else if (strcmp(v, "delete") == 0) verb = "DELETE";
+                    else if (strcmp(v, "head") == 0) verb = "HEAD";
+                    else if (strcmp(v, "put") == 0) { verb = "PUT"; has_body = 1; }
+                    else if (strcmp(v, "patch") == 0) { verb = "PATCH"; has_body = 1; }
+                    else { verb = "POST"; has_body = 1; }
+                }
+                int base = is_sess ? 1 : 0;
+                fputs("ro_req_perform(", g_em->out);
+                if (is_send) em_expr(e->args[base], "string");
+                else fprintf(g_em->out, "\"%s\"", verb);
+                fputs(", ", g_em->out);
+                em_expr(e->args[base + (is_send ? 1 : 0)], "string");
+                fputs(", ", g_em->out);
+                if (is_send) {
+                    /* interpreter: an empty send body means no body */
+                    int bid = em_tmp();
+                    fprintf(g_em->out, "({ const char *__rb%d = (", bid);
+                    em_expr(e->args[base + 2], "string");
+                    fprintf(g_em->out, "); __rb%d[0] ? __rb%d : NULL; })", bid, bid);
+                } else if (has_body) {
+                    em_expr(e->args[base + 1], "string");
+                } else {
+                    fputs("NULL", g_em->out);
+                }
+                fputs(", 0, 0, ", g_em->out);   /* json_body = 0, timeout = 0 */
+                if (is_sess) em_expr(e->args[0], "i64");
+                else fputs("0", g_em->out);
+                fputs(", 0, NULL, NULL, 0, NULL, NULL)", g_em->out);
+                return;
+            }
             if (is_backend_builtin(e->name)) {
                 const char *nm = e->name;
                 if (strcmp(nm, "create_backend") == 0) {
@@ -4998,6 +5154,8 @@ static void em_expr_raw(Expr *e, const char *expected) {
                             fprintf(g_em->out, "ro_str(__a%d)", basetmp + i);
                         } else if (strcmp(at, "map") == 0) {
                             fprintf(g_em->out, "ro_box_map((RoMap*)__a%d)", basetmp + i);
+                        } else if (strcmp(at, "response") == 0) {
+                            fprintf(g_em->out, "ro_box_response((RoResponse*)__a%d)", basetmp + i);
                         } else if (strcmp(at, "json") == 0) {
                             fprintf(g_em->out, "ro_box_json((RoJson*)__a%d)", basetmp + i);
                         } else if (strcmp(at, "job") == 0) {
@@ -5510,6 +5668,390 @@ static int em_try_fast_print(Expr *e, const char *out, int newline) {
     free(segs);
     free(seglens);
     return 1;
+}
+
+/* ---- data_file_system expression emission (SPEC 10.34) ----------
+ * Filter/column expressions reference table columns by name. The
+ * emitter declares a numeric and a text local per referenced name
+ * inside a generated row loop (column shadows user variable; a
+ * missing column falls back to the user variable of that name, or
+ * dies at runtime). Numeric operations are floating-point (NumPy
+ * style), matching the interpreter's f64 column binding. */
+typedef struct { char *name; char *utype; } DataVarInfo;
+static DataVarInfo *g_data_vars;
+static int g_data_var_count, g_data_var_cap, g_data_id;
+static void data_vars_reset(void) { g_data_var_count = 0; }
+static void data_vars_add(const char *name) {
+    for (int i = 0; i < g_data_var_count; i++)
+        if (strcmp(g_data_vars[i].name, name) == 0) return;
+    if (g_data_var_count >= g_data_var_cap) {
+        g_data_var_cap = g_data_var_cap ? g_data_var_cap * 2 : 16;
+        g_data_vars = xrealloc(g_data_vars, (size_t)g_data_var_cap * sizeof(DataVarInfo));
+    }
+    g_data_vars[g_data_var_count].name = (char *)name;
+    g_data_vars[g_data_var_count].utype = (char *)em_var_type(name);
+    g_data_var_count++;
+}
+static DataVarInfo *data_var_find(const char *name) {
+    for (int i = 0; i < g_data_var_count; i++)
+        if (strcmp(g_data_vars[i].name, name) == 0) return &g_data_vars[i];
+    return NULL;
+}
+static void data_collect_vars(Expr *e) {
+    if (!e) return;
+    if (e->kind == EX_VAR) data_vars_add(e->name);
+    data_collect_vars(e->left);
+    data_collect_vars(e->right);
+    data_collect_vars(e->left2);
+    for (int i = 0; i < e->argc; i++) data_collect_vars(e->args[i]);
+}
+static int data_is_string_expr(Expr *e) {
+    if (!e) return 0;
+    switch (e->kind) {
+        case EX_STRING: case EX_COLORMOD: return 1;
+        case EX_VAR: {
+            DataVarInfo *v = data_var_find(e->name);
+            return v && v->utype && (strcmp(v->utype, "string") == 0 || strcmp(v->utype, "code") == 0);
+        }
+        case EX_BINARY:
+            return e->op == T_PLUS && (data_is_string_expr(e->left) || data_is_string_expr(e->right));
+        case EX_CALL:
+            return e->name && strcmp(e->name, "sprint") == 0;
+        case EX_TRY: return data_is_string_expr(e->left);
+        default: return 0;
+    }
+}
+static void em_data_die_expr(void) {
+    fputs("({ ro_data_die(\"state\", \"expression is not supported in compiled data_file_system code "
+          "(use column names, numbers, text, comparisons and min/max/abs/sqrt/pow/floor/ceil/len)\"); 0; })", g_em->out);
+}
+static void em_data_expr(Expr *e, int want_str) {
+    if (!e) { fputs("0", g_em->out); return; }
+    switch (e->kind) {
+        case EX_INT: fprintf(g_em->out, "%lldLL", (long long)e->int_val); return;
+        case EX_FLOAT: {
+            if (isnan(e->float_val)) { fputs("(0.0/0.0)", g_em->out); return; }
+            if (isinf(e->float_val)) { fputs(e->float_val > 0 ? "(1e9999)" : "(-1e9999)", g_em->out); return; }
+            char fb[64];
+            snprintf(fb, sizeof fb, "%.17g", e->float_val);
+            fputs(fb, g_em->out);
+            if (!strchr(fb, '.') && !strchr(fb, 'e') && !strchr(fb, 'E')) fputs(".0", g_em->out);
+            return;
+        }
+        case EX_STRING:
+            fputs("ro_str_box_intern(", g_em->out);
+            em_c_string(e->str_val ? e->str_val : "");
+            fputs(")", g_em->out);
+            return;
+        case EX_BOOL: fputs(e->bool_val ? "1" : "0", g_em->out); return;
+        case EX_CHAR: fprintf(g_em->out, "%lldLL", (long long)e->int_val); return;
+        case EX_VAR: {
+            if (want_str) fprintf(g_em->out, "__ds%d_%s", g_data_id, e->name);
+            else fprintf(g_em->out, "__dn%d_%s", g_data_id, e->name);
+            return;
+        }
+        case EX_UNARY:
+            if (e->op == T_MINUS) {
+                fputs("(-(", g_em->out);
+                em_data_expr(e->left, 0);
+                fputs("))", g_em->out);
+                return;
+            }
+            if (e->op == T_BANG) {
+                fputs("(!(", g_em->out);
+                em_data_expr(e->left, 0);
+                fputs("))", g_em->out);
+                return;
+            }
+            em_data_die_expr();
+            return;
+        case EX_BINARY: {
+            TokType op = e->op;
+            if (op == T_ANDAND || op == T_OROR) {
+                fprintf(g_em->out, "((");
+                em_data_expr(e->left, 0);
+                fprintf(g_em->out, ") %s (", op == T_ANDAND ? "&&" : "||");
+                em_data_expr(e->right, 0);
+                fputs("))", g_em->out);
+                return;
+            }
+            int is_str = data_is_string_expr(e->left) || data_is_string_expr(e->right);
+            if (op == T_EQEQ || op == T_NEQ || op == T_LT || op == T_LE || op == T_GT || op == T_GE) {
+                if (is_str) {
+                    const char *cmp = op == T_EQEQ ? "== 0" : op == T_NEQ ? "!= 0" :
+                                      op == T_LT ? "< 0" : op == T_LE ? "<= 0" :
+                                      op == T_GT ? "> 0" : ">= 0";
+                    fprintf(g_em->out, "(strcmp(");
+                    em_data_expr(e->left, 1);
+                    fputs(", ", g_em->out);
+                    em_data_expr(e->right, 1);
+                    fprintf(g_em->out, ") %s)", cmp);
+                    return;
+                }
+                const char *sym = op == T_EQEQ ? "==" : op == T_NEQ ? "!=" :
+                                  op == T_LT ? "<" : op == T_LE ? "<=" :
+                                  op == T_GT ? ">" : ">=";
+                fputs("((", g_em->out);
+                em_data_expr(e->left, 0);
+                fprintf(g_em->out, ") %s (", sym);
+                em_data_expr(e->right, 0);
+                fputs("))", g_em->out);
+                return;
+            }
+            if (op == T_PLUS && is_str) {
+                fputs("ro_data_concat(", g_em->out);
+                em_data_expr(e->left, 1);
+                fputs(", ", g_em->out);
+                em_data_expr(e->right, 1);
+                fputs(")", g_em->out);
+                return;
+            }
+            if (op == T_PERCENT) {
+                fputs("fmod(", g_em->out);
+                em_data_expr(e->left, 0);
+                fputs(", ", g_em->out);
+                em_data_expr(e->right, 0);
+                fputs(")", g_em->out);
+                return;
+            }
+            if (op == T_PLUS || op == T_MINUS || op == T_STAR || op == T_SLASH) {
+                const char *sym = op == T_PLUS ? "+" : op == T_MINUS ? "-" :
+                                  op == T_STAR ? "*" : "/";
+                fputs("((", g_em->out);
+                em_data_expr(e->left, 0);
+                fprintf(g_em->out, ") %s (", sym);
+                em_data_expr(e->right, 0);
+                fputs("))", g_em->out);
+                return;
+            }
+            em_data_die_expr();
+            return;
+        }
+        case EX_CALL: {
+            const char *nm = e->name ? e->name : "";
+            if (strcmp(nm, "min") == 0 && e->argc == 2) {
+                fputs("fmin(", g_em->out);
+                em_data_expr(e->args[0], 0); fputs(", ", g_em->out);
+                em_data_expr(e->args[1], 0); fputs(")", g_em->out);
+                return;
+            }
+            if (strcmp(nm, "max") == 0 && e->argc == 2) {
+                fputs("fmax(", g_em->out);
+                em_data_expr(e->args[0], 0); fputs(", ", g_em->out);
+                em_data_expr(e->args[1], 0); fputs(")", g_em->out);
+                return;
+            }
+            if (strcmp(nm, "abs") == 0 && e->argc == 1) {
+                fputs("fabs(", g_em->out); em_data_expr(e->args[0], 0); fputs(")", g_em->out); return;
+            }
+            if (strcmp(nm, "sqrt") == 0 && e->argc == 1) {
+                fputs("sqrt(", g_em->out); em_data_expr(e->args[0], 0); fputs(")", g_em->out); return;
+            }
+            if (strcmp(nm, "pow") == 0 && e->argc == 2) {
+                fputs("pow(", g_em->out);
+                em_data_expr(e->args[0], 0); fputs(", ", g_em->out);
+                em_data_expr(e->args[1], 0); fputs(")", g_em->out);
+                return;
+            }
+            if (strcmp(nm, "floor") == 0 && e->argc == 1) {
+                fputs("floor(", g_em->out); em_data_expr(e->args[0], 0); fputs(")", g_em->out); return;
+            }
+            if (strcmp(nm, "ceil") == 0 && e->argc == 1) {
+                fputs("ceil(", g_em->out); em_data_expr(e->args[0], 0); fputs(")", g_em->out); return;
+            }
+            if (strcmp(nm, "len") == 0 && e->argc == 1) {
+                fputs("ro_data_str_len(", g_em->out);
+                em_data_expr(e->args[0], 1);
+                fputs(")", g_em->out);
+                return;
+            }
+            em_data_die_expr();
+            return;
+        }
+        case EX_METHOD: {
+            const char *nm = e->name ? e->name : "";
+            int is_len = strcmp(nm, "len") == 0 && e->argc == 0;
+            int is_contains = strcmp(nm, "contains") == 0 && e->argc == 1;
+            int is_starts = strcmp(nm, "starts_with") == 0 && e->argc == 1;
+            int is_ends = strcmp(nm, "ends_with") == 0 && e->argc == 1;
+            if (is_len) {
+                fputs("ro_data_str_len(", g_em->out);
+                em_data_expr(e->left, 1);
+                fputs(")", g_em->out);
+                return;
+            }
+            if (is_contains || is_starts || is_ends) {
+                fprintf(g_em->out, "%s(", is_contains ? "ro_data_str_contains" :
+                        is_starts ? "ro_data_str_starts" : "ro_data_str_ends");
+                em_data_expr(e->left, 1);
+                fputs(", ", g_em->out);
+                em_data_expr(e->args[0], 1);
+                fputs(")", g_em->out);
+                return;
+            }
+            em_data_die_expr();
+            return;
+        }
+        case EX_FIELD:
+            if (e->name && strcmp(e->name, "len") == 0 && data_is_string_expr(e->left)) {
+                fputs("ro_data_str_len(", g_em->out);
+                em_data_expr(e->left, 1);
+                fputs(")", g_em->out);
+                return;
+            }
+            em_data_die_expr();
+            return;
+        case EX_TRY: em_data_expr(e->left, want_str); return;
+        default:
+            em_data_die_expr();
+            return;
+    }
+}
+
+static void em_data_loop(Stmt *s, int is_column) {
+    int id = em_tmp();
+    g_data_id = id;
+    data_vars_reset();
+    data_collect_vars(s->expr);
+    const char *tbl = s->data_table;
+    em_ind(g_em->indent);
+    fprintf(g_em->out, "{ if (!v_%s || v_%s->kind != 0) ro_data_die(\"type\", \"'%s' is not a data table (it is a fitted model)\");\n",
+            tbl, tbl, tbl);
+    em_ind(g_em->indent + 1);
+    fprintf(g_em->out, "RoDataTable *__dtsrc%d = v_%s->tab;\n", id, tbl);
+    if (!is_column) {
+        em_ind(g_em->indent + 1);
+        fprintf(g_em->out, "RoDataTable *__dtout%d = ro_data_header_clone(__dtsrc%d);\n", id, id);
+    } else {
+        em_ind(g_em->indent + 1);
+        fprintf(g_em->out, "int64_t __dtcol%d = ro_data_find_col(__dtsrc%d, ", id, id);
+        em_c_string(s->data_col);
+        fputs(");\n", g_em->out);
+        if (s->data_op == DATA_MAKE_COLUMN) {
+            em_ind(g_em->indent + 1);
+            fprintf(g_em->out, "if (__dtcol%d < 0) { ro_data_add_col(__dtsrc%d, ", id, id);
+            em_c_string(s->data_col);
+            fprintf(g_em->out, "); __dtcol%d = __dtsrc%d->ncols - 1; }\n", id, id);
+        } else {
+            em_ind(g_em->indent + 1);
+            fprintf(g_em->out, "if (__dtcol%d < 0) (void)ro_data_col_or_die(__dtsrc%d, ", id, id);
+            em_c_string(s->data_col);
+            fputs(");\n", g_em->out);
+        }
+    }
+    em_ind(g_em->indent + 1);
+    fprintf(g_em->out, "for (int64_t __dtr%d = 0; __dtr%d < __dtsrc%d->nrows; __dtr%d++) {\n", id, id, id, id);
+    for (int i = 0; i < g_data_var_count; i++) {
+        DataVarInfo *v = &g_data_vars[i];
+        const char *nm = v->name;
+        int user_num = v->utype && (ct_is_int_type(v->utype) || strcmp(v->utype, "f64") == 0 ||
+                                    strcmp(v->utype, "f32") == 0 || strcmp(v->utype, "char") == 0);
+        int user_str = v->utype && (strcmp(v->utype, "string") == 0 || strcmp(v->utype, "code") == 0);
+        em_ind(g_em->indent + 2);
+        fprintf(g_em->out, "_Bool __has%d_%s = ro_data_has_col(__dtsrc%d, \"%s\");\n", id, nm, id, nm);
+        em_ind(g_em->indent + 2);
+        fprintf(g_em->out, "double __dn%d_%s = __has%d_%s ? ro_data_row_num(__dtsrc%d, (int)__dtr%d, \"%s\") : ",
+                id, nm, id, nm, id, id, nm);
+        if (user_num) fprintf(g_em->out, "(double)(v_%s);\n", nm);
+        else fputs("0.0;\n", g_em->out);
+        em_ind(g_em->indent + 2);
+        fprintf(g_em->out, "char *__ds%d_%s = __has%d_%s ? ro_data_row_text(__dtsrc%d, (int)__dtr%d, \"%s\") : ",
+                id, nm, id, nm, id, id, nm);
+        if (user_str) fprintf(g_em->out, "v_%s;\n", nm);
+        else fputs("\"\";\n", g_em->out);
+        if (!v->utype) {
+            em_ind(g_em->indent + 2);
+            fprintf(g_em->out, "if (!__has%d_%s) ro_data_die(\"range\", \"no column or variable named \\\"%s\\\" in data expression\");\n",
+                    id, nm, nm);
+        }
+    }
+    em_ind(g_em->indent + 2);
+    if (!is_column) {
+        if (data_is_string_expr(s->expr)) {
+            fputs("if ((", g_em->out);
+            em_data_expr(s->expr, 1);
+            fputs(")[0] != 0) ", g_em->out);
+        } else {
+            fputs("if (", g_em->out);
+            em_data_expr(s->expr, 0);
+            fputs(") ", g_em->out);
+        }
+        fprintf(g_em->out, "ro_data_append_row_copy(__dtout%d, __dtsrc%d, (int)__dtr%d);\n", id, id, id);
+    } else {
+        fprintf(g_em->out, "ro_data_set_cell(__dtsrc%d, (int)__dtr%d, (int)__dtcol%d, ", id, id, id);
+        if (data_is_string_expr(s->expr)) {
+            fputs("xstrdup2(", g_em->out);
+            em_data_expr(s->expr, 1);
+            fputs(")", g_em->out);
+        } else if (s->expr->kind == EX_BINARY &&
+                   (s->expr->op == T_EQEQ || s->expr->op == T_NEQ || s->expr->op == T_LT ||
+                    s->expr->op == T_LE || s->expr->op == T_GT || s->expr->op == T_GE ||
+                    s->expr->op == T_ANDAND || s->expr->op == T_OROR) ||
+                   (s->expr->kind == EX_UNARY && s->expr->op == T_BANG) ||
+                   s->expr->kind == EX_BOOL) {
+            fputs("ro_data_text_bool(", g_em->out);
+            em_data_expr(s->expr, 0);
+            fputs(")", g_em->out);
+        } else {
+            fputs("ro_data_text_f64(", g_em->out);
+            em_data_expr(s->expr, 0);
+            fputs(")", g_em->out);
+        }
+        fputs(");\n", g_em->out);
+    }
+    em_ind(g_em->indent + 1);
+    fputs("}\n", g_em->out);
+    if (!is_column) {
+        em_ind(g_em->indent + 1);
+        fprintf(g_em->out, "v_%s = ro_data_box_new(__dtout%d);\n", s->name, id);
+    }
+    em_ind(g_em->indent);
+    fputs("}\n", g_em->out);
+}
+
+static void em_data_str_array(char **strs, int n) {
+    fputs("(char *[]){", g_em->out);
+    for (int i = 0; i < n; i++) {
+        if (i) fputs(", ", g_em->out);
+        em_c_string(strs[i]);
+    }
+    fputs("}", g_em->out);
+}
+static void em_data_check_table(Stmt *s) {
+    em_ind(g_em->indent);
+    fprintf(g_em->out, "if (!v_%s || v_%s->kind != 0) ro_data_die(\"type\", \"'%s' is not a data table (it is a fitted model)\");\n",
+            s->data_table, s->data_table, s->data_table);
+}
+static void em_data_declare_table(Stmt *s) {
+    char vb[512];
+    snprintf(vb, sizeof vb, "v_%s", s->name);
+    em_var_declare_mut(s->name, "table", 1);
+    em_owned_add_force(vb, "table", 1);
+}
+static void em_data_text_cell(Expr *e) {
+    char *t = em_infer_type(e);
+    if (t && (strcmp(t, "string") == 0 || strcmp(t, "code") == 0)) {
+        fputs("ro_data_text_str(", g_em->out);
+        em_expr(e, "string");
+        fputs(")", g_em->out);
+    } else if (t && strcmp(t, "bool") == 0) {
+        fputs("ro_data_text_bool(", g_em->out);
+        em_expr(e, "bool");
+        fputs(")", g_em->out);
+    } else if (t && (strcmp(t, "f64") == 0 || strcmp(t, "f32") == 0)) {
+        fputs("ro_data_text_f64(", g_em->out);
+        em_expr(e, "f64");
+        fputs(")", g_em->out);
+    } else if (t && (ct_is_int_type(t) || strcmp(t, "char") == 0)) {
+        fputs("ro_data_text_i64(", g_em->out);
+        em_expr(e, "i64");
+        fputs(")", g_em->out);
+    } else {
+        fputs("({ ro_data_fail(\"type\", \"cannot store a %s value in a data table (use text or numbers)\", \"", g_em->out);
+        fputs(t ? t : "unknown", g_em->out);
+        fputs("\"); (char *)0; })", g_em->out);
+    }
+    free(t);
 }
 
 static void em_stmt_inline(Stmt *s) {
@@ -7258,6 +7800,71 @@ static void em_stmt(Stmt *s) {
             }
             return;
         }
+        case ST_REQUEST_OP: {
+            char vb[512];
+            snprintf(vb, sizeof vb, "v_%s", s->name);
+            em_ind(g_em->indent);
+            fprintf(g_em->out, "void* v_%s = ro_req_perform(\"%s\", (", s->name, s->req_method);
+            em_expr(s->expr, "string");
+            fputs("), (", g_em->out);
+            int json_body = 0;
+            if (!s->req_body) {
+                fputs("NULL", g_em->out);
+            } else if (s->req_body_kind == 2) {
+                json_body = 1;
+                char *bt2 = em_infer_type(s->req_body);
+                if (bt2 && strcmp(bt2, "string") == 0) {
+                    em_expr(s->req_body, "string");
+                } else {
+                    int jid = em_tmp();
+                    fprintf(g_em->out, "({ RoJson *__jt%d = (", jid);
+                    em_emit_json_tree_of(s->req_body);
+                    fprintf(g_em->out, "); char *__js%d = ro_json_serialize(__jt%d, 0); ro_json_release(__jt%d); __js%d; })",
+                            jid, jid, jid, jid);
+                }
+                free(bt2);
+            } else {
+                em_expr(s->req_body, "string");
+            }
+            fprintf(g_em->out, "), %d, (", json_body);
+            if (s->req_timeout) em_expr(s->req_timeout, "i64");
+            else fputs("0", g_em->out);
+            fputs("), 0, ", g_em->out);   /* session = 0 (one-shot) */
+            if (s->req_hdr_count > 0) {
+                fprintf(g_em->out, "%d, (const char *const[]){", s->req_hdr_count);
+                for (int i = 0; i < s->req_hdr_count; i++) {
+                    if (i) fputs(", ", g_em->out);
+                    em_expr(s->req_hdr_names[i], "string");
+                }
+                fputs("}, (const char *const[]){", g_em->out);
+                for (int i = 0; i < s->req_hdr_count; i++) {
+                    if (i) fputs(", ", g_em->out);
+                    em_expr(s->req_hdr_vals[i], "string");
+                }
+                fputc('}', g_em->out);
+            } else {
+                fputs("0, NULL, NULL", g_em->out);
+            }
+            if (s->req_par_count > 0) {
+                fprintf(g_em->out, ", %d, (const char *const[]){", s->req_par_count);
+                for (int i = 0; i < s->req_par_count; i++) {
+                    if (i) fputs(", ", g_em->out);
+                    em_expr(s->req_par_names[i], "string");
+                }
+                fputs("}, (const char *const[]){", g_em->out);
+                for (int i = 0; i < s->req_par_count; i++) {
+                    if (i) fputs(", ", g_em->out);
+                    em_expr(s->req_par_vals[i], "string");
+                }
+                fputc('}', g_em->out);
+            } else {
+                fputs(", 0, NULL, NULL", g_em->out);
+            }
+            fputs(");\n", g_em->out);
+            em_var_declare_mut(s->name, "response", 1);
+            em_owned_add_force(vb, "response", 1);
+            return;
+        }
         case ST_JSON_OP: {
             em_ind(g_em->indent);
             switch (s->json_op) {
@@ -7553,6 +8160,367 @@ static void em_stmt(Stmt *s) {
                 }
                 default:
                     fputs("/* ai op */\n", g_em->out);
+                    break;
+            }
+            return;
+        }
+        case ST_DATA_OP: {
+            char vb[512];
+            snprintf(vb, sizeof vb, "v_%s", s->name ? s->name : "");
+            em_ind(g_em->indent);
+            switch (s->data_op) {
+                case DATA_LOAD_CSV: case DATA_LOAD_TSV: case DATA_LOAD_JSON: case DATA_LOAD_TABLE: {
+                    int fmt = s->data_op == DATA_LOAD_CSV ? 0 : s->data_op == DATA_LOAD_TSV ? 1 :
+                              s->data_op == DATA_LOAD_JSON ? 2 : 3;
+                    fprintf(g_em->out, "RoData* v_%s = ro_data_load_file(", s->name);
+                    em_c_string(s->data_path);
+                    fprintf(g_em->out, ", %d);\n", fmt);
+                    em_data_declare_table(s);
+                    break;
+                }
+                case DATA_MAKE_TABLE:
+                    fprintf(g_em->out, "RoData* v_%s = ro_data_make_table(", s->name);
+                    em_c_string(s->data_title);
+                    fputs(", ", g_em->out);
+                    em_data_str_array(s->data_strs, s->data_str_count);
+                    fprintf(g_em->out, ", %d);\n", s->data_str_count);
+                    em_data_declare_table(s);
+                    break;
+                case DATA_ADD_ROW: {
+                    int id = em_tmp();
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "{ char *__dc%d[] = { ", id);
+                    for (int i = 0; i < s->data_expr_count; i++) {
+                        if (i) fputs(", ", g_em->out);
+                        em_data_text_cell(s->data_exprs[i]);
+                    }
+                    fprintf(g_em->out, "}; ro_data_add_row(v_%s, \"%s\", __dc%d, %d); }\n",
+                            s->data_table, s->data_table, id, s->data_expr_count);
+                    break;
+                }
+                case DATA_ADD_COLUMN: {
+                    int id = em_tmp();
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "{ char *__dc%d[] = { ", id);
+                    for (int i = 0; i < s->data_expr_count; i++) {
+                        if (i) fputs(", ", g_em->out);
+                        em_data_text_cell(s->data_exprs[i]);
+                    }
+                    fprintf(g_em->out, "}; ro_data_add_column_values(v_%s, \"%s\", ", s->data_table, s->data_table);
+                    em_c_string(s->data_col);
+                    fprintf(g_em->out, ", __dc%d, %d); }\n", id, s->data_expr_count);
+                    break;
+                }
+                case DATA_MAKE_COLUMN: case DATA_CHANGE_COLUMN:
+                    em_data_loop(s, 1);
+                    break;
+                case DATA_RENAME_COLUMN:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "ro_data_rename_col(v_%s, \"%s\", ", s->data_table, s->data_table);
+                    em_c_string(s->data_col);
+                    fputs(", ", g_em->out);
+                    em_c_string(s->data_col2);
+                    fputs(");\n", g_em->out);
+                    break;
+                case DATA_DROP_COLUMN:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "ro_data_drop_col(v_%s, ", s->data_table);
+                    em_c_string(s->data_col);
+                    fputs(");\n", g_em->out);
+                    break;
+                case DATA_KEEP_WHERE:
+                    fprintf(g_em->out, "RoData* v_%s;\n", s->name);
+                    em_data_declare_table(s);
+                    em_ind(g_em->indent);
+                    em_data_loop(s, 0);
+                    break;
+                case DATA_SORT_BY:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "RoData* v_%s = ro_data_box_new(ro_data_sort(v_%s->tab, ", s->name, s->data_table);
+                    em_c_string(s->data_col);
+                    fprintf(g_em->out, ", %d));\n", s->esp_arg == 1 ? 1 : 0);
+                    em_data_declare_table(s);
+                    break;
+                case DATA_PICK_COLUMNS:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "RoData* v_%s = ro_data_box_new(ro_data_pick(v_%s->tab, ", s->name, s->data_table);
+                    em_data_str_array(s->data_strs, s->data_str_count);
+                    fprintf(g_em->out, ", %d));\n", s->data_str_count);
+                    em_data_declare_table(s);
+                    break;
+                case DATA_FIRST_ROWS: case DATA_HEAD_ROWS:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "RoData* v_%s = ro_data_box_new(ro_data_first(v_%s->tab, %d));\n",
+                            s->name, s->data_table, s->data_op == DATA_HEAD_ROWS ? 5 : s->esp_arg);
+                    em_data_declare_table(s);
+                    break;
+                case DATA_REMOVE_DUPLICATES:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "RoData* v_%s = ro_data_box_new(ro_data_dedup(v_%s->tab));\n", s->name, s->data_table);
+                    em_data_declare_table(s);
+                    break;
+                case DATA_SUMMARIZE: {
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "RoData* v_%s = ro_data_box_new(ro_data_summarize(v_%s->tab, ", s->name, s->data_table);
+                    em_c_string(s->data_col);
+                    fputs(", ", g_em->out);
+                    em_data_str_array(s->data_strs, s->data_str_count);
+                    fputs(", (int[]){", g_em->out);
+                    for (int i = 0; i < s->data_int_count; i++) {
+                        if (i) fputs(", ", g_em->out);
+                        fprintf(g_em->out, "%d", s->data_ints[i]);
+                    }
+                    fprintf(g_em->out, "}, %d));\n", s->data_int_count);
+                    em_data_declare_table(s);
+                    break;
+                }
+                case DATA_AGG_AVERAGE: case DATA_AGG_TOTAL: case DATA_AGG_MINIMUM:
+                case DATA_AGG_MAXIMUM: case DATA_AGG_MEDIAN: {
+                    int agg = s->data_op == DATA_AGG_AVERAGE ? DAGG_AVERAGE :
+                              s->data_op == DATA_AGG_TOTAL ? DAGG_TOTAL :
+                              s->data_op == DATA_AGG_MINIMUM ? DAGG_MINIMUM :
+                              s->data_op == DATA_AGG_MAXIMUM ? DAGG_MAXIMUM : DAGG_MEDIAN;
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "double v_%s = ro_data_agg1(v_%s, ", s->name, s->data_table);
+                    em_c_string(s->data_col);
+                    fprintf(g_em->out, ", %d);\n", agg);
+                    em_var_declare_mut(s->name, "f64", 1);
+                    break;
+                }
+                case DATA_AGG_STDDEV:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "double v_%s = ro_data_stddev(v_%s, ", s->name, s->data_table);
+                    em_c_string(s->data_col);
+                    fputs(");\n", g_em->out);
+                    em_var_declare_mut(s->name, "f64", 1);
+                    break;
+                case DATA_QUANTILE:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "double v_%s = ro_data_quantile(v_%s, ", s->name, s->data_table);
+                    em_c_string(s->data_col);
+                    fputs(", (double)(", g_em->out);
+                    em_expr(s->expr, "f64");
+                    fputs("));\n", g_em->out);
+                    em_var_declare_mut(s->name, "f64", 1);
+                    break;
+                case DATA_COUNT_ROWS: case DATA_COUNT_COLS:
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "int64_t v_%s = %s(v_%s);\n", s->name,
+                            s->data_op == DATA_COUNT_ROWS ? "ro_data_rows" : "ro_data_cols", s->data_table);
+                    em_var_declare_mut(s->name, "i64", 1);
+                    break;
+                case DATA_COLUMNS_OF: case DATA_COLUMN_VALUES: {
+                    int id = em_tmp();
+                    em_data_check_table(s);
+                    em_emit_struct_for("[string]");
+                    fprintf(g_em->out, "struct Arr_string* v_%s;\n", s->name);
+                    em_var_declare_mut(s->name, "[string]", 1);
+                    em_owned_add_force(vb, "[string]", 1);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "{ int64_t __dn%d = 0; char **__dv%d = ", id, id);
+                    if (s->data_op == DATA_COLUMNS_OF) {
+                        fprintf(g_em->out, "ro_data_columns_list(v_%s, &__dn%d); ", s->data_table, id);
+                    } else {
+                        fprintf(g_em->out, "ro_data_column_strings(v_%s, ", s->data_table);
+                        em_c_string(s->data_col);
+                        fprintf(g_em->out, ", &__dn%d); ", id);
+                    }
+                    fprintf(g_em->out, "v_%s = xmalloc(sizeof(struct Arr_string)); ", s->name);
+                    fprintf(g_em->out, "v_%s->count = __dn%d; v_%s->cap = __dn%d; v_%s->refcount = 1; ", s->name, id, s->name, id, s->name);
+                    fprintf(g_em->out, "v_%s->elems = xmalloc(sizeof(char*) * (size_t)(__dn%d > 0 ? __dn%d : 1)); ", s->name, id, id);
+                    fprintf(g_em->out, "for (int64_t __dk%d = 0; __dk%d < __dn%d; __dk%d++) { ", id, id, id, id);
+                    fprintf(g_em->out, "v_%s->elems[__dk%d] = ro_str_box(__dv%d[__dk%d]); free(__dv%d[__dk%d]); } ", s->name, id, id, id, id, id);
+                    fprintf(g_em->out, "free(__dv%d); }\n", id);
+                    break;
+                }
+                case DATA_NUMBERS_OF: {
+                    int id = em_tmp();
+                    em_data_check_table(s);
+                    em_emit_struct_for("[f64]");
+                    fprintf(g_em->out, "struct Arr_f64* v_%s;\n", s->name);
+                    em_var_declare_mut(s->name, "[f64]", 1);
+                    em_owned_add_force(vb, "[f64]", 1);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "{ int64_t __dn%d = 0; double *__dv%d = ro_data_numbers(v_%s, ", id, id, s->data_table);
+                    em_c_string(s->data_col);
+                    fprintf(g_em->out, ", &__dn%d); ", id);
+                    fprintf(g_em->out, "v_%s = xmalloc(sizeof(struct Arr_f64)); ", s->name);
+                    fprintf(g_em->out, "v_%s->count = __dn%d; v_%s->cap = __dn%d; v_%s->refcount = 1; ", s->name, id, s->name, id, s->name);
+                    fprintf(g_em->out, "v_%s->elems = xmalloc(sizeof(double) * (size_t)(__dn%d > 0 ? __dn%d : 1)); ", s->name, id, id);
+                    fprintf(g_em->out, "for (int64_t __dk%d = 0; __dk%d < __dn%d; __dk%d++) v_%s->elems[__dk%d] = __dv%d[__dk%d]; free(__dv%d); }\n",
+                            id, id, id, id, s->name, id, id, id, id);
+                    break;
+                }
+                case DATA_VALUE_AT:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "char* v_%s = ro_str_box(ro_data_value_at(v_%s, \"%s\", (int64_t)(", s->name, s->data_table, s->data_table);
+                    em_expr(s->expr, "i64");
+                    fputs("), ", g_em->out);
+                    em_c_string(s->data_col);
+                    fputs("));\n", g_em->out);
+                    em_var_declare_mut(s->name, "string", 1);
+                    em_owned_add_force(vb, "string", 1);
+                    break;
+                case DATA_CORRELATION:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "double v_%s = ro_data_correlation(v_%s, ", s->name, s->data_table);
+                    em_c_string(s->data_col);
+                    fputs(", ", g_em->out);
+                    em_c_string(s->data_col2);
+                    fputs(");\n", g_em->out);
+                    em_var_declare_mut(s->name, "f64", 1);
+                    break;
+                case DATA_DESCRIBE_COL:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "RoData* v_%s = ro_data_box_new(ro_data_describe_col(v_%s->tab, ", s->name, s->data_table);
+                    em_c_string(s->data_col);
+                    fputs("));\n", g_em->out);
+                    em_data_declare_table(s);
+                    break;
+                case DATA_DESCRIBE_TABLE:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "RoData* v_%s = ro_data_box_new(ro_data_describe_table(v_%s->tab));\n", s->name, s->data_table);
+                    em_data_declare_table(s);
+                    break;
+                case DATA_SHOW_TABLE:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "ro_data_show_table(v_%s->tab);\n", s->data_table);
+                    break;
+                case DATA_SHOW_SUMMARY: {
+                    int id = em_tmp();
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "{ RoDataTable *__dd%d = ro_data_describe_table(v_%s->tab); ro_data_show_table(__dd%d); ro_data_free_table(__dd%d); }\n",
+                            id, s->data_table, id, id);
+                    break;
+                }
+                case DATA_SAVE_TABLE:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "ro_data_save_table(v_%s->tab, ", s->data_table);
+                    em_c_string(s->data_path);
+                    fputs(");\n", g_em->out);
+                    break;
+                case DATA_CHART_BAR: case DATA_CHART_LINE: case DATA_CHART_SCATTER:
+                case DATA_CHART_PIE: case DATA_CHART_HIST: case DATA_CHART_BOX:
+                case DATA_CHART_HEAT: {
+                    int rdk = s->data_op == DATA_CHART_BAR ? 0 : s->data_op == DATA_CHART_LINE ? 1 :
+                              s->data_op == DATA_CHART_SCATTER ? 2 : s->data_op == DATA_CHART_PIE ? 3 :
+                              s->data_op == DATA_CHART_HIST ? 4 : s->data_op == DATA_CHART_BOX ? 5 : 6;
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "ro_data_write_chart(v_%s->tab, %d, ", s->data_table, rdk);
+                    if (s->data_col) em_c_string(s->data_col); else fputs("NULL", g_em->out);
+                    fputs(", ", g_em->out);
+                    if (s->data_col2) em_c_string(s->data_col2); else fputs("NULL", g_em->out);
+                    fputs(", ", g_em->out);
+                    em_data_str_array(s->data_strs, s->data_str_count);
+                    fprintf(g_em->out, ", %d, %d, ", s->data_str_count, s->esp_arg);
+                    if (s->data_title) em_c_string(s->data_title); else fputs("NULL", g_em->out);
+                    fputs(", ", g_em->out);
+                    em_c_string(s->data_path);
+                    fputs(");\n", g_em->out);
+                    break;
+                }
+                case DATA_DASHBOARD:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "ro_data_dashboard(v_%s->tab, ", s->data_table);
+                    if (s->data_title) em_c_string(s->data_title); else fputs("NULL", g_em->out);
+                    fputs(", ", g_em->out);
+                    em_c_string(s->data_path);
+                    fputs(");\n", g_em->out);
+                    break;
+                case DATA_FIT_LINE:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "RoData* v_%s = ro_data_fit_line(v_%s, ", s->name, s->data_table);
+                    em_c_string(s->data_col);
+                    fputs(", ", g_em->out);
+                    em_c_string(s->data_col2);
+                    fputs(");\n", g_em->out);
+                    em_data_declare_table(s);
+                    break;
+                case DATA_PREDICT:
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "double v_%s = ro_data_predict(v_%s, (double)(", s->name, s->data_table);
+                    em_expr(s->expr, "f64");
+                    fputs("));\n", g_em->out);
+                    em_var_declare_mut(s->name, "f64", 1);
+                    break;
+                case DATA_TEACH_CLASSIFIER:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "RoData* v_%s = ro_data_teach(v_%s, ", s->name, s->data_table);
+                    em_data_str_array(s->data_strs, s->data_str_count);
+                    fprintf(g_em->out, ", %d, ", s->data_str_count);
+                    em_c_string(s->data_col);
+                    fputs(");\n", g_em->out);
+                    em_data_declare_table(s);
+                    break;
+                case DATA_CLASSIFY: {
+                    int id = em_tmp();
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "char* v_%s;\n", s->name);
+                    em_var_declare_mut(s->name, "string", 1);
+                    em_owned_add_force(vb, "string", 1);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "{ double __dv%d[] = { ", id);
+                    for (int i = 0; i < s->data_expr_count; i++) {
+                        if (i) fputs(", ", g_em->out);
+                        fputs("(double)(", g_em->out);
+                        em_expr(s->data_exprs[i], "f64");
+                        fputs(")", g_em->out);
+                    }
+                    fprintf(g_em->out, "}; char *__dg%d = ro_data_classify(v_%s, \"%s\", __dv%d, %d); v_%s = ro_str_box(__dg%d); free(__dg%d); }\n",
+                            id, s->data_table, s->data_table, id, s->data_expr_count, s->name, id, id);
+                    break;
+                }
+                case DATA_CLUSTERS:
+                    em_data_check_table(s);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "RoData* v_%s = ro_data_box_new(ro_data_kmeans(v_%s->tab, ", s->name, s->data_table);
+                    em_data_str_array(s->data_strs, s->data_str_count);
+                    fprintf(g_em->out, ", %d, %d));\n", s->data_str_count, s->esp_arg);
+                    em_data_declare_table(s);
+                    break;
+                case DATA_DATA_FILES: {
+                    int id = em_tmp();
+                    em_emit_struct_for("[string]");
+                    fprintf(g_em->out, "struct Arr_string* v_%s;\n", s->name);
+                    em_var_declare_mut(s->name, "[string]", 1);
+                    em_owned_add_force(vb, "[string]", 1);
+                    em_ind(g_em->indent);
+                    fprintf(g_em->out, "{ int64_t __dn%d = 0; char **__dv%d = ro_data_files(", id, id);
+                    em_c_string(s->data_path);
+                    fprintf(g_em->out, ", &__dn%d); ", id);
+                    fprintf(g_em->out, "v_%s = xmalloc(sizeof(struct Arr_string)); ", s->name);
+                    fprintf(g_em->out, "v_%s->count = __dn%d; v_%s->cap = __dn%d; v_%s->refcount = 1; ", s->name, id, s->name, id, s->name);
+                    fprintf(g_em->out, "v_%s->elems = xmalloc(sizeof(char*) * (size_t)(__dn%d > 0 ? __dn%d : 1)); ", s->name, id, id);
+                    fprintf(g_em->out, "for (int64_t __dk%d = 0; __dk%d < __dn%d; __dk%d++) { ", id, id, id, id);
+                    fprintf(g_em->out, "v_%s->elems[__dk%d] = ro_str_box(__dv%d[__dk%d]); free(__dv%d[__dk%d]); } ", s->name, id, id, id, id, id);
+                    fprintf(g_em->out, "free(__dv%d); }\n", id);
+                    break;
+                }
+                default:
+                    fputs("/* data_file_system op */\n", g_em->out);
                     break;
             }
             return;
@@ -11200,6 +12168,1940 @@ static const char EM_ESP_PRELUDE[] =
 "static char *ro_esp_camera_last(RoEsp *r) { return ro_str_box(r->cam_last ? r->cam_last : \"\"); }\n"
 ;
 
+static const char EM_DATA_PRELUDE[] =
+"/* Data file system (data_file_system import, SPEC 10.34). Messages,\n"
+" * exit codes and formatting mirror the interpreter in rolang.c. */\n"
+"#include <stdarg.h>\n"
+"#include <dirent.h>\n"
+"typedef struct RoDataTable {\n"
+"    char *name;\n"
+"    char **cols; int ncols, cols_cap;\n"
+"    char ***cells;\n"
+"    int nrows, rows_cap;\n"
+"} RoDataTable;\n"
+"typedef struct RoData {\n"
+"    int64_t refcount;\n"
+"    int kind; /* 0 table, 1 regression, 2 classifier */\n"
+"    RoDataTable *tab;\n"
+"    double slope, intercept, score;\n"
+"    char **feat_cols; int nfeat;\n"
+"    char **labels; double *centroids; int nlabels, labels_cap;\n"
+"} RoData;\n"
+"enum { RD_AGG_TOTAL = 0, RD_AGG_AVERAGE, RD_AGG_MINIMUM, RD_AGG_MAXIMUM, RD_AGG_MEDIAN, RD_AGG_COUNT };\n"
+"enum { RD_CHART_BAR = 0, RD_CHART_LINE, RD_CHART_SCATTER, RD_CHART_PIE, RD_CHART_HIST, RD_CHART_BOX, RD_CHART_HEAT };\n"
+"static _Noreturn void ro_data_die(const char *kind, const char *msg) {\n"
+"    int code = strcmp(kind, \"file\") == 0 ? 2 : strcmp(kind, \"type\") == 0 ? 4 :\n"
+"               strcmp(kind, \"range\") == 0 ? 5 : strcmp(kind, \"parse\") == 0 ? 6 :\n"
+"               strcmp(kind, \"math\") == 0 ? 12 : 10;\n"
+"    fprintf(stderr, \"error[%s]: %s\\n\", kind, msg);\n"
+"    exit(code);\n"
+"}\n"
+"static _Noreturn void ro_data_fail(const char *kind, const char *fmt, ...) {\n"
+"    char buf[1024];\n"
+"    va_list ap; va_start(ap, fmt);\n"
+"    vsnprintf(buf, sizeof buf, fmt, ap);\n"
+"    va_end(ap);\n"
+"    ro_data_die(kind, buf);\n"
+"}\n"
+"static const char *ro_data_agg_name(int agg) {\n"
+"    switch (agg) {\n"
+"        case RD_AGG_AVERAGE: return \"average\";\n"
+"        case RD_AGG_MINIMUM: return \"minimum\";\n"
+"        case RD_AGG_MAXIMUM: return \"maximum\";\n"
+"        case RD_AGG_MEDIAN: return \"median\";\n"
+"        case RD_AGG_COUNT: return \"count\";\n"
+"        default: return \"total\";\n"
+"    }\n"
+"}\n"
+"static RoDataTable *ro_data_new_table(const char *name) {\n"
+"    RoDataTable *t = xmalloc(sizeof(RoDataTable));\n"
+"    memset(t, 0, sizeof *t);\n"
+"    t->name = xstrdup2(name ? name : \"\");\n"
+"    return t;\n"
+"}\n"
+"static void ro_data_free_table(RoDataTable *t) {\n"
+"    if (!t) return;\n"
+"    free(t->name);\n"
+"    for (int i = 0; i < t->ncols; i++) free(t->cols[i]);\n"
+"    free(t->cols);\n"
+"    for (int r = 0; r < t->nrows; r++) {\n"
+"        for (int c = 0; c < t->ncols; c++) free(t->cells[r][c]);\n"
+"        free(t->cells[r]);\n"
+"    }\n"
+"    free(t->cells);\n"
+"    free(t);\n"
+"}\n"
+"static RoData *ro_data_box_new(RoDataTable *tab) {\n"
+"    RoData *b = xmalloc(sizeof(RoData));\n"
+"    memset(b, 0, sizeof *b);\n"
+"    b->refcount = 1;\n"
+"    b->tab = tab;\n"
+"    return b;\n"
+"}\n"
+"static void ro_data_release(void *p) {\n"
+"    RoData *d = (RoData *)p;\n"
+"    if (!d) return;\n"
+"    if (--d->refcount > 0) return;\n"
+"    ro_data_free_table(d->tab);\n"
+"    for (int i = 0; i < d->nfeat; i++) free(d->feat_cols[i]);\n"
+"    free(d->feat_cols);\n"
+"    for (int i = 0; i < d->nlabels; i++) free(d->labels[i]);\n"
+"    free(d->labels);\n"
+"    free(d->centroids);\n"
+"    free(d);\n"
+"}\n"
+"static void ro_fmt_table(StrBuf *sb, const void *p) {\n"
+"    const RoData *d = (const RoData *)p;\n"
+"    char buf[128];\n"
+"    if (d && d->kind == 1)\n"
+"        snprintf(buf, sizeof buf, \"<model regression slope=%.15g intercept=%.15g>\", d->slope, d->intercept);\n"
+"    else if (d && d->kind == 2)\n"
+"        snprintf(buf, sizeof buf, \"<model classifier labels=%d>\", d->nlabels);\n"
+"    else if (d && d->tab)\n"
+"        snprintf(buf, sizeof buf, \"<table %d rows x %d cols>\", d->tab->nrows, d->tab->ncols);\n"
+"    else\n"
+"        snprintf(buf, sizeof buf, \"<table empty>\");\n"
+"    sb_puts(sb, buf);\n"
+"}\n"
+"static RoVal ro_box_table(RoData *d) {\n"
+"    RoVal v; v.tag = 5; v.i = 0; v.f = 0; v.s = NULL; v.tn = \"table\"; v.ptr = d; v.fmt = (void (*)(StrBuf *, const void *))ro_fmt_table;\n"
+"    return v;\n"
+"}\n"
+"static void ro_data_ensure_row_cap(RoDataTable *t, int need) {\n"
+"    if (need <= t->rows_cap) return;\n"
+"    int nc = t->rows_cap ? t->rows_cap * 2 : 16;\n"
+"    while (nc < need) nc *= 2;\n"
+"    t->cells = xrealloc(t->cells, sizeof(char **) * (size_t)nc);\n"
+"    t->rows_cap = nc;\n"
+"}\n"
+"static void ro_data_add_col(RoDataTable *t, const char *name) {\n"
+"    if (t->ncols >= t->cols_cap) {\n"
+"        t->cols_cap = t->cols_cap ? t->cols_cap * 2 : 8;\n"
+"        t->cols = xrealloc(t->cols, sizeof(char *) * (size_t)t->cols_cap);\n"
+"    }\n"
+"    int c = t->ncols++;\n"
+"    t->cols[c] = xstrdup2(name);\n"
+"    for (int r = 0; r < t->nrows; r++) {\n"
+"        t->cells[r] = xrealloc(t->cells[r], sizeof(char *) * (size_t)t->ncols);\n"
+"        t->cells[r][c] = xstrdup2(\"\");\n"
+"    }\n"
+"}\n"
+"static char **ro_data_new_row(RoDataTable *t) {\n"
+"    ro_data_ensure_row_cap(t, t->nrows + 1);\n"
+"    char **row = xmalloc(sizeof(char *) * (size_t)(t->ncols > 0 ? t->ncols : 1));\n"
+"    for (int c = 0; c < t->ncols; c++) row[c] = xstrdup2(\"\");\n"
+"    t->cells[t->nrows++] = row;\n"
+"    return row;\n"
+"}\n"
+"static void ro_data_set_cell(RoDataTable *t, int r, int c, const char *text) {\n"
+"    free(t->cells[r][c]);\n"
+"    t->cells[r][c] = xstrdup2(text ? text : \"\");\n"
+"}\n"
+"static RoDataTable *ro_data_clone(const RoDataTable *t) {\n"
+"    RoDataTable *n = ro_data_new_table(t->name);\n"
+"    for (int c = 0; c < t->ncols; c++) ro_data_add_col(n, t->cols[c]);\n"
+"    for (int r = 0; r < t->nrows; r++) {\n"
+"        char **row = ro_data_new_row(n);\n"
+"        for (int c = 0; c < t->ncols; c++) {\n"
+"            free(row[c]);\n"
+"            row[c] = xstrdup2(t->cells[r][c]);\n"
+"        }\n"
+"    }\n"
+"    return n;\n"
+"}\n"
+"static int ro_data_find_col(const RoDataTable *t, const char *name) {\n"
+"    for (int c = 0; c < t->ncols; c++)\n"
+"        if (strcmp(t->cols[c], name) == 0) return c;\n"
+"    return -1;\n"
+"}\n"
+"static int ro_data_col_or_die(const RoDataTable *t, const char *name) {\n"
+"    int c = ro_data_find_col(t, name);\n"
+"    if (c >= 0) return c;\n"
+"    StrBuf sb = {0};\n"
+"    sb_puts(&sb, \"table has no column \\\"\");\n"
+"    sb_puts(&sb, name);\n"
+"    sb_puts(&sb, \"\\\" (columns:\");\n"
+"    for (int i = 0; i < t->ncols; i++) {\n"
+"        sb_puts(&sb, i ? \", \" : \" \");\n"
+"        sb_puts(&sb, t->cols[i]);\n"
+"    }\n"
+"    if (t->ncols == 0) sb_puts(&sb, \" none\");\n"
+"    sb_putc(&sb, 41);\n"
+"    ro_data_die(\"range\", sb.buf ? sb.buf : \"table has no columns\");\n"
+"    return -1;\n"
+"}\n"
+"static int ro_data_is_num(const char *text, double *out) {\n"
+"    if (!text) return 0;\n"
+"    while (*text == 32 || *text == 9) text++;\n"
+"    if (!*text) return 0;\n"
+"    char *end = NULL;\n"
+"    double v = strtod(text, &end);\n"
+"    if (end == text) return 0;\n"
+"    while (*end == 32 || *end == 9 || *end == 13) end++;\n"
+"    if (*end != 0 || !isfinite(v)) return 0;\n"
+"    if (out) *out = v;\n"
+"    return 1;\n"
+"}\n"
+"static char *ro_data_fmt_num(double v) {\n"
+"    char buf[64];\n"
+"    if (v == 0) v = 0;\n"
+"    snprintf(buf, sizeof buf, \"%.15g\", v);\n"
+"    return xstrdup2(buf);\n"
+"}\n"
+"static char *ro_data_fmt_axis(double v) {\n"
+"    char buf[64];\n"
+"    if (v == 0) v = 0;\n"
+"    snprintf(buf, sizeof buf, \"%.4g\", v);\n"
+"    return xstrdup2(buf);\n"
+"}\n"
+"static char *ro_data_text_i64(int64_t v) {\n"
+"    char buf[40];\n"
+"    snprintf(buf, sizeof buf, \"%lld\", (long long)v);\n"
+"    return xstrdup2(buf);\n"
+"}\n"
+"static char *ro_data_text_f64(double v) { return ro_data_fmt_num(v); }\n"
+"static char *ro_data_text_bool(int v) { return xstrdup2(v ? \"true\" : \"false\"); }\n"
+"static char *ro_data_text_str(const char *s) { return xstrdup2(s ? s : \"\"); }\n"
+"static int ro_data_cmp_double(const void *a, const void *b) {\n"
+"    double x = *(const double *)a, y = *(const double *)b;\n"
+"    return (x > y) - (x < y);\n"
+"}\n"
+"static double *ro_data_collect_nums(const RoDataTable *t, int col, int *out_n) {\n"
+"    double *vals = xmalloc(sizeof(double) * (size_t)(t->nrows > 0 ? t->nrows : 1));\n"
+"    int n = 0;\n"
+"    double v;\n"
+"    for (int r = 0; r < t->nrows; r++)\n"
+"        if (ro_data_is_num(t->cells[r][col], &v)) vals[n++] = v;\n"
+"    *out_n = n;\n"
+"    return vals;\n"
+"}\n"
+"static double *ro_data_sorted_nums(const RoDataTable *t, int col, int *out_n) {\n"
+"    double *vals = ro_data_collect_nums(t, col, out_n);\n"
+"    qsort(vals, (size_t)*out_n, sizeof(double), ro_data_cmp_double);\n"
+"    return vals;\n"
+"}\n"
+"static double ro_data_quantile_of(double *sorted, int n, double q) {\n"
+"    if (n == 1) return sorted[0];\n"
+"    double pos = q * (double)(n - 1);\n"
+"    int lo = (int)floor(pos), hi = (int)ceil(pos);\n"
+"    if (lo == hi) return sorted[lo];\n"
+"    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - (double)lo);\n"
+"}\n"
+"static double ro_data_mean_of(const double *vals, int n) {\n"
+"    double s = 0;\n"
+"    for (int i = 0; i < n; i++) s += vals[i];\n"
+"    return s / (double)n;\n"
+"}\n"
+"static double ro_data_std_of(const double *vals, int n, double mean) {\n"
+"    double s = 0;\n"
+"    for (int i = 0; i < n; i++) { double d = vals[i] - mean; s += d * d; }\n"
+"    return sqrt(s / (double)n);\n"
+"}\n"
+"static double ro_data_agg_value(const double *vals, int n, int agg) {\n"
+"    if (agg == RD_AGG_TOTAL) {\n"
+"        double s = 0;\n"
+"        for (int i = 0; i < n; i++) s += vals[i];\n"
+"        return s;\n"
+"    }\n"
+"    if (agg == RD_AGG_AVERAGE) return ro_data_mean_of(vals, n);\n"
+"    if (agg == RD_AGG_MINIMUM) {\n"
+"        double m = vals[0];\n"
+"        for (int i = 1; i < n; i++) if (vals[i] < m) m = vals[i];\n"
+"        return m;\n"
+"    }\n"
+"    if (agg == RD_AGG_MAXIMUM) {\n"
+"        double m = vals[0];\n"
+"        for (int i = 1; i < n; i++) if (vals[i] > m) m = vals[i];\n"
+"        return m;\n"
+"    }\n"
+"    double *sorted = xmalloc(sizeof(double) * (size_t)(n > 0 ? n : 1));\n"
+"    memcpy(sorted, vals, sizeof(double) * (size_t)n);\n"
+"    qsort(sorted, (size_t)n, sizeof(double), ro_data_cmp_double);\n"
+"    double out = agg == RD_AGG_MEDIAN ? ro_data_quantile_of(sorted, n, 0.5) : 0;\n"
+"    free(sorted);\n"
+"    return out;\n"
+"}\n"
+"static double ro_data_agg1(RoData *d, const char *colname, int agg) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    int c = ro_data_col_or_die(t, colname);\n"
+"    int n = 0;\n"
+"    double *vals = ro_data_collect_nums(t, c, &n);\n"
+"    if (n == 0) {\n"
+"        free(vals);\n"
+"        ro_data_fail(\"state\", \"column \\\"%s\\\" has no numeric values\", colname);\n"
+"    }\n"
+"    double out;\n"
+"    if (agg == RD_AGG_AVERAGE) out = ro_data_mean_of(vals, n);\n"
+
+"    else out = ro_data_agg_value(vals, n, agg);\n"
+"    free(vals);\n"
+"    return out;\n"
+"}\n"
+"static double ro_data_stddev(RoData *d, const char *colname) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    int c = ro_data_col_or_die(t, colname);\n"
+"    int n = 0;\n"
+"    double *vals = ro_data_collect_nums(t, c, &n);\n"
+"    if (n == 0) {\n"
+"        free(vals);\n"
+"        ro_data_fail(\"state\", \"column \\\"%s\\\" has no numeric values\", colname);\n"
+"    }\n"
+"    double out = ro_data_std_of(vals, n, ro_data_mean_of(vals, n));\n"
+"    free(vals);\n"
+"    return out;\n"
+"}\n"
+"static double ro_data_quantile(RoData *d, const char *colname, double q) {\n"
+"    if (q < 0 || q > 1)\n"
+"        ro_data_fail(\"range\", \"quantile must be between 0 and 1, got %.15g\", q);\n"
+"    RoDataTable *t = d->tab;\n"
+"    int c = ro_data_col_or_die(t, colname);\n"
+"    int n = 0;\n"
+"    double *sorted = ro_data_sorted_nums(t, c, &n);\n"
+"    if (n == 0) {\n"
+"        free(sorted);\n"
+"        ro_data_fail(\"state\", \"column \\\"%s\\\" has no numeric values\", colname);\n"
+"    }\n"
+"    double out = ro_data_quantile_of(sorted, n, q);\n"
+"    free(sorted);\n"
+"    return out;\n"
+"}\n"
+"static double ro_data_correlation(RoData *d, const char *name_a, const char *name_b) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    int ca = ro_data_col_or_die(t, name_a);\n"
+"    int cb = ro_data_col_or_die(t, name_b);\n"
+"    double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;\n"
+"    int n = 0;\n"
+"    for (int r = 0; r < t->nrows; r++) {\n"
+"        double x, y;\n"
+"        if (!ro_data_is_num(t->cells[r][ca], &x) || !ro_data_is_num(t->cells[r][cb], &y)) continue;\n"
+"        sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;\n"
+"        n++;\n"
+"    }\n"
+"    if (n < 2)\n"
+"        ro_data_fail(\"state\", \"correlation between \\\"%s\\\" and \\\"%s\\\" needs at least 2 numeric rows, got %d\", name_a, name_b, n);\n"
+"    double mx = sx / n, my = sy / n;\n"
+"    double cov = sxy / n - mx * my;\n"
+"    double vx = sxx / n - mx * mx, vy = syy / n - my * my;\n"
+"    if (vx <= 0 || vy <= 0)\n"
+"        ro_data_fail(\"state\", \"correlation between \\\"%s\\\" and \\\"%s\\\" is undefined (a column has no variance)\", name_a, name_b);\n"
+"    return cov / sqrt(vx * vy);\n"
+"}\n"
+"static int ro_data_col_is_numeric(const RoDataTable *t, int col) {\n"
+"    int any = 0;\n"
+"    for (int r = 0; r < t->nrows; r++) {\n"
+"        const char *cell = t->cells[r][col];\n"
+"        if (!cell[0]) continue;\n"
+"        double v;\n"
+"        if (!ro_data_is_num(cell, &v)) return 0;\n"
+"        any = 1;\n"
+"    }\n"
+"    return any;\n"
+"}\n"
+"static RoDataTable *ro_data_describe_table(const RoDataTable *t) {\n"
+"    RoDataTable *out = ro_data_new_table(\"\");\n"
+"    const char *cols[7] = { \"column\", \"count\", \"mean\", \"std\", \"min\", \"max\", \"median\" };\n"
+"    for (int i = 0; i < 7; i++) ro_data_add_col(out, cols[i]);\n"
+"    for (int c = 0; c < t->ncols; c++) {\n"
+"        if (!ro_data_col_is_numeric(t, c)) continue;\n"
+"        int n = 0;\n"
+"        double *vals = ro_data_collect_nums(t, c, &n);\n"
+"        double *sorted = xmalloc(sizeof(double) * (size_t)(n > 0 ? n : 1));\n"
+"        memcpy(sorted, vals, sizeof(double) * (size_t)n);\n"
+"        qsort(sorted, (size_t)n, sizeof(double), ro_data_cmp_double);\n"
+"        double mean = ro_data_mean_of(vals, n);\n"
+"        double std = ro_data_std_of(vals, n, mean);\n"
+"        ro_data_new_row(out);\n"
+"        int orow = out->nrows - 1;\n"
+"        char buf[64];\n"
+"        snprintf(buf, sizeof buf, \"%d\", n);\n"
+"        ro_data_set_cell(out, orow, 0, t->cols[c]);\n"
+"        ro_data_set_cell(out, orow, 1, buf);\n"
+"        char *txt;\n"
+"        txt = ro_data_fmt_num(mean); ro_data_set_cell(out, orow, 2, txt); free(txt);\n"
+"        txt = ro_data_fmt_num(std); ro_data_set_cell(out, orow, 3, txt); free(txt);\n"
+"        txt = ro_data_fmt_num(sorted[0]); ro_data_set_cell(out, orow, 4, txt); free(txt);\n"
+"        txt = ro_data_fmt_num(sorted[n - 1]); ro_data_set_cell(out, orow, 5, txt); free(txt);\n"
+"        txt = ro_data_fmt_num(ro_data_quantile_of(sorted, n, 0.5)); ro_data_set_cell(out, orow, 6, txt); free(txt);\n"
+"        free(vals);\n"
+"        free(sorted);\n"
+"    }\n"
+"    return out;\n"
+"}\n"
+"static RoDataTable *ro_data_describe_col(const RoDataTable *t, const char *colname) {\n"
+"    int col = ro_data_col_or_die(t, colname);\n"
+"    int n = 0;\n"
+"    double *vals = ro_data_collect_nums(t, col, &n);\n"
+"    if (n == 0)\n"
+"        ro_data_fail(\"state\", \"column \\\"%s\\\" has no numeric values\", colname);\n"
+"    double *sorted = xmalloc(sizeof(double) * (size_t)n);\n"
+"    memcpy(sorted, vals, sizeof(double) * (size_t)n);\n"
+"    qsort(sorted, (size_t)n, sizeof(double), ro_data_cmp_double);\n"
+"    double mean = ro_data_mean_of(vals, n);\n"
+"    double std = ro_data_std_of(vals, n, mean);\n"
+"    RoDataTable *out = ro_data_new_table(\"\");\n"
+"    ro_data_add_col(out, \"metric\");\n"
+"    ro_data_add_col(out, \"value\");\n"
+"    const char *metrics[8] = { \"count\", \"mean\", \"std\", \"min\", \"max\", \"median\", \"q1\", \"q3\" };\n"
+"    double mvals[8];\n"
+"    mvals[0] = 0; mvals[1] = mean; mvals[2] = std; mvals[3] = sorted[0];\n"
+"    mvals[4] = sorted[n - 1]; mvals[5] = ro_data_quantile_of(sorted, n, 0.5);\n"
+"    mvals[6] = ro_data_quantile_of(sorted, n, 0.25); mvals[7] = ro_data_quantile_of(sorted, n, 0.75);\n"
+"    for (int i = 0; i < 8; i++) {\n"
+"        ro_data_new_row(out);\n"
+"        int r = out->nrows - 1;\n"
+"        ro_data_set_cell(out, r, 0, metrics[i]);\n"
+"        if (i == 0) {\n"
+"            char buf[40];\n"
+"            snprintf(buf, sizeof buf, \"%d\", n);\n"
+"            ro_data_set_cell(out, r, 1, buf);\n"
+"        } else {\n"
+"            char *txt = ro_data_fmt_num(mvals[i]);\n"
+"            ro_data_set_cell(out, r, 1, txt);\n"
+"            free(txt);\n"
+"        }\n"
+"    }\n"
+"    free(vals);\n"
+"    free(sorted);\n"
+"    return out;\n"
+"}\n"
+"static int ro_data_cell_cmp(const char *a, const char *b) {\n"
+"    double x, y;\n"
+"    int na = ro_data_is_num(a, &x), nb = ro_data_is_num(b, &y);\n"
+"    if (na && nb) return (x > y) - (x < y);\n"
+"    if (na) return -1;\n"
+"    if (nb) return 1;\n"
+"    return strcmp(a ? a : \"\", b ? b : \"\");\n"
+"}\n"
+"static void ro_data_msort(char ***rows, char ***tmp, int lo, int hi, int col, int desc) {\n"
+"    if (hi - lo < 2) return;\n"
+"    int mid = lo + (hi - lo) / 2;\n"
+"    ro_data_msort(rows, tmp, lo, mid, col, desc);\n"
+"    ro_data_msort(rows, tmp, mid, hi, col, desc);\n"
+"    int i = lo, j = mid, k = lo;\n"
+"    while (i < mid && j < hi) {\n"
+"        int cmp = ro_data_cell_cmp(rows[i][col], rows[j][col]);\n"
+"        if (desc) cmp = -cmp;\n"
+"        if (cmp <= 0) tmp[k++] = rows[i++];\n"
+"        else tmp[k++] = rows[j++];\n"
+"    }\n"
+"    while (i < mid) tmp[k++] = rows[i++];\n"
+"    while (j < hi) tmp[k++] = rows[j++];\n"
+"    for (int t = lo; t < hi; t++) rows[t] = tmp[t];\n"
+"}\n"
+"static RoDataTable *ro_data_sort(const RoDataTable *src, const char *colname, int desc) {\n"
+"    int c = ro_data_col_or_die(src, colname);\n"
+"    RoDataTable *out = ro_data_clone(src);\n"
+"    if (out->nrows >= 2) {\n"
+"        char ***tmp = xmalloc(sizeof(char **) * (size_t)out->nrows);\n"
+"        ro_data_msort(out->cells, tmp, 0, out->nrows, c, desc);\n"
+"        free(tmp);\n"
+"    }\n"
+"    return out;\n"
+"}\n"
+"static int ro_data_rows_equal(char **a, char **b, int ncols) {\n"
+"    for (int c = 0; c < ncols; c++)\n"
+"        if (strcmp(a[c], b[c]) != 0) return 0;\n"
+"    return 1;\n"
+"}\n"
+"static unsigned long ro_data_row_hash(char **row, int ncols) {\n"
+"    unsigned long h = 1469598103934665603UL;\n"
+"    for (int c = 0; c < ncols; c++)\n"
+"        for (const unsigned char *p = (const unsigned char *)row[c]; *p; p++) {\n"
+"            h ^= *p;\n"
+"            h *= 1099511628211UL;\n"
+"        }\n"
+"    return h;\n"
+"}\n"
+"static RoDataTable *ro_data_dedup(const RoDataTable *src) {\n"
+"    RoDataTable *out = ro_data_new_table(src->name);\n"
+"    for (int c = 0; c < src->ncols; c++) ro_data_add_col(out, src->cols[c]);\n"
+"    int cap = 16;\n"
+"    while (cap < src->nrows * 2 + 16) cap *= 2;\n"
+"    int *slots = xmalloc(sizeof(int) * (size_t)cap);\n"
+"    for (int i = 0; i < cap; i++) slots[i] = -1;\n"
+"    unsigned long mask = (unsigned long)(cap - 1);\n"
+"    for (int r = 0; r < src->nrows; r++) {\n"
+"        unsigned long h = ro_data_row_hash(src->cells[r], src->ncols) & mask;\n"
+"        int dup = 0;\n"
+"        while (slots[h] >= 0) {\n"
+"            if (ro_data_rows_equal(src->cells[slots[h]], src->cells[r], src->ncols)) { dup = 1; break; }\n"
+"            h = (h + 1) & mask;\n"
+"        }\n"
+"        if (dup) continue;\n"
+"        slots[h] = r;\n"
+"        char **row = ro_data_new_row(out);\n"
+"        for (int c = 0; c < src->ncols; c++) {\n"
+"            free(row[c]);\n"
+"            row[c] = xstrdup2(src->cells[r][c]);\n"
+"        }\n"
+"    }\n"
+"    free(slots);\n"
+"    return out;\n"
+"}\n"
+"static RoDataTable *ro_data_summarize(const RoDataTable *t, const char *group_col,\n"
+"                                      char **agg_cols, int *agg_kinds, int naggs) {\n"
+"    int gcol = ro_data_col_or_die(t, group_col);\n"
+"    int *agg_idx = xmalloc(sizeof(int) * (size_t)(naggs > 0 ? naggs : 1));\n"
+"    for (int i = 0; i < naggs; i++) agg_idx[i] = ro_data_col_or_die(t, agg_cols[i]);\n"
+"    char **keys = NULL;\n"
+"    int nkeys = 0, keys_cap = 0;\n"
+"    for (int r = 0; r < t->nrows; r++) {\n"
+"        const char *key = t->cells[r][gcol];\n"
+"        int found = 0;\n"
+"        for (int k = 0; k < nkeys; k++)\n"
+"            if (strcmp(keys[k], key) == 0) { found = 1; break; }\n"
+"        if (!found) {\n"
+"            if (nkeys >= keys_cap) {\n"
+"                keys_cap = keys_cap ? keys_cap * 2 : 8;\n"
+"                keys = xrealloc(keys, sizeof(char *) * (size_t)keys_cap);\n"
+"            }\n"
+"            keys[nkeys++] = xstrdup2(key);\n"
+"        }\n"
+"    }\n"
+"    RoDataTable *out = ro_data_new_table(\"\");\n"
+"    ro_data_add_col(out, group_col);\n"
+"    for (int i = 0; i < naggs; i++) {\n"
+"        char namebuf[256];\n"
+"        snprintf(namebuf, sizeof namebuf, \"%s_%s\", agg_cols[i], ro_data_agg_name(agg_kinds[i]));\n"
+"        ro_data_add_col(out, namebuf);\n"
+"    }\n"
+"    for (int k = 0; k < nkeys; k++) {\n"
+"        ro_data_new_row(out);\n"
+"        int orow = out->nrows - 1;\n"
+"        ro_data_set_cell(out, orow, 0, keys[k]);\n"
+"        int count = 0;\n"
+"        for (int r = 0; r < t->nrows; r++)\n"
+"            if (strcmp(t->cells[r][gcol], keys[k]) == 0) count++;\n"
+"        for (int i = 0; i < naggs; i++) {\n"
+"            int outcol = i + 1;\n"
+"            if (agg_kinds[i] == RD_AGG_COUNT) {\n"
+"                char buf[40];\n"
+"                snprintf(buf, sizeof buf, \"%d\", count);\n"
+"                ro_data_set_cell(out, orow, outcol, buf);\n"
+"                continue;\n"
+"            }\n"
+"            double *vals = xmalloc(sizeof(double) * (size_t)(count > 0 ? count : 1));\n"
+"            int n = 0;\n"
+"            for (int r = 0; r < t->nrows; r++) {\n"
+"                if (strcmp(t->cells[r][gcol], keys[k]) != 0) continue;\n"
+"                double v;\n"
+"                if (ro_data_is_num(t->cells[r][agg_idx[i]], &v)) vals[n++] = v;\n"
+"            }\n"
+"            if (n > 0) {\n"
+"                char *txt = ro_data_fmt_num(ro_data_agg_value(vals, n, agg_kinds[i]));\n"
+"                ro_data_set_cell(out, orow, outcol, txt);\n"
+"                free(txt);\n"
+"            }\n"
+"            free(vals);\n"
+"        }\n"
+"    }\n"
+"    for (int k = 0; k < nkeys; k++) free(keys[k]);\n"
+"    free(keys);\n"
+"    free(agg_idx);\n"
+"    return out;\n"
+"}\n"
+"static RoData *ro_data_fit_line(RoData *d, const char *xname, const char *yname) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    int cx = ro_data_col_or_die(t, xname);\n"
+"    int cy = ro_data_col_or_die(t, yname);\n"
+"    double sx = 0, sy = 0, sxx = 0, sxy = 0;\n"
+"    int n = 0;\n"
+"    for (int r = 0; r < t->nrows; r++) {\n"
+"        double x, y;\n"
+"        if (!ro_data_is_num(t->cells[r][cx], &x) || !ro_data_is_num(t->cells[r][cy], &y)) continue;\n"
+"        sx += x; sy += y; sxx += x * x; sxy += x * y;\n"
+"        n++;\n"
+"    }\n"
+"    if (n < 2)\n"
+"        ro_data_fail(\"state\", \"fit line needs at least 2 numeric rows, got %d\", n);\n"
+"    double mx = sx / n, my = sy / n;\n"
+"    double varx = sxx / n - mx * mx;\n"
+"    if (varx <= 0)\n"
+"        ro_data_fail(\"state\", \"fit line x column \\\"%s\\\" has no variance\", xname);\n"
+"    double slope = (sxy / n - mx * my) / varx;\n"
+"    double intercept = my - slope * mx;\n"
+"    double ss_res = 0, ss_tot = 0;\n"
+"    for (int r = 0; r < t->nrows; r++) {\n"
+"        double x, y;\n"
+"        if (!ro_data_is_num(t->cells[r][cx], &x) || !ro_data_is_num(t->cells[r][cy], &y)) continue;\n"
+"        double pred = slope * x + intercept;\n"
+"        ss_res += (y - pred) * (y - pred);\n"
+"        ss_tot += (y - my) * (y - my);\n"
+"    }\n"
+"    double score = ss_tot == 0 ? (ss_res == 0 ? 1.0 : 0.0) : 1.0 - ss_res / ss_tot;\n"
+"    RoData *b = ro_data_box_new(NULL);\n"
+"    b->kind = 1;\n"
+"    b->slope = slope;\n"
+"    b->intercept = intercept;\n"
+"    b->score = score;\n"
+"    return b;\n"
+"}\n"
+"static double ro_data_predict(RoData *m, double x) {\n"
+"    if (!m || m->kind != 1)\n"
+"        ro_data_die(\"type\", \"'predict' needs a regression model (fit it first with fit line ...)\");\n"
+"    return m->slope * x + m->intercept;\n"
+"}\n"
+"static int64_t ro_data_rows(RoData *d) {\n"
+"    if (!d || d->kind != 0 || !d->tab)\n"
+"        ro_data_die(\"type\", \"model has no field 'rows' (model fields: slope, intercept, score)\");\n"
+"    return d->tab->nrows;\n"
+"}\n"
+"static int64_t ro_data_cols(RoData *d) {\n"
+"    if (!d || d->kind != 0 || !d->tab)\n"
+"        ro_data_die(\"type\", \"model has no field 'cols' (model fields: slope, intercept, score)\");\n"
+"    return d->tab->ncols;\n"
+"}\n"
+"static double ro_data_slope(RoData *d) {\n"
+"    if (!d || d->kind != 1)\n"
+"        ro_data_die(\"type\", \"table has no field 'slope' (table fields: rows, cols; fitted-model fields: slope, intercept, score)\");\n"
+"    return d->slope;\n"
+"}\n"
+"static double ro_data_intercept(RoData *d) {\n"
+"    if (!d || d->kind != 1)\n"
+"        ro_data_die(\"type\", \"table has no field 'intercept' (table fields: rows, cols; fitted-model fields: slope, intercept, score)\");\n"
+"    return d->intercept;\n"
+"}\n"
+"static double ro_data_score(RoData *d) {\n"
+"    if (!d || d->kind != 1)\n"
+"        ro_data_die(\"type\", \"table has no field 'score' (table fields: rows, cols; fitted-model fields: slope, intercept, score)\");\n"
+"    return d->score;\n"
+"}\n"
+"static RoData *ro_data_teach(RoData *d, char **feat_names, int nfeat, const char *label_name) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    int *fidx = xmalloc(sizeof(int) * (size_t)(nfeat > 0 ? nfeat : 1));\n"
+"    for (int i = 0; i < nfeat; i++) fidx[i] = ro_data_col_or_die(t, feat_names[i]);\n"
+"    int lidx = ro_data_col_or_die(t, label_name);\n"
+"    RoData *b = ro_data_box_new(NULL);\n"
+"    b->kind = 2;\n"
+"    b->nfeat = nfeat;\n"
+"    b->feat_cols = xmalloc(sizeof(char *) * (size_t)(nfeat > 0 ? nfeat : 1));\n"
+"    for (int i = 0; i < nfeat; i++) b->feat_cols[i] = xstrdup2(t->cols[fidx[i]]);\n"
+"    int *counts = NULL;\n"
+"    for (int r = 0; r < t->nrows; r++) {\n"
+"        const char *label = t->cells[r][lidx];\n"
+"        if (!label[0]) continue;\n"
+"        double *pt = xmalloc(sizeof(double) * (size_t)(nfeat > 0 ? nfeat : 1));\n"
+"        int ok = 1;\n"
+"        for (int f = 0; f < nfeat; f++)\n"
+"            if (!ro_data_is_num(t->cells[r][fidx[f]], &pt[f])) { ok = 0; break; }\n"
+"        if (!ok) { free(pt); continue; }\n"
+"        int li = -1;\n"
+"        for (int k = 0; k < b->nlabels; k++)\n"
+"            if (strcmp(b->labels[k], label) == 0) { li = k; break; }\n"
+"        if (li < 0) {\n"
+"            if (b->nlabels >= b->labels_cap) {\n"
+"                b->labels_cap = b->labels_cap ? b->labels_cap * 2 : 8;\n"
+"                b->labels = xrealloc(b->labels, sizeof(char *) * (size_t)b->labels_cap);\n"
+"                b->centroids = xrealloc(b->centroids, sizeof(double) * (size_t)b->labels_cap * (size_t)(nfeat > 0 ? nfeat : 1));\n"
+"                counts = xrealloc(counts, sizeof(int) * (size_t)b->labels_cap);\n"
+"            }\n"
+"            li = b->nlabels++;\n"
+"            b->labels[li] = xstrdup2(label);\n"
+"            counts[li] = 0;\n"
+"            for (int f = 0; f < nfeat; f++) b->centroids[li * nfeat + f] = 0;\n"
+"        }\n"
+"        counts[li]++;\n"
+"        for (int f = 0; f < nfeat; f++) b->centroids[li * nfeat + f] += pt[f];\n"
+"        free(pt);\n"
+"    }\n"
+"    free(fidx);\n"
+"    if (b->nlabels == 0) {\n"
+"        free(counts);\n"
+"        ro_data_die(\"state\", \"teach classifier found no usable labeled numeric rows\");\n"
+"    }\n"
+"    for (int k = 0; k < b->nlabels; k++)\n"
+"        for (int f = 0; f < nfeat; f++)\n"
+"            b->centroids[k * nfeat + f] /= (double)counts[k];\n"
+"    free(counts);\n"
+"    return b;\n"
+"}\n"
+"static char *ro_data_classify(RoData *m, const char *model_name, double *vals, int n) {\n"
+"    if (!m || m->kind != 2)\n"
+"        ro_data_die(\"type\", \"'classify' needs a classifier model (teach it first with teach classifier ...)\");\n"
+"    if (n != m->nfeat)\n"
+"        ro_data_fail(\"state\", \"classify: model \\\"%s\\\" expects %d feature values, got %d\", model_name, m->nfeat, n);\n"
+"    double best = 0;\n"
+"    int bi = 0;\n"
+"    for (int k = 0; k < m->nlabels; k++) {\n"
+"        double dd = 0;\n"
+"        for (int f = 0; f < m->nfeat; f++) {\n"
+"            double diff = vals[f] - m->centroids[k * m->nfeat + f];\n"
+"            dd += diff * diff;\n"
+"        }\n"
+"        if (k == 0 || dd < best) { best = dd; bi = k; }\n"
+"    }\n"
+"    return xstrdup2(m->labels[bi]);\n"
+"}\n"
+"static RoDataTable *ro_data_kmeans(RoDataTable *src, char **feat_names, int nfeat, int k) {\n"
+"    if (k < 1)\n"
+"        ro_data_fail(\"state\", \"clusters needs a cluster count of at least 1, got %d\", k);\n"
+"    int *fidx = xmalloc(sizeof(int) * (size_t)(nfeat > 0 ? nfeat : 1));\n"
+"    for (int i = 0; i < nfeat; i++) fidx[i] = ro_data_col_or_die(src, feat_names[i]);\n"
+"    double **pts = xmalloc(sizeof(double *) * (size_t)(src->nrows > 0 ? src->nrows : 1));\n"
+"    int *row_pt = xmalloc(sizeof(int) * (size_t)(src->nrows > 0 ? src->nrows : 1));\n"
+"    int npts = 0;\n"
+"    for (int r = 0; r < src->nrows; r++) {\n"
+"        double *pt = xmalloc(sizeof(double) * (size_t)(nfeat > 0 ? nfeat : 1));\n"
+"        int ok = 1;\n"
+"        for (int f = 0; f < nfeat; f++)\n"
+"            if (!ro_data_is_num(src->cells[r][fidx[f]], &pt[f])) { ok = 0; break; }\n"
+"        if (!ok) { free(pt); row_pt[r] = -1; continue; }\n"
+"        row_pt[r] = npts;\n"
+"        pts[npts++] = pt;\n"
+"    }\n"
+"    free(fidx);\n"
+"    if (npts < k)\n"
+"        ro_data_fail(\"state\", \"clusters needs at least %d numeric rows, got %d\", k, npts);\n"
+"    double **cent = xmalloc(sizeof(double *) * (size_t)k);\n"
+"    for (int c = 0; c < k; c++) {\n"
+"        cent[c] = xmalloc(sizeof(double) * (size_t)(nfeat > 0 ? nfeat : 1));\n"
+"        memcpy(cent[c], pts[c], sizeof(double) * (size_t)nfeat);\n"
+"    }\n"
+"    int *assign = xmalloc(sizeof(int) * (size_t)npts);\n"
+"    for (int i = 0; i < npts; i++) assign[i] = -1;\n"
+"    for (int iter = 0; iter < 100; iter++) {\n"
+"        int changed = 0;\n"
+"        for (int i = 0; i < npts; i++) {\n"
+"            double best = 0;\n"
+"            int bi = 0;\n"
+"            for (int c = 0; c < k; c++) {\n"
+"                double dd = 0;\n"
+"                for (int f = 0; f < nfeat; f++) {\n"
+"                    double diff = pts[i][f] - cent[c][f];\n"
+"                    dd += diff * diff;\n"
+"                }\n"
+"                if (c == 0 || dd < best) { best = dd; bi = c; }\n"
+"            }\n"
+"            if (assign[i] != bi) { assign[i] = bi; changed = 1; }\n"
+"        }\n"
+"        double **sums = xmalloc(sizeof(double *) * (size_t)k);\n"
+"        int *counts = xmalloc(sizeof(int) * (size_t)k);\n"
+"        for (int c = 0; c < k; c++) {\n"
+"            sums[c] = xmalloc(sizeof(double) * (size_t)(nfeat > 0 ? nfeat : 1));\n"
+"            memset(sums[c], 0, sizeof(double) * (size_t)(nfeat > 0 ? nfeat : 1));\n"
+"            counts[c] = 0;\n"
+"        }\n"
+"        for (int i = 0; i < npts; i++) {\n"
+"            counts[assign[i]]++;\n"
+"            for (int f = 0; f < nfeat; f++) sums[assign[i]][f] += pts[i][f];\n"
+"        }\n"
+"        for (int c = 0; c < k; c++)\n"
+"            if (counts[c] > 0)\n"
+"                for (int f = 0; f < nfeat; f++) cent[c][f] = sums[c][f] / (double)counts[c];\n"
+"        for (int c = 0; c < k; c++) free(sums[c]);\n"
+"        free(sums);\n"
+"        free(counts);\n"
+"        if (!changed) break;\n"
+"    }\n"
+"    RoDataTable *out = ro_data_clone(src);\n"
+"    int ccol = ro_data_find_col(out, \"cluster\");\n"
+"    if (ccol < 0) {\n"
+"        ro_data_add_col(out, \"cluster\");\n"
+"        ccol = out->ncols - 1;\n"
+"    }\n"
+"    for (int r = 0; r < out->nrows; r++) {\n"
+"        if (row_pt[r] < 0) {\n"
+"            ro_data_set_cell(out, r, ccol, \"\");\n"
+"        } else {\n"
+"            char buf[40];\n"
+"            snprintf(buf, sizeof buf, \"%d\", assign[row_pt[r]]);\n"
+"            ro_data_set_cell(out, r, ccol, buf);\n"
+"        }\n"
+"    }\n"
+"    for (int i = 0; i < npts; i++) free(pts[i]);\n"
+"    free(pts);\n"
+"    free(row_pt);\n"
+"    free(assign);\n"
+"    for (int c = 0; c < k; c++) free(cent[c]);\n"
+"    free(cent);\n"
+"    return out;\n"
+"}\n"
+"static const char *ro_data_ext(const char *path) {\n"
+"    const char *slash = strrchr(path, 47);\n"
+"    const char *dot = strrchr(path, 46);\n"
+"    if (!dot || (slash && dot < slash)) return \"\";\n"
+"    return dot + 1;\n"
+"}\n"
+"static int ro_data_ext_is(const char *path, const char *ext) {\n"
+"    const char *e = ro_data_ext(path);\n"
+"    while (*e && *ext) {\n"
+"        char a = *e++, b = *ext++;\n"
+"        if (a >= 65 && a <= 90) a = (char)(a - 65 + 97);\n"
+"        if (b >= 65 && b <= 90) b = (char)(b - 65 + 97);\n"
+"        if (a != b) return 0;\n"
+"    }\n"
+"    return *e == 0 && *ext == 0;\n"
+"}\n"
+"static char *ro_data_base_name(const char *path) {\n"
+"    const char *slash = strrchr(path, 47);\n"
+"    const char *base = slash ? slash + 1 : path;\n"
+"    const char *dot = strrchr(base, 46);\n"
+"    if (dot && dot != base) {\n"
+"        size_t n = (size_t)(dot - base);\n"
+"        char *out = xmalloc(n + 1);\n"
+"        memcpy(out, base, n);\n"
+"        out[n] = 0;\n"
+"        return out;\n"
+"    }\n"
+"    return xstrdup2(base);\n"
+"}\n"
+"static char *ro_data_read_all(const char *path) {\n"
+"    FILE *f = fopen(path, \"rb\");\n"
+"    if (!f)\n"
+"        ro_data_fail(\"file\", \"could not read file \\\"%s\\\": %s\", path, strerror(errno));\n"
+"    size_t cap = 4096, len = 0;\n"
+"    char *buf = xmalloc(cap);\n"
+"    for (;;) {\n"
+"        if (len + 2048 > cap) { cap *= 2; buf = xrealloc(buf, cap); }\n"
+"        size_t n = fread(buf + len, 1, 2048, f);\n"
+"        len += n;\n"
+"        if (n < 2048) break;\n"
+"    }\n"
+"    fclose(f);\n"
+"    buf[len] = 0;\n"
+"    return buf;\n"
+"}\n"
+"static RoDataTable *ro_data_parse_delim(const char *text, char delim, const char *path) {\n"
+"    char ***rows = NULL;\n"
+"    int *widths = NULL;\n"
+"    int nrows = 0, rows_cap = 0;\n"
+"    char **field = NULL;\n"
+"    int ncols_cur = 0, field_cap = 0;\n"
+"    StrBuf cur = {0};\n"
+"    int in_quotes = 0, field_started = 0, line_has_data = 0;\n"
+"    const char *p = text;\n"
+"    if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3;\n"
+"    for (;;) {\n"
+"        char c = *p;\n"
+"        int at_end = (c == 0);\n"
+"        int end_row = at_end || c == 10 || (c == 13 && (p[1] == 10 || p[1] == 0));\n"
+"        if (!in_quotes && (c == delim || end_row)) {\n"
+"            if (c == 13) p++;\n"
+"            if (ncols_cur >= field_cap) {\n"
+"                field_cap = field_cap ? field_cap * 2 : 8;\n"
+"                field = xrealloc(field, sizeof(char *) * (size_t)field_cap);\n"
+"            }\n"
+"            field[ncols_cur++] = xstrdup2(cur.buf ? cur.buf : \"\");\n"
+"            cur.len = 0;\n"
+"            if (cur.buf) cur.buf[0] = 0;\n"
+"            field_started = 0;\n"
+"            if (c == delim) {\n"
+"                line_has_data = 1;\n"
+"                p++;\n"
+"                continue;\n"
+"            }\n"
+"            if (line_has_data || ncols_cur > 1 || (ncols_cur == 1 && field[0][0] != 0)) {\n"
+"                if (nrows >= rows_cap) {\n"
+"                    rows_cap = rows_cap ? rows_cap * 2 : 16;\n"
+"                    rows = xrealloc(rows, sizeof(char **) * (size_t)rows_cap);\n"
+"                    widths = xrealloc(widths, sizeof(int) * (size_t)rows_cap);\n"
+"                }\n"
+"                char **row = xmalloc(sizeof(char *) * (size_t)(ncols_cur > 0 ? ncols_cur : 1));\n"
+"                memcpy(row, field, sizeof(char *) * (size_t)ncols_cur);\n"
+"                widths[nrows] = ncols_cur;\n"
+"                rows[nrows++] = row;\n"
+"            } else {\n"
+"                for (int i = 0; i < ncols_cur; i++) free(field[i]);\n"
+"            }\n"
+"            ncols_cur = 0;\n"
+"            line_has_data = 0;\n"
+"            if (c == 10) p++;\n"
+"            if (at_end) break;\n"
+"            continue;\n"
+"        }\n"
+"        if (at_end) {\n"
+"            if (in_quotes)\n"
+"                ro_data_fail(\"parse\", \"could not load table from \\\"%s\\\": unterminated quoted field at end of file\", path);\n"
+"            break;\n"
+"        }\n"
+"        line_has_data = 1;\n"
+"        if (c == 34) {\n"
+"            if (in_quotes && p[1] == 34) { sb_putc(&cur, 34); p += 2; continue; }\n"
+"            if (!field_started && cur.len == 0) { in_quotes = !in_quotes; field_started = 1; p++; continue; }\n"
+"            if (in_quotes) { in_quotes = 0; p++; continue; }\n"
+"            sb_putc(&cur, c); p++; continue;\n"
+"        }\n"
+"        sb_putc(&cur, c);\n"
+"        field_started = 1;\n"
+"        p++;\n"
+"    }\n"
+"    free(cur.buf);\n"
+"    free(field);\n"
+"    if (nrows == 0)\n"
+"        ro_data_fail(\"parse\", \"could not load table from \\\"%s\\\": file is empty\", path);\n"
+"    int ncols_hdr = widths[0];\n"
+"    for (int c = 0; c < ncols_hdr; c++)\n"
+"        for (int dd = 0; dd < c; dd++)\n"
+"            if (strcmp(rows[0][c], rows[0][dd]) == 0)\n"
+"                ro_data_fail(\"parse\", \"could not load table from \\\"%s\\\": duplicate column name \\\"%s\\\"\", path, rows[0][c]);\n"
+"    for (int r = 1; r < nrows; r++)\n"
+"        if (widths[r] != ncols_hdr)\n"
+"            ro_data_fail(\"parse\", \"could not load table from \\\"%s\\\": row %d has %d fields, expected %d\", path, r + 1, widths[r], ncols_hdr);\n"
+"    char *tname = ro_data_base_name(path);\n"
+"    RoDataTable *t = ro_data_new_table(tname);\n"
+"    free(tname);\n"
+"    for (int c = 0; c < ncols_hdr; c++) ro_data_add_col(t, rows[0][c]);\n"
+"    for (int r = 1; r < nrows; r++) {\n"
+"        char **row = ro_data_new_row(t);\n"
+"        for (int c = 0; c < ncols_hdr; c++) {\n"
+"            free(row[c]);\n"
+"            row[c] = xstrdup2(rows[r][c]);\n"
+"        }\n"
+"    }\n"
+"    for (int r = 0; r < nrows; r++) {\n"
+"        for (int c = 0; c < widths[r]; c++) free(rows[r][c]);\n"
+"        free(rows[r]);\n"
+"    }\n"
+"    free(rows);\n"
+"    free(widths);\n"
+"    return t;\n"
+"}\n"
+"static char *ro_data_json_cell(RoJson *j) {\n"
+"    if (!j) return xstrdup2(\"\");\n"
+"    switch (j->kind) {\n"
+"        case 0: return xstrdup2(\"\");\n"
+"        case 1: return xstrdup2(j->b ? \"true\" : \"false\");\n"
+"        case 2: {\n"
+"            char buf[40];\n"
+"            snprintf(buf, sizeof buf, \"%lld\", (long long)j->i);\n"
+"            return xstrdup2(buf);\n"
+"        }\n"
+"        case 3: return ro_data_fmt_num(j->f);\n"
+"        case 4: return xstrdup2(j->s ? j->s : \"\");\n"
+"        default: {\n"
+"            char *s = ro_json_serialize(j, 0);\n"
+"            char *out = xstrdup2(s ? s : \"\");\n"
+"            free(s);\n"
+"            return out;\n"
+"        }\n"
+"    }\n"
+"}\n"
+"static RoDataTable *ro_data_table_from_json(RoJson **objs, int nobjs, const char *path) {\n"
+"    for (int i = 0; i < nobjs; i++)\n"
+"        if (!objs[i] || objs[i]->kind != 6)\n"
+"            ro_data_fail(\"parse\", \"could not load table from \\\"%s\\\": JSON rows must be objects\", path);\n"
+"    char *tname = ro_data_base_name(path);\n"
+"    RoDataTable *t = ro_data_new_table(tname);\n"
+"    free(tname);\n"
+"    for (int i = 0; i < nobjs; i++)\n"
+"        for (int k = 0; k < objs[i]->count; k++)\n"
+"            if (ro_data_find_col(t, objs[i]->keys[k]) < 0)\n"
+"                ro_data_add_col(t, objs[i]->keys[k]);\n"
+"    for (int i = 0; i < nobjs; i++) {\n"
+"        char **row = ro_data_new_row(t);\n"
+"        for (int c = 0; c < t->ncols; c++) {\n"
+"            RoJson *v = NULL;\n"
+"            for (int k = 0; k < objs[i]->count; k++)\n"
+"                if (strcmp(objs[i]->keys[k], t->cols[c]) == 0) { v = objs[i]->items[k]; break; }\n"
+"            char *txt = ro_data_json_cell(v);\n"
+"            free(row[c]);\n"
+"            row[c] = txt;\n"
+"        }\n"
+"    }\n"
+"    return t;\n"
+"}\n"
+"static RoDataTable *ro_data_load_json_text(const char *text, const char *path) {\n"
+"    const char *p = text;\n"
+"    while (*p == 32 || *p == 9 || *p == 10 || *p == 13) p++;\n"
+"    if (*p == 91) {\n"
+"        RoJson *root = ro_json_parse(text);\n"
+"        if (!root || root->kind != 5) {\n"
+"            if (root) ro_json_release(root);\n"
+"            ro_data_fail(\"parse\", \"could not load table from \\\"%s\\\": expected a JSON array of objects\", path);\n"
+"        }\n"
+"        RoDataTable *t = ro_data_table_from_json(root->items, (int)root->count, path);\n"
+"        ro_json_release(root);\n"
+"        return t;\n"
+"    }\n"
+"    if (*p == 123) {\n"
+"        RoJson **objs = NULL;\n"
+"        int n = 0, cap = 0;\n"
+"        const char *line = text;\n"
+"        while (*line) {\n"
+"            const char *nl = strchr(line, 10);\n"
+"            size_t len = nl ? (size_t)(nl - line) : strlen(line);\n"
+"            while (len > 0 && (line[len - 1] == 13 || line[len - 1] == 32 || line[len - 1] == 9)) len--;\n"
+"            size_t off = 0;\n"
+"            while (off < len && (line[off] == 32 || line[off] == 9)) off++;\n"
+"            if (off < len) {\n"
+"                char *segment = xmalloc(len - off + 1);\n"
+"                memcpy(segment, line + off, len - off);\n"
+"                segment[len - off] = 0;\n"
+"                RoJson *j = ro_json_parse(segment);\n"
+"                free(segment);\n"
+"                if (n >= cap) {\n"
+"                    cap = cap ? cap * 2 : 8;\n"
+"                    objs = xrealloc(objs, sizeof(RoJson *) * (size_t)cap);\n"
+"                }\n"
+"                objs[n++] = j;\n"
+"            }\n"
+"            if (!nl) break;\n"
+"            line = nl + 1;\n"
+"        }\n"
+"        if (n == 0)\n"
+"            ro_data_fail(\"parse\", \"could not load table from \\\"%s\\\": file is empty\", path);\n"
+"        RoDataTable *t = ro_data_table_from_json(objs, n, path);\n"
+"        for (int i = 0; i < n; i++) ro_json_release(objs[i]);\n"
+"        free(objs);\n"
+"        return t;\n"
+"    }\n"
+"    ro_data_fail(\"parse\", \"could not load table from \\\"%s\\\": expected a JSON array of objects\", path);\n"
+"    return NULL;\n"
+"}\n"
+"static RoData *ro_data_load_file(const char *path, int fmt) {\n"
+"    char *text = ro_data_read_all(path);\n"
+"    RoDataTable *t = NULL;\n"
+"    if (fmt == 0) t = ro_data_parse_delim(text, 44, path);\n"
+"    else if (fmt == 1) t = ro_data_parse_delim(text, 9, path);\n"
+"    else if (fmt == 2) t = ro_data_load_json_text(text, path);\n"
+"    else {\n"
+"        if (ro_data_ext_is(path, \"csv\")) t = ro_data_parse_delim(text, 44, path);\n"
+"        else if (ro_data_ext_is(path, \"tsv\")) t = ro_data_parse_delim(text, 9, path);\n"
+"        else if (ro_data_ext_is(path, \"json\") || ro_data_ext_is(path, \"jsonl\")) t = ro_data_load_json_text(text, path);\n"
+"        else {\n"
+"            const char *nl = strchr(text, 10);\n"
+"            size_t first_len = nl ? (size_t)(nl - text) : strlen(text);\n"
+"            int has_tab = 0;\n"
+"            for (size_t i = 0; i < first_len; i++)\n"
+"                if (text[i] == 9) { has_tab = 1; break; }\n"
+"            t = ro_data_parse_delim(text, has_tab ? 9 : 44, path);\n"
+"        }\n"
+"    }\n"
+"    free(text);\n"
+"    return ro_data_box_new(t);\n"
+"}\n"
+"static void ro_data_json_escape_into(StrBuf *sb, const char *s) {\n"
+"    sb_putc(sb, 34);\n"
+"    for (const unsigned char *p = (const unsigned char *)(s ? s : \"\"); *p; p++) {\n"
+"        switch (*p) {\n"
+"            case 34: sb_puts(sb, \"\\\\\\\"\"); break;\n"
+"            case 92: sb_puts(sb, \"\\\\\\\\\"); break;\n"
+"            case 10: sb_puts(sb, \"\\\\n\"); break;\n"
+"            case 13: sb_puts(sb, \"\\\\r\"); break;\n"
+"            case 9: sb_puts(sb, \"\\\\t\"); break;\n"
+"            default:\n"
+"                if (*p < 0x20) {\n"
+"                    char ub[8];\n"
+"                    snprintf(ub, sizeof ub, \"\\\\u%04x\", *p);\n"
+"                    sb_puts(sb, ub);\n"
+"                } else sb_putc(sb, (char)*p);\n"
+"        }\n"
+"    }\n"
+"    sb_putc(sb, 34);\n"
+"}\n"
+"static void ro_data_write_csv_field(StrBuf *sb, const char *text, char delim) {\n"
+"    const char *s = text ? text : \"\";\n"
+"    int need = strchr(s, delim) || strchr(s, 34) || strchr(s, 10) || strchr(s, 13);\n"
+"    if (!need) { sb_puts(sb, s); return; }\n"
+"    sb_putc(sb, 34);\n"
+"    for (const char *p = s; *p; p++) {\n"
+"        if (*p == 34) sb_puts(sb, \"\\\"\\\"\");\n"
+"        else sb_putc(sb, *p);\n"
+"    }\n"
+"    sb_putc(sb, 34);\n"
+"}\n"
+"static void ro_data_save_table(const RoDataTable *t, const char *path) {\n"
+"    StrBuf sb = {0};\n"
+"    if (ro_data_ext_is(path, \"csv\") || ro_data_ext_is(path, \"tsv\")) {\n"
+"        char delim = ro_data_ext_is(path, \"tsv\") ? 9 : 44;\n"
+"        for (int c = 0; c < t->ncols; c++) {\n"
+"            if (c) sb_putc(&sb, delim);\n"
+"            ro_data_write_csv_field(&sb, t->cols[c], delim);\n"
+"        }\n"
+"        sb_putc(&sb, 10);\n"
+"        for (int r = 0; r < t->nrows; r++) {\n"
+"            for (int c = 0; c < t->ncols; c++) {\n"
+"                if (c) sb_putc(&sb, delim);\n"
+"                ro_data_write_csv_field(&sb, t->cells[r][c], delim);\n"
+"            }\n"
+"            sb_putc(&sb, 10);\n"
+"        }\n"
+"    } else if (ro_data_ext_is(path, \"json\")) {\n"
+"        if (t->nrows == 0) {\n"
+"            sb_puts(&sb, \"[]\\n\");\n"
+"        } else {\n"
+"            sb_puts(&sb, \"[\\n\");\n"
+"            for (int r = 0; r < t->nrows; r++) {\n"
+"                sb_puts(&sb, \"  {\");\n"
+"                for (int c = 0; c < t->ncols; c++) {\n"
+"                    if (c) sb_puts(&sb, \", \");\n"
+"                    ro_data_json_escape_into(&sb, t->cols[c]);\n"
+"                    sb_puts(&sb, \": \");\n"
+"                    double v;\n"
+"                    if (ro_data_is_num(t->cells[r][c], &v)) {\n"
+"                        char *nt = ro_data_fmt_num(v);\n"
+"                        sb_puts(&sb, nt);\n"
+"                        free(nt);\n"
+"                    } else {\n"
+"                        ro_data_json_escape_into(&sb, t->cells[r][c]);\n"
+"                    }\n"
+"                }\n"
+"                sb_puts(&sb, \"}\");\n"
+"                if (r + 1 < t->nrows) sb_putc(&sb, 44);\n"
+"                sb_putc(&sb, 10);\n"
+"            }\n"
+"            sb_puts(&sb, \"]\\n\");\n"
+"        }\n"
+"    } else {\n"
+"        ro_data_fail(\"state\", \"could not save table to \\\"%s\\\": unknown extension (use .csv, .tsv or .json)\", path);\n"
+"    }\n"
+"    FILE *f = fopen(path, \"wb\");\n"
+"    if (!f)\n"
+"        ro_data_fail(\"file\", \"could not write file \\\"%s\\\": %s\", path, strerror(errno));\n"
+"    if (sb.buf) fwrite(sb.buf, 1, sb.len, f);\n"
+"    if (fclose(f) != 0)\n"
+"        ro_data_fail(\"file\", \"could not write file \\\"%s\\\": %s\", path, strerror(errno));\n"
+"    free(sb.buf);\n"
+"}\n"
+"static void ro_data_show_table(const RoDataTable *t) {\n"
+"    if (t->ncols == 0) {\n"
+"        printf(\"(empty table)\\n\");\n"
+"        return;\n"
+"    }\n"
+"    int shown = t->nrows < 10 ? t->nrows : 10;\n"
+"    int *widths = xmalloc(sizeof(int) * (size_t)t->ncols);\n"
+"    for (int c = 0; c < t->ncols; c++) widths[c] = (int)strlen(t->cols[c]);\n"
+"    for (int r = 0; r < shown; r++)\n"
+"        for (int c = 0; c < t->ncols; c++) {\n"
+"            int w = (int)strlen(t->cells[r][c]);\n"
+"            if (w > widths[c]) widths[c] = w;\n"
+"        }\n"
+"    for (int pass = 0; pass < 2; pass++) {\n"
+"        int rows_here = pass == 0 ? 1 : shown;\n"
+"        for (int r = 0; r < rows_here; r++) {\n"
+"            StrBuf sb = {0};\n"
+"            for (int c = 0; c < t->ncols; c++) {\n"
+"                if (c) sb_puts(&sb, \"  \");\n"
+"                const char *cell = pass == 0 ? t->cols[c] : t->cells[r][c];\n"
+"                sb_puts(&sb, cell);\n"
+"                for (int k = (int)strlen(cell); k < widths[c]; k++) sb_putc(&sb, 32);\n"
+"            }\n"
+"            while (sb.len > 0 && sb.buf[sb.len - 1] == 32) sb.buf[--sb.len] = 0;\n"
+"            printf(\"%s\\n\", sb.buf ? sb.buf : \"\");\n"
+"            free(sb.buf);\n"
+"        }\n"
+"    }\n"
+"    free(widths);\n"
+"    if (t->nrows > shown)\n"
+"        printf(\"... %lld more rows\\n\", (long long)(t->nrows - shown));\n"
+"}\n"
+"static RoData *ro_data_make_table(const char *name, char **cols, int ncols) {\n"
+"    RoDataTable *t = ro_data_new_table(name);\n"
+"    for (int i = 0; i < ncols; i++) {\n"
+"        if (ro_data_find_col(t, cols[i]) >= 0)\n"
+"            ro_data_fail(\"state\", \"duplicate column name \\\"%s\\\" in make table\", cols[i]);\n"
+"        ro_data_add_col(t, cols[i]);\n"
+"    }\n"
+"    return ro_data_box_new(t);\n"
+"}\n"
+"static void ro_data_add_row(RoData *d, const char *varname, char **cells, int n) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    if (n != t->ncols)\n"
+"        ro_data_fail(\"state\", \"add row to \\\"%s\\\": expected %d values, got %d\", varname, t->ncols, n);\n"
+"    char **row = ro_data_new_row(t);\n"
+"    for (int c = 0; c < t->ncols; c++) {\n"
+"        free(row[c]);\n"
+"        row[c] = xstrdup2(cells[c] ? cells[c] : \"\");\n"
+"    }\n"
+"}\n"
+"static void ro_data_add_column_values(RoData *d, const char *varname, const char *colname, char **cells, int n) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    if (n != t->nrows)\n"
+"        ro_data_fail(\"state\", \"add column \\\"%s\\\" to \\\"%s\\\": expected %d values, got %d\", colname, varname, t->nrows, n);\n"
+"    if (ro_data_find_col(t, colname) >= 0)\n"
+"        ro_data_fail(\"state\", \"column \\\"%s\\\" already exists in table \\\"%s\\\" (use change column to replace it)\", colname, varname);\n"
+"    ro_data_add_col(t, colname);\n"
+"    int c = t->ncols - 1;\n"
+"    for (int r = 0; r < t->nrows; r++)\n"
+"        ro_data_set_cell(t, r, c, cells[r] ? cells[r] : \"\");\n"
+"}\n"
+"static void ro_data_rename_col(RoData *d, const char *varname, const char *oldname, const char *newname) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    int c = ro_data_col_or_die(t, oldname);\n"
+"    if (ro_data_find_col(t, newname) >= 0)\n"
+"        ro_data_fail(\"state\", \"column \\\"%s\\\" already exists in table \\\"%s\\\"\", newname, varname);\n"
+"    free(t->cols[c]);\n"
+"    t->cols[c] = xstrdup2(newname);\n"
+"}\n"
+"static void ro_data_drop_col(RoData *d, const char *colname) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    int c = ro_data_col_or_die(t, colname);\n"
+"    free(t->cols[c]);\n"
+"    for (int i = c + 1; i < t->ncols; i++) t->cols[i - 1] = t->cols[i];\n"
+"    t->ncols--;\n"
+"    for (int r = 0; r < t->nrows; r++) {\n"
+"        free(t->cells[r][c]);\n"
+"        for (int i = c + 1; i < t->ncols + 1; i++) t->cells[r][i - 1] = t->cells[r][i];\n"
+"    }\n"
+"}\n"
+"static RoDataTable *ro_data_header_clone(const RoDataTable *src) {\n"
+"    RoDataTable *out = ro_data_new_table(src->name);\n"
+"    for (int c = 0; c < src->ncols; c++) ro_data_add_col(out, src->cols[c]);\n"
+"    return out;\n"
+"}\n"
+"static void ro_data_append_row_copy(RoDataTable *out, const RoDataTable *src, int r) {\n"
+"    char **row = ro_data_new_row(out);\n"
+"    for (int c = 0; c < src->ncols; c++) {\n"
+"        free(row[c]);\n"
+"        row[c] = xstrdup2(src->cells[r][c]);\n"
+"    }\n"
+"}\n"
+"static RoDataTable *ro_data_pick(const RoDataTable *src, char **cols, int ncols) {\n"
+"    RoDataTable *out = ro_data_new_table(\"\");\n"
+"    int *idx = xmalloc(sizeof(int) * (size_t)(ncols > 0 ? ncols : 1));\n"
+"    for (int i = 0; i < ncols; i++) {\n"
+"        idx[i] = ro_data_col_or_die(src, cols[i]);\n"
+"        ro_data_add_col(out, src->cols[idx[i]]);\n"
+"    }\n"
+"    for (int r = 0; r < src->nrows; r++) {\n"
+"        char **row = ro_data_new_row(out);\n"
+"        for (int i = 0; i < ncols; i++) {\n"
+"            free(row[i]);\n"
+"            row[i] = xstrdup2(src->cells[r][idx[i]]);\n"
+"        }\n"
+"    }\n"
+"    free(idx);\n"
+"    return out;\n"
+"}\n"
+"static RoDataTable *ro_data_first(const RoDataTable *src, int want) {\n"
+"    RoDataTable *out = ro_data_new_table(src->name);\n"
+"    for (int c = 0; c < src->ncols; c++) ro_data_add_col(out, src->cols[c]);\n"
+"    int take = want < src->nrows ? want : src->nrows;\n"
+"    for (int r = 0; r < take; r++) ro_data_append_row_copy(out, src, r);\n"
+"    return out;\n"
+"}\n"
+"static char **ro_data_columns_list(RoData *d, int64_t *out_n) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    char **out = xmalloc(sizeof(char *) * (size_t)(t->ncols > 0 ? t->ncols : 1));\n"
+"    for (int c = 0; c < t->ncols; c++) out[c] = xstrdup2(t->cols[c]);\n"
+"    *out_n = t->ncols;\n"
+"    return out;\n"
+"}\n"
+"static char **ro_data_column_strings(RoData *d, const char *colname, int64_t *out_n) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    int c = ro_data_col_or_die(t, colname);\n"
+"    char **out = xmalloc(sizeof(char *) * (size_t)(t->nrows > 0 ? t->nrows : 1));\n"
+"    for (int r = 0; r < t->nrows; r++) out[r] = xstrdup2(t->cells[r][c]);\n"
+"    *out_n = t->nrows;\n"
+"    return out;\n"
+"}\n"
+"static double *ro_data_numbers(RoData *d, const char *colname, int64_t *out_n) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    int c = ro_data_col_or_die(t, colname);\n"
+"    double *out = xmalloc(sizeof(double) * (size_t)(t->nrows > 0 ? t->nrows : 1));\n"
+"    double v;\n"
+"    for (int r = 0; r < t->nrows; r++) {\n"
+"        if (!ro_data_is_num(t->cells[r][c], &v))\n"
+"            ro_data_fail(\"state\", \"column \\\"%s\\\" is not numeric (row %d has \\\"%s\\\")\", colname, r, t->cells[r][c]);\n"
+"        out[r] = v;\n"
+"    }\n"
+"    *out_n = t->nrows;\n"
+"    return out;\n"
+"}\n"
+"static char *ro_data_value_at(RoData *d, const char *varname, int64_t row, const char *colname) {\n"
+"    RoDataTable *t = d->tab;\n"
+"    int c = ro_data_col_or_die(t, colname);\n"
+"    if (row < 0 || row >= t->nrows)\n"
+"        ro_data_fail(\"range\", \"row %lld out of range (table \\\"%s\\\" has %d rows)\", (long long)row, varname, t->nrows);\n"
+"    return xstrdup2(t->cells[row][c]);\n"
+"}\n"
+"static _Bool ro_data_has_col(const RoDataTable *t, const char *name) {\n"
+"    return ro_data_find_col(t, name) >= 0;\n"
+"}\n"
+"static double ro_data_row_num(const RoDataTable *t, int row, const char *name) {\n"
+"    int c = ro_data_find_col(t, name);\n"
+"    double v = 0;\n"
+"    if (c >= 0) ro_data_is_num(t->cells[row][c], &v);\n"
+"    return v;\n"
+"}\n"
+"static char *ro_data_row_text(const RoDataTable *t, int row, const char *name) {\n"
+"    int c = ro_data_find_col(t, name);\n"
+"    if (c < 0) return ro_str_box(\"\");\n"
+"    return ro_str_box(t->cells[row][c]);\n"
+"}\n"
+"static char *ro_data_concat(const char *a, const char *b) {\n"
+"    const char *x = a ? a : \"\", *y = b ? b : \"\";\n"
+"    char *joined = xmalloc(strlen(x) + strlen(y) + 1);\n"
+"    strcpy(joined, x);\n"
+"    strcat(joined, y);\n"
+"    char *boxed = ro_str_box(joined);\n"
+"    free(joined);\n"
+"    return boxed;\n"
+"}\n"
+"static _Bool ro_data_str_contains(const char *s, const char *needle) {\n"
+"    return strstr(s ? s : \"\", needle ? needle : \"\") != NULL;\n"
+"}\n"
+"static _Bool ro_data_str_starts(const char *s, const char *pre) {\n"
+"    const char *x = s ? s : \"\", *y = pre ? pre : \"\";\n"
+"    return strncmp(x, y, strlen(y)) == 0;\n"
+"}\n"
+"static _Bool ro_data_str_ends(const char *s, const char *suf) {\n"
+"    const char *x = s ? s : \"\", *y = suf ? suf : \"\";\n"
+"    size_t lx = strlen(x), ly = strlen(y);\n"
+"    return lx >= ly && strcmp(x + lx - ly, y) == 0;\n"
+"}\n"
+"static int64_t ro_data_str_len(const char *s) {\n"
+"    int64_t n = 0;\n"
+"    for (const unsigned char *p = (const unsigned char *)(s ? s : \"\"); *p; p++)\n"
+"        if ((*p & 0xC0) != 0x80) n++;\n"
+"    return n;\n"
+"}\n"
+"static int ro_data_name_cmp(const void *a, const void *b) {\n"
+"    return strcmp(*(char *const *)a, *(char *const *)b);\n"
+"}\n"
+"static char **ro_data_files(const char *folder, int64_t *out_n) {\n"
+"    DIR *dir = opendir(folder);\n"
+"    if (!dir)\n"
+"        ro_data_fail(\"file\", \"could not list folder \\\"%s\\\": %s\", folder, strerror(errno));\n"
+"    char **names = NULL;\n"
+"    int n = 0, cap = 0;\n"
+"    struct dirent *de;\n"
+"    while ((de = readdir(dir)) != NULL) {\n"
+"        if (strcmp(de->d_name, \".\") == 0 || strcmp(de->d_name, \"..\") == 0) continue;\n"
+"        char full[1024];\n"
+"        snprintf(full, sizeof full, \"%s/%s\", folder, de->d_name);\n"
+"        struct stat st;\n"
+"        if (stat(full, &st) != 0 || !S_ISREG(st.st_mode)) continue;\n"
+"        if (n >= cap) { cap = cap ? cap * 2 : 16; names = xrealloc(names, sizeof(char *) * (size_t)cap); }\n"
+"        names[n++] = xstrdup2(de->d_name);\n"
+"    }\n"
+"    closedir(dir);\n"
+"    qsort(names, (size_t)n, sizeof(char *), ro_data_name_cmp);\n"
+"    *out_n = n;\n"
+"    return names;\n"
+"}\n"
+"static const char *RO_DATA_PALETTE[10] = {\n"
+"    \"#1f77b4\", \"#ff7f0e\", \"#2ca02c\", \"#d62728\", \"#9467bd\",\n"
+"    \"#8c564b\", \"#e377c2\", \"#7f7f7f\", \"#bcbd22\", \"#17becf\"\n"
+"};\n"
+"static void ro_data_xml_escape_into(StrBuf *sb, const char *text) {\n"
+"    for (const char *p = text ? text : \"\"; *p; p++) {\n"
+"        switch (*p) {\n"
+"            case 38: sb_puts(sb, \"&amp;\"); break;\n"
+"            case 60: sb_puts(sb, \"&lt;\"); break;\n"
+"            case 62: sb_puts(sb, \"&gt;\"); break;\n"
+"            case 34: sb_puts(sb, \"&quot;\"); break;\n"
+"            case 39: sb_puts(sb, \"&#39;\"); break;\n"
+"            default: sb_putc(sb, *p);\n"
+"        }\n"
+"    }\n"
+"}\n"
+"static void ro_data_write_text_file(const char *path, const char *buf, size_t len) {\n"
+"    FILE *f = fopen(path, \"wb\");\n"
+"    if (!f)\n"
+"        ro_data_fail(\"file\", \"could not write file \\\"%s\\\": %s\", path, strerror(errno));\n"
+"    if (len) fwrite(buf, 1, len, f);\n"
+"    if (fclose(f) != 0)\n"
+"        ro_data_fail(\"file\", \"could not write file \\\"%s\\\": %s\", path, strerror(errno));\n"
+"}\n"
+"typedef struct { double x, y; } RoDataPoint;\n"
+"static int ro_data_point_cmp(const void *a, const void *b) {\n"
+"    double x = ((const RoDataPoint *)a)->x, y = ((const RoDataPoint *)b)->x;\n"
+"    return (x > y) - (x < y);\n"
+"}\n"
+"static void ro_data_agg_pairs(const RoDataTable *t, int label_col, int value_col,\n"
+"                              char ***out_labels, double **out_vals, int *out_n) {\n"
+"    char **labels = NULL;\n"
+"    double *vals = NULL;\n"
+"    int n = 0, cap = 0;\n"
+"    double v;\n"
+"    for (int r = 0; r < t->nrows; r++) {\n"
+"        if (!ro_data_is_num(t->cells[r][value_col], &v)) continue;\n"
+"        const char *label = t->cells[r][label_col];\n"
+"        int idx = -1;\n"
+"        for (int i = 0; i < n; i++)\n"
+"            if (strcmp(labels[i], label) == 0) { idx = i; break; }\n"
+"        if (idx < 0) {\n"
+"            if (n >= cap) {\n"
+"                cap = cap ? cap * 2 : 8;\n"
+"                labels = xrealloc(labels, sizeof(char *) * (size_t)cap);\n"
+"                vals = xrealloc(vals, sizeof(double) * (size_t)cap);\n"
+"            }\n"
+"            idx = n++;\n"
+"            labels[idx] = xstrdup2(label);\n"
+"            vals[idx] = 0;\n"
+"        }\n"
+"        vals[idx] += v;\n"
+"    }\n"
+"    *out_labels = labels;\n"
+"    *out_vals = vals;\n"
+"    *out_n = n;\n"
+"}\n"
+"static void ro_data_svg_ticks(StrBuf *sb, double ymin, double ymax, int y0, int plot_h, int left, int right) {\n"
+"    for (int i = 0; i <= 4; i++) {\n"
+"        double v = ymin + (ymax - ymin) * (double)i / 4.0;\n"
+"        int y = y0 - (int)((v - ymin) / (ymax - ymin) * (double)plot_h + 0.5);\n"
+"        if (i == 0) y = y0;\n"
+"        char buf[512];\n"
+"        snprintf(buf, sizeof buf, \"<line x1=\\\"%d\\\" y1=\\\"%d\\\" x2=\\\"%d\\\" y2=\\\"%d\\\" stroke=\\\"#dddddd\\\"/>\\n\", left, y, right, y);\n"
+"        sb_puts(sb, buf);\n"
+"        char *lab = ro_data_fmt_axis(v);\n"
+"        snprintf(buf, sizeof buf, \"<text x=\\\"%d\\\" y=\\\"%d\\\" text-anchor=\\\"end\\\" font-size=\\\"11\\\" fill=\\\"#333333\\\">%s</text>\\n\", left - 6, y + 4, lab);\n"
+"        free(lab);\n"
+"        sb_puts(sb, buf);\n"
+"    }\n"
+"}\n"
+"static void ro_data_svg_axes(StrBuf *sb, int left, int y0, int right) {\n"
+"    char buf[256];\n"
+"    snprintf(buf, sizeof buf, \"<line x1=\\\"%d\\\" y1=\\\"%d\\\" x2=\\\"%d\\\" y2=\\\"%d\\\" stroke=\\\"#333333\\\"/>\\n\", left, y0, right, y0);\n"
+"    sb_puts(sb, buf);\n"
+"    snprintf(buf, sizeof buf, \"<line x1=\\\"%d\\\" y1=\\\"%d\\\" x2=\\\"%d\\\" y2=\\\"%d\\\" stroke=\\\"#333333\\\"/>\\n\", left, y0, left, y0 - 360);\n"
+"    sb_puts(sb, buf);\n"
+"}\n"
+"static void ro_data_svg_tip_open(StrBuf *sb, int interactive, const char *tip) {\n"
+"    if (!interactive || !tip) return;\n"
+"    sb_puts(sb, \" class=\\\"tip\\\" data-tip=\\\"\");\n"
+"    ro_data_xml_escape_into(sb, tip);\n"
+"    sb_putc(sb, 34);\n"
+"}\n"
+"static StrBuf ro_data_chart_svg(const RoDataTable *t, int kind, const char *col, const char *col2,\n"
+"                                char **cols, int ncols, int bins, const char *title,\n"
+"                                int interactive, const char *path) {\n"
+"    StrBuf sb = {0};\n"
+"    const int W = 720, H = 460, L = 70, R = 20, T = 44, B = 56;\n"
+"    const int pw = W - L - R, ph = H - T - B, y0 = T + ph, right = L + pw;\n"
+"    char def_title[256];\n"
+"    const char *plot_title = title;\n"
+"    if (!plot_title || !plot_title[0]) {\n"
+"        switch (kind) {\n"
+"            case RD_CHART_BAR: case RD_CHART_PIE:\n"
+"                snprintf(def_title, sizeof def_title, \"%s by %s\", col2 ? col2 : \"\", col ? col : \"\");\n"
+"                break;\n"
+"            case RD_CHART_LINE: case RD_CHART_SCATTER:\n"
+"                snprintf(def_title, sizeof def_title, \"%s vs %s\", col2 ? col2 : \"\", col ? col : \"\");\n"
+"                break;\n"
+"            case RD_CHART_HIST:\n"
+"                snprintf(def_title, sizeof def_title, \"Distribution of %s\", col ? col : \"\");\n"
+"                break;\n"
+"            case RD_CHART_BOX:\n"
+"                snprintf(def_title, sizeof def_title, \"%s by %s\", col ? col : \"\", col2 ? col2 : \"\");\n"
+"                break;\n"
+"            case RD_CHART_HEAT:\n"
+"                snprintf(def_title, sizeof def_title, \"Correlation\");\n"
+"                break;\n"
+"            default:\n"
+"                snprintf(def_title, sizeof def_title, \"Chart\");\n"
+"                break;\n"
+"        }\n"
+"        plot_title = def_title;\n"
+"    }\n"
+"    sb_puts(&sb, \"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\" width=\\\"720\\\" height=\\\"460\\\" viewBox=\\\"0 0 720 460\\\" font-family=\\\"sans-serif\\\">\\n\");\n"
+"    sb_puts(&sb, \"<rect x=\\\"0\\\" y=\\\"0\\\" width=\\\"720\\\" height=\\\"460\\\" fill=\\\"#ffffff\\\"/>\\n\");\n"
+"    sb_puts(&sb, \"<text x=\\\"360\\\" y=\\\"26\\\" text-anchor=\\\"middle\\\" font-size=\\\"16\\\" fill=\\\"#111111\\\">\");\n"
+"    ro_data_xml_escape_into(&sb, plot_title);\n"
+"    sb_puts(&sb, \"</text>\\n\");\n"
+"    if (kind == RD_CHART_BAR || kind == RD_CHART_PIE) {\n"
+"        int lc = ro_data_col_or_die(t, col);\n"
+"        int vc = ro_data_col_or_die(t, col2);\n"
+"        char **labels = NULL;\n"
+"        double *vals = NULL;\n"
+"        int n = 0;\n"
+"        ro_data_agg_pairs(t, lc, vc, &labels, &vals, &n);\n"
+"        if (n == 0)\n"
+"            ro_data_fail(\"state\", \"chart has no numeric values in column \\\"%s\\\"\", col2);\n"
+"        if (kind == RD_CHART_BAR) {\n"
+"            double ymax = 0;\n"
+"            for (int i = 0; i < n; i++) if (vals[i] > ymax) ymax = vals[i];\n"
+"            if (ymax == 0) ymax = 1;\n"
+"            ro_data_svg_ticks(&sb, 0, ymax, y0, ph, L, right);\n"
+"            ro_data_svg_axes(&sb, L, y0, right);\n"
+"            double slot = (double)pw / (double)n;\n"
+"            for (int i = 0; i < n; i++) {\n"
+"                double bw = slot * 0.7;\n"
+"                int x = L + (int)(slot * i + (slot - bw) / 2.0 + 0.5);\n"
+"                double bh = (vals[i] / ymax) * (double)ph;\n"
+"                int y = y0 - (int)(bh + 0.5);\n"
+"                int hh = y0 - y;\n"
+"                if (vals[i] < 0) { y = y0; hh = (int)((-vals[i] / ymax) * (double)ph + 0.5); }\n"
+"                char *vs = ro_data_fmt_num(vals[i]);\n"
+"                char tip[512];\n"
+"                snprintf(tip, sizeof tip, \"%s: %s\", labels[i], vs);\n"
+"                free(vs);\n"
+"                char buf[256];\n"
+"                snprintf(buf, sizeof buf, \"<rect x=\\\"%d\\\" y=\\\"%d\\\" width=\\\"%d\\\" height=\\\"%d\\\" fill=\\\"%s\\\"\", x, y, (int)(bw + 0.5), hh, RO_DATA_PALETTE[i % 10]);\n"
+"                sb_puts(&sb, buf);\n"
+"                ro_data_svg_tip_open(&sb, interactive, tip);\n"
+"                sb_puts(&sb, \"/>\\n\");\n"
+"                const char *lab = labels[i];\n"
+"                if (n > 8) {\n"
+"                    double cxp = (double)x + bw / 2.0;\n"
+"                    snprintf(buf, sizeof buf, \"<text x=\\\"%.1f\\\" y=\\\"%d\\\" text-anchor=\\\"end\\\" font-size=\\\"11\\\" fill=\\\"#333333\\\" transform=\\\"rotate(-30 %.1f %d)\\\">\", cxp, y0 + 16, cxp, y0 + 16);\n"
+"                } else {\n"
+"                    snprintf(buf, sizeof buf, \"<text x=\\\"%d\\\" y=\\\"%d\\\" text-anchor=\\\"middle\\\" font-size=\\\"11\\\" fill=\\\"#333333\\\">\", x + (int)(bw / 2.0 + 0.5), y0 + 16);\n"
+"                }\n"
+"                sb_puts(&sb, buf);\n"
+"                ro_data_xml_escape_into(&sb, lab);\n"
+"                sb_puts(&sb, \"</text>\\n\");\n"
+"            }\n"
+"        } else {\n"
+"            double total = 0;\n"
+"            for (int i = 0; i < n; i++) if (vals[i] > 0) total += vals[i];\n"
+"            if (total <= 0)\n"
+"                ro_data_fail(\"state\", \"pie chart needs positive values in column \\\"%s\\\"\", col2);\n"
+"            int cx = L + 180, cy = T + ph / 2, rad = ph / 2 - 10;\n"
+"            if (rad > 150) rad = 150;\n"
+"            double acc = 0;\n"
+"            int drawn = 0;\n"
+"            for (int i = 0; i < n; i++) {\n"
+"                if (vals[i] <= 0) continue;\n"
+"                double a0 = acc / total * 6.283185307179586;\n"
+"                acc += vals[i];\n"
+"                double a1 = acc / total * 6.283185307179586;\n"
+"                char *vs = ro_data_fmt_num(vals[i]);\n"
+"                char tip[512];\n"
+"                snprintf(tip, sizeof tip, \"%s: %s\", labels[i], vs);\n"
+"                char buf[768];\n"
+"                if (drawn > 0 && a1 - a0 >= 6.283185307179586 - 1e-9) {\n"
+"                    snprintf(buf, sizeof buf, \"<circle cx=\\\"%d\\\" cy=\\\"%d\\\" r=\\\"%d\\\" fill=\\\"%s\\\"\", cx, cy, rad, RO_DATA_PALETTE[i % 10]);\n"
+"                } else {\n"
+"                    double x1 = cx + rad * cos(a0 - 1.5707963267948966), y1 = cy + rad * sin(a0 - 1.5707963267948966);\n"
+"                    double x2 = cx + rad * cos(a1 - 1.5707963267948966), y2 = cy + rad * sin(a1 - 1.5707963267948966);\n"
+"                    int large = (a1 - a0) > 3.141592653589793 ? 1 : 0;\n"
+"                    snprintf(buf, sizeof buf, \"<path d=\\\"M %d %d L %.1f %.1f A %d %d 0 %d 1 %.1f %.1f Z\\\" fill=\\\"%s\\\"\", cx, cy, x1, y1, rad, rad, large, x2, y2, RO_DATA_PALETTE[i % 10]);\n"
+"                }\n"
+"                sb_puts(&sb, buf);\n"
+"                ro_data_svg_tip_open(&sb, interactive, tip);\n"
+"                sb_puts(&sb, \"/>\\n\");\n"
+"                free(vs);\n"
+"                drawn++;\n"
+"            }\n"
+"            int ly = cy - (drawn * 20) / 2;\n"
+"            for (int i = 0; i < n; i++) {\n"
+"                if (vals[i] <= 0) continue;\n"
+"                char *vs = ro_data_fmt_num(vals[i]);\n"
+"                char buf[256];\n"
+"                snprintf(buf, sizeof buf, \"<rect x=\\\"%d\\\" y=\\\"%d\\\" width=\\\"12\\\" height=\\\"12\\\" fill=\\\"%s\\\"/>\", cx + rad + 24, ly, RO_DATA_PALETTE[i % 10]);\n"
+"                sb_puts(&sb, buf);\n"
+"                snprintf(buf, sizeof buf, \"<text x=\\\"%d\\\" y=\\\"%d\\\" font-size=\\\"12\\\" fill=\\\"#111111\\\">\", cx + rad + 42, ly + 11);\n"
+"                sb_puts(&sb, buf);\n"
+"                ro_data_xml_escape_into(&sb, labels[i]);\n"
+"                sb_puts(&sb, \": \");\n"
+"                sb_puts(&sb, vs);\n"
+"                sb_puts(&sb, \"</text>\\n\");\n"
+"                free(vs);\n"
+"                ly += 20;\n"
+"            }\n"
+"        }\n"
+"        for (int i = 0; i < n; i++) free(labels[i]);\n"
+"        free(labels);\n"
+"        free(vals);\n"
+"    } else if (kind == RD_CHART_LINE || kind == RD_CHART_SCATTER) {\n"
+"        int xc = ro_data_col_or_die(t, col);\n"
+"        int yc = ro_data_col_or_die(t, col2);\n"
+"        RoDataPoint *pts = xmalloc(sizeof(RoDataPoint) * (size_t)(t->nrows > 0 ? t->nrows : 1));\n"
+"        int n = 0;\n"
+"        for (int r = 0; r < t->nrows; r++) {\n"
+"            double x, y;\n"
+"            if (!ro_data_is_num(t->cells[r][xc], &x) || !ro_data_is_num(t->cells[r][yc], &y)) continue;\n"
+"            pts[n].x = x;\n"
+"            pts[n].y = y;\n"
+"            n++;\n"
+"        }\n"
+"        if (n == 0)\n"
+"            ro_data_fail(\"state\", \"chart has no numeric values in columns \\\"%s\\\" and \\\"%s\\\"\", col, col2);\n"
+"        if (kind == RD_CHART_LINE) qsort(pts, (size_t)n, sizeof(RoDataPoint), ro_data_point_cmp);\n"
+"        double xmin = pts[0].x, xmax = pts[0].x, ymin = pts[0].y, ymax = pts[0].y;\n"
+"        for (int i = 0; i < n; i++) {\n"
+"            if (pts[i].x < xmin) xmin = pts[i].x;\n"
+"            if (pts[i].x > xmax) xmax = pts[i].x;\n"
+"            if (pts[i].y < ymin) ymin = pts[i].y;\n"
+"            if (pts[i].y > ymax) ymax = pts[i].y;\n"
+"        }\n"
+"        if (xmax == xmin) { xmax += 0.5; xmin -= 0.5; }\n"
+"        if (ymax == ymin) { ymax += 0.5; ymin -= 0.5; }\n"
+"        double xpad = (xmax - xmin) * 0.05, ypad = (ymax - ymin) * 0.05;\n"
+"        xmin -= xpad; xmax += xpad; ymin -= ypad; ymax += ypad;\n"
+"        ro_data_svg_ticks(&sb, ymin, ymax, y0, ph, L, right);\n"
+"        ro_data_svg_axes(&sb, L, y0, right);\n"
+"        if (kind == RD_CHART_LINE) {\n"
+"            sb_puts(&sb, \"<polyline points=\\\"\");\n"
+"            for (int i = 0; i < n; i++) {\n"
+"                int px = L + (int)((pts[i].x - xmin) / (xmax - xmin) * (double)pw + 0.5);\n"
+"                int py = y0 - (int)((pts[i].y - ymin) / (ymax - ymin) * (double)ph + 0.5);\n"
+"                char buf[64];\n"
+"                snprintf(buf, sizeof buf, \"%s%d,%d\", i ? \" \" : \"\", px, py);\n"
+"                sb_puts(&sb, buf);\n"
+"            }\n"
+"            sb_puts(&sb, \"\\\" fill=\\\"none\\\" stroke=\\\"#1f77b4\\\" stroke-width=\\\"2\\\"/>\\n\");\n"
+"        }\n"
+"        for (int i = 0; i < n; i++) {\n"
+"            int px = L + (int)((pts[i].x - xmin) / (xmax - xmin) * (double)pw + 0.5);\n"
+"            int py = y0 - (int)((pts[i].y - ymin) / (ymax - ymin) * (double)ph + 0.5);\n"
+"            char *xs = ro_data_fmt_num(pts[i].x), *ys = ro_data_fmt_num(pts[i].y);\n"
+"            char tip[256];\n"
+"            snprintf(tip, sizeof tip, \"(%s, %s)\", xs, ys);\n"
+"            free(xs); free(ys);\n"
+"            char buf[256];\n"
+"            snprintf(buf, sizeof buf, \"<circle cx=\\\"%d\\\" cy=\\\"%d\\\" r=\\\"%d\\\" fill=\\\"#1f77b4\\\"\", px, py, kind == RD_CHART_LINE ? 3 : 4);\n"
+"            sb_puts(&sb, buf);\n"
+"            ro_data_svg_tip_open(&sb, interactive, tip);\n"
+"            sb_puts(&sb, \"/>\\n\");\n"
+"        }\n"
+"        char *xlo = ro_data_fmt_axis(xmin), *xhi = ro_data_fmt_axis(xmax);\n"
+"        char buf[512];\n"
+"        snprintf(buf, sizeof buf, \"<text x=\\\"%d\\\" y=\\\"%d\\\" font-size=\\\"11\\\" fill=\\\"#333333\\\">%s</text>\\n\", L, y0 + 16, xlo);\n"
+"        sb_puts(&sb, buf);\n"
+"        snprintf(buf, sizeof buf, \"<text x=\\\"%d\\\" y=\\\"%d\\\" text-anchor=\\\"end\\\" font-size=\\\"11\\\" fill=\\\"#333333\\\">%s</text>\\n\", right, y0 + 16, xhi);\n"
+"        sb_puts(&sb, buf);\n"
+"        free(xlo); free(xhi);\n"
+"        free(pts);\n"
+"    } else if (kind == RD_CHART_HIST) {\n"
+"        int vc = ro_data_col_or_die(t, col);\n"
+"        int n = 0;\n"
+"        double *vals = ro_data_collect_nums(t, vc, &n);\n"
+"        if (n == 0) {\n"
+"            free(vals);\n"
+"            ro_data_fail(\"state\", \"histogram of \\\"%s\\\" has no numeric values\", col);\n"
+"        }\n"
+"        int nb = bins > 0 ? bins : 10;\n"
+"        double mn = vals[0], mx = vals[0];\n"
+"        for (int i = 0; i < n; i++) {\n"
+"            if (vals[i] < mn) mn = vals[i];\n"
+"            if (vals[i] > mx) mx = vals[i];\n"
+"        }\n"
+"        if (mx == mn) mx = mn + 1;\n"
+"        double width = (mx - mn) / (double)nb;\n"
+"        int *counts = xmalloc(sizeof(int) * (size_t)nb);\n"
+"        memset(counts, 0, sizeof(int) * (size_t)nb);\n"
+"        for (int i = 0; i < n; i++) {\n"
+"            int bi = (int)((vals[i] - mn) / width);\n"
+"            if (bi >= nb) bi = nb - 1;\n"
+"            if (bi < 0) bi = 0;\n"
+"            counts[bi]++;\n"
+"        }\n"
+"        int cmax = 0;\n"
+"        for (int i = 0; i < nb; i++) if (counts[i] > cmax) cmax = counts[i];\n"
+"        if (cmax == 0) cmax = 1;\n"
+"        ro_data_svg_ticks(&sb, 0, cmax, y0, ph, L, right);\n"
+"        ro_data_svg_axes(&sb, L, y0, right);\n"
+"        double slot = (double)pw / (double)nb;\n"
+"        for (int i = 0; i < nb; i++) {\n"
+"            int x = L + (int)(slot * i + 0.5);\n"
+"            int bw = (int)(slot * 0.9 + 0.5);\n"
+"            int hh = (int)((double)counts[i] / (double)cmax * (double)ph + 0.5);\n"
+"            char *los = ro_data_fmt_axis(mn + width * i), *his = ro_data_fmt_axis(mn + width * (i + 1));\n"
+"            char tip[256];\n"
+"            snprintf(tip, sizeof tip, \"%s-%s: %d\", los, his, counts[i]);\n"
+"            free(los); free(his);\n"
+"            char buf[256];\n"
+"            snprintf(buf, sizeof buf, \"<rect x=\\\"%d\\\" y=\\\"%d\\\" width=\\\"%d\\\" height=\\\"%d\\\" fill=\\\"#1f77b4\\\"\", x, y0 - hh, bw, hh);\n"
+"            sb_puts(&sb, buf);\n"
+"            ro_data_svg_tip_open(&sb, interactive, tip);\n"
+"            sb_puts(&sb, \"/>\\n\");\n"
+"        }\n"
+"        free(counts);\n"
+"        free(vals);\n"
+"    } else if (kind == RD_CHART_BOX) {\n"
+"        int vc = ro_data_col_or_die(t, col);\n"
+"        int gc = ro_data_col_or_die(t, col2);\n"
+"        char **labels = NULL;\n"
+"        int n = 0, cap = 0;\n"
+"        double gmin = 0, gmax = 0;\n"
+"        int have = 0;\n"
+"        for (int r = 0; r < t->nrows; r++) {\n"
+"            const char *lab = t->cells[r][gc];\n"
+"            int found = 0;\n"
+"            for (int i = 0; i < n; i++)\n"
+"                if (strcmp(labels[i], lab) == 0) { found = 1; break; }\n"
+"            if (!found) {\n"
+"                if (n >= cap) {\n"
+"                    cap = cap ? cap * 2 : 8;\n"
+"                    labels = xrealloc(labels, sizeof(char *) * (size_t)cap);\n"
+"                }\n"
+"                labels[n++] = xstrdup2(lab);\n"
+"            }\n"
+"            double v;\n"
+"            if (ro_data_is_num(t->cells[r][vc], &v)) {\n"
+"                if (!have) { gmin = gmax = v; have = 1; }\n"
+"                else {\n"
+"                    if (v < gmin) gmin = v;\n"
+"                    if (v > gmax) gmax = v;\n"
+"                }\n"
+"            }\n"
+"        }\n"
+"        if (!have)\n"
+"            ro_data_fail(\"state\", \"box chart of \\\"%s\\\" has no numeric values\", col);\n"
+"        if (gmax == gmin) { gmax += 0.5; gmin -= 0.5; }\n"
+"        double pad = (gmax - gmin) * 0.05;\n"
+"        gmin -= pad; gmax += pad;\n"
+"        ro_data_svg_ticks(&sb, gmin, gmax, y0, ph, L, right);\n"
+"        ro_data_svg_axes(&sb, L, y0, right);\n"
+"        double slot = (double)pw / (double)(n > 0 ? n : 1);\n"
+"        for (int gi = 0; gi < n; gi++) {\n"
+"            double *vals = xmalloc(sizeof(double) * (size_t)(t->nrows > 0 ? t->nrows : 1));\n"
+"            int nv = 0;\n"
+"            double v;\n"
+"            for (int r = 0; r < t->nrows; r++)\n"
+"                if (strcmp(t->cells[r][gc], labels[gi]) == 0 && ro_data_is_num(t->cells[r][vc], &v))\n"
+"                    vals[nv++] = v;\n"
+"            if (nv == 0) { free(vals); continue; }\n"
+"            qsort(vals, (size_t)nv, sizeof(double), ro_data_cmp_double);\n"
+"            double q1 = ro_data_quantile_of(vals, nv, 0.25);\n"
+"            double med = ro_data_quantile_of(vals, nv, 0.5);\n"
+"            double q3 = ro_data_quantile_of(vals, nv, 0.75);\n"
+"            double iqr = q3 - q1;\n"
+"            double flo = q1 - 1.5 * iqr, fhi = q3 + 1.5 * iqr;\n"
+"            double wlo = vals[nv - 1], whi = vals[0];\n"
+"            for (int i = 0; i < nv; i++) {\n"
+"                if (vals[i] >= flo) { wlo = vals[i]; break; }\n"
+"            }\n"
+"            for (int i = nv - 1; i >= 0; i--) {\n"
+"                if (vals[i] <= fhi) { whi = vals[i]; break; }\n"
+"            }\n"
+"            double bw = slot * 0.5;\n"
+"            int cxp = L + (int)(slot * gi + slot / 2.0 + 0.5);\n"
+"            int x = cxp - (int)(bw / 2.0 + 0.5);\n"
+"            int yq1 = y0 - (int)((q1 - gmin) / (gmax - gmin) * (double)ph + 0.5);\n"
+"            int yq3 = y0 - (int)((q3 - gmin) / (gmax - gmin) * (double)ph + 0.5);\n"
+"            int ymed = y0 - (int)((med - gmin) / (gmax - gmin) * (double)ph + 0.5);\n"
+"            int ywlo = y0 - (int)((wlo - gmin) / (gmax - gmin) * (double)ph + 0.5);\n"
+"            int ywhi = y0 - (int)((whi - gmin) / (gmax - gmin) * (double)ph + 0.5);\n"
+"            char buf[512];\n"
+"            char *meds = ro_data_fmt_num(med);\n"
+"            char tip[512];\n"
+"            snprintf(tip, sizeof tip, \"%s: median %s\", labels[gi], meds);\n"
+"            free(meds);\n"
+"            snprintf(buf, sizeof buf, \"<line x1=\\\"%d\\\" y1=\\\"%d\\\" x2=\\\"%d\\\" y2=\\\"%d\\\" stroke=\\\"#333333\\\"/>\\n\", cxp, ywhi, cxp, yq3);\n"
+"            sb_puts(&sb, buf);\n"
+"            snprintf(buf, sizeof buf, \"<line x1=\\\"%d\\\" y1=\\\"%d\\\" x2=\\\"%d\\\" y2=\\\"%d\\\" stroke=\\\"#333333\\\"/>\\n\", cxp, yq1, cxp, ywlo);\n"
+"            sb_puts(&sb, buf);\n"
+"            snprintf(buf, sizeof buf, \"<rect x=\\\"%d\\\" y=\\\"%d\\\" width=\\\"%d\\\" height=\\\"%d\\\" fill=\\\"#cfe3f5\\\" stroke=\\\"#333333\\\"\", x, yq3, (int)(bw + 0.5), yq1 - yq3);\n"
+"            sb_puts(&sb, buf);\n"
+"            ro_data_svg_tip_open(&sb, interactive, tip);\n"
+"            sb_puts(&sb, \"/>\\n\");\n"
+"            snprintf(buf, sizeof buf, \"<line x1=\\\"%d\\\" y1=\\\"%d\\\" x2=\\\"%d\\\" y2=\\\"%d\\\" stroke=\\\"#d62728\\\" stroke-width=\\\"2\\\"/>\\n\", x, ymed, x + (int)(bw + 0.5), ymed);\n"
+"            sb_puts(&sb, buf);\n"
+"            for (int i = 0; i < nv; i++) {\n"
+"                if (vals[i] >= flo && vals[i] <= fhi) continue;\n"
+"                int py = y0 - (int)((vals[i] - gmin) / (gmax - gmin) * (double)ph + 0.5);\n"
+"                snprintf(buf, sizeof buf, \"<circle cx=\\\"%d\\\" cy=\\\"%d\\\" r=\\\"3\\\" fill=\\\"#333333\\\"/>\\n\", cxp, py);\n"
+"                sb_puts(&sb, buf);\n"
+"            }\n"
+"            snprintf(buf, sizeof buf, \"<text x=\\\"%d\\\" y=\\\"%d\\\" text-anchor=\\\"middle\\\" font-size=\\\"11\\\" fill=\\\"#333333\\\">\", cxp, y0 + 16);\n"
+"            sb_puts(&sb, buf);\n"
+"            ro_data_xml_escape_into(&sb, labels[gi]);\n"
+"            sb_puts(&sb, \"</text>\\n\");\n"
+"            free(vals);\n"
+"        }\n"
+"        for (int i = 0; i < n; i++) free(labels[i]);\n"
+"        free(labels);\n"
+"    } else if (kind == RD_CHART_HEAT) {\n"
+"        int *idx = xmalloc(sizeof(int) * (size_t)(ncols > 0 ? ncols : 1));\n"
+"        for (int i = 0; i < ncols; i++) idx[i] = ro_data_col_or_die(t, cols[i]);\n"
+"        double cell = (double)(pw - 130) / (double)(ncols > 0 ? ncols : 1);\n"
+"        double cellh = (double)(ph - 30) / (double)(ncols > 0 ? ncols : 1);\n"
+"        if (cellh < cell) cell = cellh;\n"
+"        if (cell < 8) cell = 8;\n"
+"        int gx = L + 110, gy = T + 10;\n"
+"        for (int i = 0; i < ncols; i++) {\n"
+"            char buf[256];\n"
+"            snprintf(buf, sizeof buf, \"<text x=\\\"%d\\\" y=\\\"%d\\\" text-anchor=\\\"end\\\" font-size=\\\"11\\\" fill=\\\"#333333\\\">\", gx - 6, gy + (int)(cell * i + cell / 2.0 + 4));\n"
+"            sb_puts(&sb, buf);\n"
+"            ro_data_xml_escape_into(&sb, cols[i]);\n"
+"            sb_puts(&sb, \"</text>\\n\");\n"
+"            snprintf(buf, sizeof buf, \"<text x=\\\"%.1f\\\" y=\\\"%d\\\" text-anchor=\\\"end\\\" font-size=\\\"11\\\" fill=\\\"#333333\\\" transform=\\\"rotate(-30 %.1f %d)\\\">\", gx + cell * i + cell / 2.0, gy - 6, gx + cell * i + cell / 2.0, gy - 6);\n"
+"            sb_puts(&sb, buf);\n"
+"            ro_data_xml_escape_into(&sb, cols[i]);\n"
+"            sb_puts(&sb, \"</text>\\n\");\n"
+"        }\n"
+"        for (int i = 0; i < ncols; i++) {\n"
+"            for (int j = 0; j < ncols; j++) {\n"
+"                double r;\n"
+"                if (i == j) r = 1.0;\n"
+"                else {\n"
+"                    double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;\n"
+"                    int nn = 0;\n"
+"                    for (int rr = 0; rr < t->nrows; rr++) {\n"
+"                        double x, y;\n"
+"                        if (!ro_data_is_num(t->cells[rr][idx[i]], &x) || !ro_data_is_num(t->cells[rr][idx[j]], &y)) continue;\n"
+"                        sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;\n"
+"                        nn++;\n"
+"                    }\n"
+"                    if (nn < 2) r = 0;\n"
+"                    else {\n"
+"                        double mx = sx / nn, my = sy / nn;\n"
+"                        double vx = sxx / nn - mx * mx, vy = syy / nn - my * my;\n"
+"                        r = (vx <= 0 || vy <= 0) ? 0 : (sxy / nn - mx * my) / sqrt(vx * vy);\n"
+"                    }\n"
+"                }\n"
+"                int cr, cg, cb;\n"
+"                if (r < 0) {\n"
+"                    double f = r + 1.0;\n"
+"                    cr = (int)(33 + (247 - 33) * f + 0.5);\n"
+"                    cg = (int)(102 + (247 - 102) * f + 0.5);\n"
+"                    cb = (int)(172 + (247 - 172) * f + 0.5);\n"
+"                } else {\n"
+"                    cr = (int)(247 + (178 - 247) * r + 0.5);\n"
+"                    cg = (int)(247 + (24 - 247) * r + 0.5);\n"
+"                    cb = (int)(247 + (43 - 247) * r + 0.5);\n"
+"                }\n"
+"                int x = gx + (int)(cell * j + 0.5);\n"
+"                int y = gy + (int)(cell * i + 0.5);\n"
+"                int wdt = (int)(cell + 0.5) - 1;\n"
+"                char buf[512];\n"
+"                snprintf(buf, sizeof buf, \"<rect x=\\\"%d\\\" y=\\\"%d\\\" width=\\\"%d\\\" height=\\\"%d\\\" fill=\\\"#%02x%02x%02x\\\"\", x, y, wdt, wdt, cr, cg, cb);\n"
+"                sb_puts(&sb, buf);\n"
+"                char tip[512];\n"
+"                snprintf(tip, sizeof tip, \"%s vs %s: %.2f\", cols[i], cols[j], r > 1 ? 1 : r < -1 ? -1 : r);\n"
+"                ro_data_svg_tip_open(&sb, interactive, tip);\n"
+"                sb_puts(&sb, \"/>\\n\");\n"
+"                char *vs = ro_data_fmt_axis(r);\n"
+"                snprintf(buf, sizeof buf, \"<text x=\\\"%d\\\" y=\\\"%d\\\" text-anchor=\\\"middle\\\" font-size=\\\"11\\\" fill=\\\"#111111\\\">%.2f</text>\\n\", x + wdt / 2, y + wdt / 2 + 4, r > 1 ? 1.0 : r < -1 ? -1.0 : r);\n"
+"                free(vs);\n"
+"                sb_puts(&sb, buf);\n"
+"            }\n"
+"        }\n"
+"        free(idx);\n"
+"    } else {\n"
+"        ro_data_fail(\"state\", \"unknown chart kind %d for \\\"%s\\\"\", kind, path);\n"
+"    }\n"
+"    sb_puts(&sb, \"</svg>\\n\");\n"
+"    return sb;\n"
+"}\n"
+"static const char *RO_DATA_TIP_CSS =\n"
+"    \"#tip{position:fixed;pointer-events:none;background:#111111;color:#ffffff;padding:4px 8px;border-radius:4px;font-size:12px;display:none;z-index:10}\\n\";\n"
+"static const char *RO_DATA_TIP_JS =\n"
+"    \"<script>const tip=document.getElementById('tip');\"\n"
+"    \"document.querySelectorAll('.tip').forEach(el=>{\"\n"
+"    \"el.addEventListener('mouseenter',e=>{tip.textContent=el.getAttribute('data-tip');tip.style.display='block';});\"\n"
+"    \"el.addEventListener('mousemove',e=>{tip.style.left=(e.clientX+12)+'px';tip.style.top=(e.clientY+12)+'px';});\"\n"
+"    \"el.addEventListener('mouseleave',()=>{tip.style.display='none';});});</script>\\n\";\n"
+"static void ro_data_write_chart(RoDataTable *t, int kind, const char *col, const char *col2,\n"
+"                                char **cols, int ncols, int bins, const char *title, const char *path) {\n"
+"    int interactive;\n"
+"    if (ro_data_ext_is(path, \"svg\")) interactive = 0;\n"
+"    else if (ro_data_ext_is(path, \"html\") || ro_data_ext_is(path, \"htm\")) interactive = 1;\n"
+"    else ro_data_fail(\"state\", \"could not write chart to \\\"%s\\\": use a .svg or .html file path\", path);\n"
+"    StrBuf svg = ro_data_chart_svg(t, kind, col, col2, cols, ncols, bins, title, interactive, path);\n"
+"    if (!interactive) {\n"
+"        ro_data_write_text_file(path, svg.buf ? svg.buf : \"\", svg.len);\n"
+"        free(svg.buf);\n"
+"        return;\n"
+"    }\n"
+"    const char *ptitle = title && title[0] ? title : \"Chart\";\n"
+"    StrBuf html = {0};\n"
+"    sb_puts(&html, \"<!DOCTYPE html>\\n<html lang=\\\"en\\\">\\n<head>\\n<meta charset=\\\"utf-8\\\">\\n<title>\");\n"
+"    ro_data_xml_escape_into(&html, ptitle);\n"
+"    sb_puts(&html, \"</title>\\n<style>body{font-family:sans-serif;margin:24px;color:#111111}svg{max-width:100%;height:auto}\");\n"
+"    sb_puts(&html, RO_DATA_TIP_CSS);\n"
+"    sb_puts(&html, \"</style>\\n</head>\\n<body>\\n\");\n"
+"    if (svg.buf) sb_puts(&html, svg.buf);\n"
+"    sb_puts(&html, \"<div id=\\\"tip\\\"></div>\\n\");\n"
+"    sb_puts(&html, RO_DATA_TIP_JS);\n"
+"    sb_puts(&html, \"</body>\\n</html>\\n\");\n"
+"    ro_data_write_text_file(path, html.buf ? html.buf : \"\", html.len);\n"
+"    free(svg.buf);\n"
+"    free(html.buf);\n"
+"}\n"
+"static void ro_data_dashboard(RoDataTable *t, const char *title, const char *path) {\n"
+"    if (!ro_data_ext_is(path, \"html\") && !ro_data_ext_is(path, \"htm\"))\n"
+"        ro_data_fail(\"state\", \"could not write dashboard to \\\"%s\\\": use an .html file path\", path);\n"
+"    const char *ptitle = title && title[0] ? title : (t->name && t->name[0] ? t->name : \"Data dashboard\");\n"
+"    StrBuf sb = {0};\n"
+"    sb_puts(&sb, \"<!DOCTYPE html>\\n<html lang=\\\"en\\\">\\n<head>\\n<meta charset=\\\"utf-8\\\">\\n<title>\");\n"
+"    ro_data_xml_escape_into(&sb, ptitle);\n"
+"    sb_puts(&sb, \"</title>\\n<style>\"\n"
+"                 \"body{font-family:sans-serif;margin:24px;color:#111111;background:#fafafa}\"\n"
+"                 \"h1{font-size:26px}h2{font-size:19px;margin-top:32px}\"\n"
+"                 \".cards{display:flex;gap:12px;flex-wrap:wrap}\"\n"
+"                 \".card{background:#ffffff;border:1px solid #dddddd;border-radius:8px;padding:12px 16px;min-width:140px}\"\n"
+"                 \".card .k{font-size:12px;color:#666666;text-transform:uppercase}\"\n"
+"                 \".card .v{font-size:22px;font-weight:bold}\"\n"
+"                 \"table{border-collapse:collapse;background:#ffffff}\"\n"
+"                 \"th,td{border:1px solid #dddddd;padding:5px 9px;font-size:13px}\"\n"
+"                 \"th{background:#f0f0f0}td.num{text-align:right}\"\n"
+"                 \".scroll{overflow:auto;max-height:420px;border:1px solid #dddddd}\"\n"
+"                 \"svg{max-width:100%;height:auto;background:#ffffff;border:1px solid #dddddd;border-radius:8px}\");\n"
+"    sb_puts(&sb, RO_DATA_TIP_CSS);\n"
+"    sb_puts(&sb, \"</style>\\n</head>\\n<body>\\n<h1>\");\n"
+"    ro_data_xml_escape_into(&sb, ptitle);\n"
+"    sb_puts(&sb, \"</h1>\\n<div class=\\\"cards\\\">\\n\");\n"
+"    char buf[256];\n"
+"    int nnumeric = 0, first_num = -1, second_num = -1, first_text = -1;\n"
+"    for (int c = 0; c < t->ncols; c++) {\n"
+"        if (ro_data_col_is_numeric(t, c)) {\n"
+"            nnumeric++;\n"
+"            if (first_num < 0) first_num = c;\n"
+"            else if (second_num < 0) second_num = c;\n"
+"        } else if (first_text < 0) first_text = c;\n"
+"    }\n"
+"    snprintf(buf, sizeof buf, \"<div class=\\\"card\\\"><div class=\\\"k\\\">Rows</div><div class=\\\"v\\\">%d</div></div>\\n\", t->nrows);\n"
+"    sb_puts(&sb, buf);\n"
+"    snprintf(buf, sizeof buf, \"<div class=\\\"card\\\"><div class=\\\"k\\\">Columns</div><div class=\\\"v\\\">%d</div></div>\\n\", t->ncols);\n"
+"    sb_puts(&sb, buf);\n"
+"    snprintf(buf, sizeof buf, \"<div class=\\\"card\\\"><div class=\\\"k\\\">Numeric columns</div><div class=\\\"v\\\">%d</div></div>\\n\", nnumeric);\n"
+"    sb_puts(&sb, buf);\n"
+"    if (first_num >= 0) {\n"
+"        int n = 0;\n"
+"        double *vals = ro_data_collect_nums(t, first_num, &n);\n"
+"        double tot = ro_data_agg_value(vals, n, RD_AGG_TOTAL);\n"
+"        double avg = ro_data_agg_value(vals, n, RD_AGG_AVERAGE);\n"
+"        char *ts = ro_data_fmt_num(tot), *as = ro_data_fmt_num(avg);\n"
+"        snprintf(buf, sizeof buf, \"<div class=\\\"card\\\"><div class=\\\"k\\\">%s total</div><div class=\\\"v\\\">%s</div></div>\\n\", t->cols[first_num], ts);\n"
+"        sb_puts(&sb, buf);\n"
+"        snprintf(buf, sizeof buf, \"<div class=\\\"card\\\"><div class=\\\"k\\\">%s average</div><div class=\\\"v\\\">%s</div></div>\\n\", t->cols[first_num], as);\n"
+"        sb_puts(&sb, buf);\n"
+"        free(ts); free(as);\n"
+"        free(vals);\n"
+"    }\n"
+"    sb_puts(&sb, \"</div>\\n<h2>Data</h2>\\n<div class=\\\"scroll\\\"><table>\\n<thead><tr>\");\n"
+"    for (int c = 0; c < t->ncols; c++) {\n"
+"        sb_puts(&sb, \"<th>\");\n"
+"        ro_data_xml_escape_into(&sb, t->cols[c]);\n"
+"        sb_puts(&sb, \"</th>\");\n"
+"    }\n"
+"    sb_puts(&sb, \"</tr></thead>\\n<tbody>\\n\");\n"
+"    int show_rows = t->nrows < 200 ? t->nrows : 200;\n"
+"    for (int r = 0; r < show_rows; r++) {\n"
+"        sb_puts(&sb, \"<tr>\");\n"
+"        for (int c = 0; c < t->ncols; c++) {\n"
+"            double v;\n"
+"            sb_puts(&sb, ro_data_is_num(t->cells[r][c], &v) ? \"<td class=\\\"num\\\">\" : \"<td>\");\n"
+"            ro_data_xml_escape_into(&sb, t->cells[r][c]);\n"
+"            sb_puts(&sb, \"</td>\");\n"
+"        }\n"
+"        sb_puts(&sb, \"</tr>\\n\");\n"
+"    }\n"
+"    sb_puts(&sb, \"</tbody></table></div>\\n\");\n"
+"    if (t->nrows > show_rows) {\n"
+"        snprintf(buf, sizeof buf, \"<p>... %lld more rows not shown</p>\\n\", (long long)(t->nrows - show_rows));\n"
+"        sb_puts(&sb, buf);\n"
+"    }\n"
+"    if (first_text >= 0 && first_num >= 0) {\n"
+"        sb_puts(&sb, \"<h2>\");\n"
+"        ro_data_xml_escape_into(&sb, t->cols[first_num]);\n"
+"        sb_puts(&sb, \" by \");\n"
+"        ro_data_xml_escape_into(&sb, t->cols[first_text]);\n"
+"        sb_puts(&sb, \"</h2>\\n\");\n"
+"        StrBuf svg = ro_data_chart_svg(t, RD_CHART_BAR, t->cols[first_text], t->cols[first_num], NULL, 0, 0, NULL, 1, path);\n"
+"        if (svg.buf) sb_puts(&sb, svg.buf);\n"
+"        free(svg.buf);\n"
+"    }\n"
+"    if (first_num >= 0 && second_num >= 0) {\n"
+"        sb_puts(&sb, \"<h2>\");\n"
+"        ro_data_xml_escape_into(&sb, t->cols[first_num]);\n"
+"        sb_puts(&sb, \" vs \");\n"
+"        ro_data_xml_escape_into(&sb, t->cols[second_num]);\n"
+"        sb_puts(&sb, \"</h2>\\n\");\n"
+"        StrBuf svg = ro_data_chart_svg(t, RD_CHART_SCATTER, t->cols[second_num], t->cols[first_num], NULL, 0, 0, NULL, 1, path);\n"
+"        if (svg.buf) sb_puts(&sb, svg.buf);\n"
+"        free(svg.buf);\n"
+"        sb_puts(&sb, \"<h2>Correlation</h2>\\n\");\n"
+"        char *numcols[8];\n"
+"        int nn2 = 0;\n"
+"        for (int c = 0; c < t->ncols && nn2 < 8; c++)\n"
+"            if (ro_data_col_is_numeric(t, c)) numcols[nn2++] = t->cols[c];\n"
+"        StrBuf heat = ro_data_chart_svg(t, RD_CHART_HEAT, NULL, NULL, numcols, nn2, 0, NULL, 1, path);\n"
+"        if (heat.buf) sb_puts(&sb, heat.buf);\n"
+"        free(heat.buf);\n"
+"    }\n"
+"    sb_puts(&sb, \"<div id=\\\"tip\\\"></div>\\n\");\n"
+"    sb_puts(&sb, RO_DATA_TIP_JS);\n"
+"    sb_puts(&sb, \"</body>\\n</html>\\n\");\n"
+"    ro_data_write_text_file(path, sb.buf ? sb.buf : \"\", sb.len);\n"
+"    free(sb.buf);\n"
+"}\n"
+"\n";
 static const char EM_FILESYS_PRELUDE[] =
 "/* Filesys (filesys import). Messages and exit codes mirror the\n"
 " * interpreter implementation in rolang.c exactly. */\n"
@@ -15328,6 +18230,8 @@ static const char EM_HTTP_PRELUDE[] =
 "    int (*easy_getinfo)(void *, int, ...);\n"
 "    void (*easy_cleanup)(void *);\n"
 "    void (*easy_reset)(void *);\n"
+"    void *(*slist_append)(void *, const char *);\n"
+"    void (*slist_free_all)(void *);\n"
 "} RoHttpApi;\n"
 "static RoHttpApi ro_http;\n"
 "static int ro_http_tried;\n"
@@ -15347,6 +18251,8 @@ static const char EM_HTTP_PRELUDE[] =
 "    ro_http.easy_getinfo = (int (*)(void *, int, ...))dlsym(ro_http.handle, \"curl_easy_getinfo\");\n"
 "    ro_http.easy_cleanup = (void (*)(void *))dlsym(ro_http.handle, \"curl_easy_cleanup\");\n"
 "    ro_http.easy_reset = (void (*)(void *))dlsym(ro_http.handle, \"curl_easy_reset\");\n"
+"    ro_http.slist_append = (void *(*)(void *, const char *))dlsym(ro_http.handle, \"curl_slist_append\");\n"
+"    ro_http.slist_free_all = (void (*)(void *))dlsym(ro_http.handle, \"curl_slist_free_all\");\n"
 "    if (!ro_http.easy_init || !ro_http.easy_setopt || !ro_http.easy_perform || !ro_http.easy_getinfo || !ro_http.easy_cleanup)\n"
 "        ro_http.handle = NULL;\n"
 "}\n"
@@ -15364,7 +18270,14 @@ static const char EM_HTTP_PRELUDE[] =
 "#define RO_CURLOPT_TIMEOUT 13\n"
 "#define RO_CURLOPT_POST 47\n"
 "#define RO_CURLOPT_POSTFIELDS 10015\n"
+"#define RO_CURLOPT_CUSTOMREQUEST 10036\n"
+"#define RO_CURLOPT_HTTPHEADER 10023\n"
+"#define RO_CURLOPT_HEADERFUNCTION 20079\n"
+"#define RO_CURLOPT_HEADERDATA 10029\n"
+"#define RO_CURLOPT_NOBODY 44\n"
+"#define RO_CURLOPT_POSTFIELDSIZE 60\n"
 "#define RO_CURLINFO_RESPONSE_CODE 2097154\n"
+"#define RO_CURLINFO_EFFECTIVE_URL 1048577\n"
 "/* Raw-socket GET fast path for plain http:// URLs: one reused\n"
 " * connection per thread, buffered reads, Content-Length and chunked\n"
 " * bodies, up to 10 redirects. ANY anomaly (parse, connect, protocol)\n"
@@ -15589,6 +18502,264 @@ static const char EM_HTTP_PRELUDE[] =
 "    long code = ro_http_fetch(url, NULL, &body);\n"
 "    if (body.buf) free(body.buf);\n"
 "    return (int64_t)code;\n"
+"}\n"
+"\n";
+
+/* Request import (SPEC 10.33): compiled twin of the interpreter's
+ * request engine in rolang.c — same libcurl calls, same URL encoding,
+ * same header capture, same error messages and exit codes. Emitted
+ * after the JSON prelude (ro_resp_json uses ro_json_parse) and after
+ * the HTTP prelude (ro_http loader + curl constants). */
+static const char EM_REQUEST_PRELUDE[] =
+"/* Request import (Python requests in English, libcurl). */\n"
+"typedef struct RoResponse { int64_t refcount; int64_t status_code; char *text; char *url; char *headers; } RoResponse;\n"
+"typedef struct { char *name; char *value; } RoReqKV;\n"
+"typedef struct RoReqSession { RoReqKV *hdrs; int64_t nhdr, cap; int64_t timeout; } RoReqSession;\n"
+"static RoReqSession **ro_req_sessions;\n"
+"static int64_t ro_req_session_count, ro_req_session_cap;\n"
+"static void ro_req_kv_add(RoReqKV **arr, int64_t *n, int64_t *cap, const char *name, const char *value) {\n"
+"    if (*n >= *cap) { *cap = *cap ? *cap * 2 : 4; *arr = xrealloc(*arr, sizeof(RoReqKV) * (size_t)*cap); }\n"
+"    (*arr)[*n].name = xstrdup2(name);\n"
+"    (*arr)[*n].value = xstrdup2(value ? value : \"\");\n"
+"    (*n)++;\n"
+"}\n"
+"static RoReqSession *ro_req_session(int64_t h, const char *fname) {\n"
+"    if (h < 1 || h > ro_req_session_count || !ro_req_sessions[h - 1]) {\n"
+"        char msg[256];\n"
+"        snprintf(msg, sizeof msg, \"%s expects a session made by make_session()\", fname);\n"
+"        ro_fatal(\"state\", msg);\n"
+"    }\n"
+"    return ro_req_sessions[h - 1];\n"
+"}\n"
+"static int64_t ro_req_make_session(void) {\n"
+"    if (ro_req_session_count >= ro_req_session_cap) {\n"
+"        ro_req_session_cap = ro_req_session_cap ? ro_req_session_cap * 2 : 8;\n"
+"        ro_req_sessions = xrealloc(ro_req_sessions, sizeof(RoReqSession *) * (size_t)ro_req_session_cap);\n"
+"    }\n"
+"    RoReqSession *s = xmalloc(sizeof(RoReqSession));\n"
+"    memset(s, 0, sizeof *s);\n"
+"    ro_req_sessions[ro_req_session_count++] = s;\n"
+"    return ro_req_session_count;\n"
+"}\n"
+"static void ro_req_session_header(int64_t h, const char *name, const char *value) {\n"
+"    RoReqSession *s = ro_req_session(h, \"session_header\");\n"
+"    ro_req_kv_add(&s->hdrs, &s->nhdr, &s->cap, name, value);\n"
+"}\n"
+"static void ro_req_session_timeout(int64_t h, int64_t secs) {\n"
+"    RoReqSession *s = ro_req_session(h, \"session_timeout\");\n"
+"    if (secs < 0) ro_fatal(\"range\", \"session timeout must not be negative\");\n"
+"    s->timeout = secs;\n"
+"}\n"
+"static char *ro_req_urlencode(const char *s) {\n"
+"    StrBuf sb = {0};\n"
+"    for (const unsigned char *p = (const unsigned char *)(s ? s : \"\"); *p; p++) {\n"
+"        unsigned char c = *p;\n"
+"        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~')\n"
+"            sb_putc(&sb, (char)c);\n"
+"        else if (c == ' ') sb_putc(&sb, '+');\n"
+"        else { char b[4]; snprintf(b, sizeof b, \"%%%02X\", c); sb_puts(&sb, b); }\n"
+"    }\n"
+"    return sb.buf ? sb.buf : xstrdup2(\"\");\n"
+"}\n"
+"static char *ro_req_full_url(const char *url, int64_t npar, const char *const *pnames, const char *const *pvals) {\n"
+"    if (!npar) return xstrdup2(url);\n"
+"    StrBuf sb = {0};\n"
+"    sb_puts(&sb, url);\n"
+"    sb_putc(&sb, strchr(url, '?') ? '&' : '?');\n"
+"    for (int64_t i = 0; i < npar; i++) {\n"
+"        if (i) sb_putc(&sb, '&');\n"
+"        char *k = ro_req_urlencode(pnames[i]);\n"
+"        char *v = ro_req_urlencode(pvals[i]);\n"
+"        sb_puts(&sb, k);\n"
+"        sb_putc(&sb, '=');\n"
+"        sb_puts(&sb, v);\n"
+"        free(k);\n"
+"        free(v);\n"
+"    }\n"
+"    return sb.buf ? sb.buf : xstrdup2(url);\n"
+"}\n"
+"static char *ro_req_final_headers(const char *raw) {\n"
+"    if (!raw || !*raw) return xstrdup2(\"\");\n"
+"    const char *block = raw;\n"
+"    size_t rawlen = strlen(raw);\n"
+"    for (size_t i = 0; i + 3 < rawlen; i++) {\n"
+"        const char *after = NULL;\n"
+"        if (raw[i] == '\\r' && raw[i + 1] == '\\n' && raw[i + 2] == '\\r' && raw[i + 3] == '\\n')\n"
+"            after = raw + i + 4;\n"
+"        else if (raw[i] == '\\n' && i + 1 < rawlen && raw[i + 1] == '\\n' && (i == 0 || raw[i - 1] != '\\r'))\n"
+"            after = raw + i + 2;\n"
+"        if (after && strncmp(after, \"HTTP/\", 5) == 0) block = after;\n"
+"    }\n"
+"    const char *p = strchr(block, '\\n');\n"
+"    if (!p) return xstrdup2(\"\");\n"
+"    p++;\n"
+"    StrBuf sb = {0};\n"
+"    while (*p) {\n"
+"        const char *le = strchr(p, '\\n');\n"
+"        size_t ll = le ? (size_t)(le - p) : strlen(p);\n"
+"        while (ll > 0 && (p[ll - 1] == '\\r' || p[ll - 1] == ' ' || p[ll - 1] == '\\t')) ll--;\n"
+"        if (ll > 0) { sb_putn(&sb, p, ll); sb_putc(&sb, '\\n'); }\n"
+"        if (!le) break;\n"
+"        p = le + 1;\n"
+"    }\n"
+"    return sb.buf ? sb.buf : xstrdup2(\"\");\n"
+"}\n"
+"static char *ro_resp_header_find(const char *headers, const char *name) {\n"
+"    if (!headers) return NULL;\n"
+"    size_t want = strlen(name);\n"
+"    const char *p = headers;\n"
+"    while (*p) {\n"
+"        const char *le = strchr(p, '\\n');\n"
+"        size_t ll = le ? (size_t)(le - p) : strlen(p);\n"
+"        const char *colon = memchr(p, ':', ll);\n"
+"        if (colon && (size_t)(colon - p) == want && strncasecmp(p, name, want) == 0) {\n"
+"            const char *v = colon + 1;\n"
+"            while (v < p + ll && (*v == ' ' || *v == '\\t')) v++;\n"
+"            size_t vl = (size_t)(p + ll - v);\n"
+"            while (vl > 0 && (v[vl - 1] == ' ' || v[vl - 1] == '\\t' || v[vl - 1] == '\\r')) vl--;\n"
+"            return strndup(v, vl);\n"
+"        }\n"
+"        if (!le) break;\n"
+"        p = le + 1;\n"
+"    }\n"
+"    return NULL;\n"
+"}\n"
+"static RoResponse *ro_req_perform(const char *method_in, const char *url, const char *body, int64_t json_body, int64_t timeout, int64_t session, int64_t nhdr, const char *const *hnames, const char *const *hvals, int64_t npar, const char *const *pnames, const char *const *pvals) {\n"
+"    if (timeout < 0) ro_fatal(\"range\", \"request timeout must not be negative\");\n"
+"    char method[32];\n"
+"    {\n"
+"        size_t ml = strlen(method_in);\n"
+"        int bad = ml == 0 || ml > 16;\n"
+"        for (size_t i = 0; i < ml && !bad; i++) {\n"
+"            char c = method_in[i];\n"
+"            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))) bad = 1;\n"
+"            method[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;\n"
+"        }\n"
+"        method[ml < sizeof method ? ml : sizeof method - 1] = 0;\n"
+"        if (bad) ro_fatal(\"state\", \"invalid request method (write a method like \\\"GET\\\" or \\\"POST\\\")\");\n"
+"    }\n"
+"    RoReqSession *sess = session ? ro_req_session(session, \"session request\") : NULL;\n"
+"    ro_http_load();\n"
+"    if (!ro_http.handle || !ro_http.slist_append) ro_http_die(\"state\", \"could not load libcurl\");\n"
+"    char *full = ro_req_full_url(url, npar, pnames, pvals);\n"
+"    void *h = ro_http.easy_init();\n"
+"    if (!h) ro_http_die(\"state\", \"curl_easy_init failed\");\n"
+"    StrBuf body_sb = {0}, hdr_sb = {0};\n"
+"    char errbuf[256];\n"
+"    errbuf[0] = 0;\n"
+"    ro_http.easy_setopt(h, RO_CURLOPT_URL, full);\n"
+"    ro_http.easy_setopt(h, RO_CURLOPT_WRITEFUNCTION, ro_http_write_cb);\n"
+"    ro_http.easy_setopt(h, RO_CURLOPT_WRITEDATA, &body_sb);\n"
+"    ro_http.easy_setopt(h, RO_CURLOPT_HEADERFUNCTION, ro_http_write_cb);\n"
+"    ro_http.easy_setopt(h, RO_CURLOPT_HEADERDATA, &hdr_sb);\n"
+"    ro_http.easy_setopt(h, RO_CURLOPT_ERRORBUFFER, errbuf);\n"
+"    ro_http.easy_setopt(h, RO_CURLOPT_FOLLOWLOCATION, 1L);\n"
+"    int64_t to = timeout > 0 ? timeout : (sess && sess->timeout > 0 ? sess->timeout : 30);\n"
+"    ro_http.easy_setopt(h, RO_CURLOPT_TIMEOUT, (long)to);\n"
+"    ro_http.easy_setopt(h, RO_CURLOPT_CUSTOMREQUEST, method);\n"
+"    if (strcmp(method, \"HEAD\") == 0) ro_http.easy_setopt(h, RO_CURLOPT_NOBODY, 1L);\n"
+"    if (body) {\n"
+"        ro_http.easy_setopt(h, RO_CURLOPT_POSTFIELDS, body);\n"
+"        ro_http.easy_setopt(h, RO_CURLOPT_POSTFIELDSIZE, (long)strlen(body));\n"
+"    }\n"
+"    void *list = NULL;\n"
+"    int have_ua = 0, have_ct = 0;\n"
+"    for (int pass = 0; pass < 2; pass++) {\n"
+"        int64_t nsrc = pass == 0 ? (sess ? sess->nhdr : 0) : nhdr;\n"
+"        for (int64_t i = 0; i < nsrc; i++) {\n"
+"            const char *nm = pass == 0 ? sess->hdrs[i].name : hnames[i];\n"
+"            const char *vl = pass == 0 ? sess->hdrs[i].value : hvals[i];\n"
+"            if (strcasecmp(nm, \"User-Agent\") == 0) have_ua = 1;\n"
+"            if (strcasecmp(nm, \"Content-Type\") == 0) have_ct = 1;\n"
+"            char line[1024];\n"
+"            snprintf(line, sizeof line, \"%s: %s\", nm, vl);\n"
+"            list = ro_http.slist_append(list, line);\n"
+"        }\n"
+"    }\n"
+"    if (json_body && body && !have_ct)\n"
+"        list = ro_http.slist_append(list, \"Content-Type: application/json\");\n"
+"    if (!have_ua) {\n"
+"        char ua[96];\n"
+"        snprintf(ua, sizeof ua, \"User-Agent: %s\", RO_REQ_UA);\n"
+"        list = ro_http.slist_append(list, ua);\n"
+"    }\n"
+"    if (list) ro_http.easy_setopt(h, RO_CURLOPT_HTTPHEADER, list);\n"
+"    int rc = ro_http.easy_perform(h);\n"
+"    long code = 0;\n"
+"    char *eff = NULL;\n"
+"    if (rc == 0) {\n"
+"        ro_http.easy_getinfo(h, RO_CURLINFO_RESPONSE_CODE, &code);\n"
+"        char *e = NULL;\n"
+"        ro_http.easy_getinfo(h, RO_CURLINFO_EFFECTIVE_URL, &e);\n"
+"        if (e) eff = xstrdup2(e);\n"
+"    }\n"
+"    ro_http.easy_cleanup(h);\n"
+"    if (list && ro_http.slist_free_all) ro_http.slist_free_all(list);\n"
+"    if (rc != 0) {\n"
+"        char msg[640];\n"
+"        snprintf(msg, sizeof msg, \"request to '%s' failed: %s\", url, errbuf[0] ? errbuf : \"connection error\");\n"
+"        free(full);\n"
+"        free(eff);\n"
+"        free(body_sb.buf);\n"
+"        ro_http_die(\"network\", msg);\n"
+"    }\n"
+"    RoResponse *r = xmalloc(sizeof(RoResponse));\n"
+"    memset(r, 0, sizeof *r);\n"
+"    r->refcount = 1;\n"
+"    r->status_code = (int64_t)code;\n"
+"    r->text = body_sb.buf ? body_sb.buf : xstrdup2(\"\");\n"
+"    r->url = eff ? eff : xstrdup2(url);\n"
+"    r->headers = ro_req_final_headers(hdr_sb.buf ? hdr_sb.buf : \"\");\n"
+"    free(hdr_sb.buf);\n"
+"    free(full);\n"
+"    return r;\n"
+"}\n"
+"static int64_t ro_resp_status(RoResponse *r) { return r ? r->status_code : 0; }\n"
+"static _Bool ro_resp_ok(RoResponse *r) { return r && r->status_code < 400; }\n"
+"static int64_t ro_resp_clen(RoResponse *r) { return r && r->text ? (int64_t)strlen(r->text) : 0; }\n"
+"static char *ro_resp_text(RoResponse *r) { return ro_str_box_take(xstrdup2(r && r->text ? r->text : \"\")); }\n"
+"static char *ro_resp_url(RoResponse *r) { return ro_str_box_take(xstrdup2(r && r->url ? r->url : \"\")); }\n"
+"static RoJson *ro_resp_json(RoResponse *r) { return ro_json_parse(r && r->text ? r->text : \"\"); }\n"
+"static char *ro_resp_header(RoResponse *r, const char *name) {\n"
+"    char *v = ro_resp_header_find(r ? r->headers : NULL, name);\n"
+"    if (!v) {\n"
+"        char msg[640];\n"
+"        snprintf(msg, sizeof msg, \"response has no header '%s'\", name);\n"
+"        ro_fatal(\"range\", msg);\n"
+"    }\n"
+"    return ro_str_box_take(v);\n"
+"}\n"
+"static char *ro_resp_header_or(RoResponse *r, const char *name, const char *fallback) {\n"
+"    char *v = ro_resp_header_find(r ? r->headers : NULL, name);\n"
+"    if (!v) v = xstrdup2(fallback ? fallback : \"\");\n"
+"    return ro_str_box_take(v);\n"
+"}\n"
+"static _Bool ro_resp_has_header(RoResponse *r, const char *name) {\n"
+"    char *v = ro_resp_header_find(r ? r->headers : NULL, name);\n"
+"    int has = v != NULL;\n"
+"    free(v);\n"
+"    return has;\n"
+"}\n"
+"static void ro_resp_release(void *p) {\n"
+"    RoResponse *r = (RoResponse *)p;\n"
+"    if (!r) return;\n"
+"    if (--r->refcount > 0) return;\n"
+"    free(r->text);\n"
+"    free(r->url);\n"
+"    free(r->headers);\n"
+"    free(r);\n"
+"}\n"
+"static void ro_fmt_resp(StrBuf *sb, const void *p) {\n"
+"    const RoResponse *r = (const RoResponse *)p;\n"
+"    char buf[64];\n"
+"    snprintf(buf, sizeof buf, \"<response %lld>\", (long long)(r ? r->status_code : 0));\n"
+"    sb_puts(sb, buf);\n"
+"}\n"
+"static RoVal ro_box_response(RoResponse *r) {\n"
+"    RoVal v;\n"
+"    v.tag = 5; v.i = 0; v.f = 0; v.s = NULL; v.tn = \"response\";\n"
+"    v.ptr = r; v.fmt = ro_fmt_resp;\n"
+"    return v;\n"
 "}\n"
 "\n";
 
@@ -16639,7 +19810,7 @@ static void em_prelude(void) {
     if (g_em->prog && g_em->prog->imported_uuid) fputs(EM_UUID_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_catch_error) fputs(EM_CATCH_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_compress) fputs(EM_COMPRESS_PRELUDE, g_em->out);
-    if (g_em->prog && (g_em->prog->imported_http || g_em->prog->imported_backend)) fputs(EM_HTTP_PRELUDE, g_em->out);
+    if (g_em->prog && (g_em->prog->imported_http || g_em->prog->imported_request || g_em->prog->imported_backend)) fputs(EM_HTTP_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_backend) fputs(EM_BACKEND_PRELUDE, g_em->out);
     if (g_em->prog && (g_em->prog->imported_esp32 || g_em->prog->imported_flipper || g_em->prog->imported_arduino || g_em->prog->imported_raspberrypi)) fputs(EM_ESP_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_filesys) fputs(EM_FILESYS_PRELUDE, g_em->out);
@@ -16937,8 +20108,13 @@ static void em_prelude(void) {
           g_em->out);
     if (g_em->prog && g_em->prog->imported_sql) fputs(EM_SQL_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_hashit) fputs(EM_HASHIT_PRELUDE, g_em->out);
-    if (g_em->prog && (g_em->prog->imported_json || g_em->prog->imported_concurrency || g_em->prog->imported_time || g_em->prog->imported_backend || em_prog_mentions_json())) fputs(EM_JSON_PRELUDE, g_em->out);
+    if (g_em->prog && (g_em->prog->imported_json || g_em->prog->imported_request || g_em->prog->imported_concurrency || g_em->prog->imported_time || g_em->prog->imported_backend || g_em->prog->imported_data_file_system || em_prog_mentions_json())) fputs(EM_JSON_PRELUDE, g_em->out);
     if (g_em->prog && (g_em->prog->imported_map || g_em->prog->imported_nmap)) fputs(EM_MAP_PRELUDE, g_em->out);
+    if (g_em->prog && g_em->prog->imported_data_file_system) fputs(EM_DATA_PRELUDE, g_em->out);
+    if (g_em->prog && g_em->prog->imported_request) {
+        fprintf(g_em->out, "#define RO_REQ_UA \"rolang-request/%s\"\n", ROLANG_VERSION);
+        fputs(EM_REQUEST_PRELUDE, g_em->out);
+    }
     if (g_em->prog && (g_em->prog->imported_concurrency || g_em->prog->imported_time || em_prog_mentions_conc())) fputs(EM_CONC_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_time) fputs(EM_TIME_PRELUDE, g_em->out);
     if (g_em->prog && (g_em->prog->imported_wifi || g_em->prog->imported_blues)) fputs(EM_WIRELESS_PRELUDE, g_em->out);

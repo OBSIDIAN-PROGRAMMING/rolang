@@ -1,8 +1,13 @@
 # RoLang Language Specification
 
-**Version 1.8.0** — this document is the definition of the language.
+**Version 1.9.0** — this document is the definition of the language.
 The syntax frozen here is the 1.0 series syntax: changing it requires
 updating this file, the tests, and the examples together.
+
+The 1.9.0 release adds the `request` import (§10.33) — Python's
+`requests` library in English statements and typed calls, returning
+a `response` value — taking the language to twenty-seven imports.
+No existing syntax or semantics changed.
 
 The 1.3.1 bugfix release made no syntax or semantics changes:
 lazy library initialization and string interning in generated
@@ -1989,6 +1994,286 @@ computed strings. There is no shell: arguments are passed
 directly to `execvp`, so metacharacters are inert. Interpreted
 and compiled output are identical apart from nmap's own timing
 lines.
+
+### 10.33 Request — Python requests in English
+
+Requires `rolang::import::<request>` (also spelled `requests`).
+`libcurl` is loaded with `dlopen` at first use, like the
+`http` import (§10.26); if it cannot be loaded the request dies
+with `error[state]`. This is the friendlier client: verbs,
+headers, query parameters, JSON bodies, sessions, and a typed
+`response` value to read the answer from. Redirects are followed.
+The `http` import's one-shot text fetches still work unchanged.
+
+English statements declare a mutable `response` variable:
+
+```ro
+request get "https://api.example.com/users" with param "page" "2" with header "Accept" "application/json" with timeout 10 as reply;
+request post "https://api.example.com/users" with json "{\"name\": \"Ada\"}" as created;
+```
+
+- Statement form: `request <verb> <url-expr> [with ...] as <name>;`
+  where the verb is one of `get`, `post`, `put`, `patch`, `delete`,
+  `head` (lowercase). The URL is any `string` expression.
+- Clauses, in any order before `as`: `with json <expr>` /
+  `with text <expr>` (at most one body — a second is a parse
+  error), `with header <name-expr> <value-expr>` and
+  `with param <key-expr> <value-expr>` (repeatable), and
+  `with timeout <seconds-expr>` (at most one). Names, values and
+  `with text` bodies must be `string`; the timeout is an integer
+  number of seconds.
+- `with json`: a `string` value is sent as-is; any other
+  JSON-serializable value (§10.18) is serialized to JSON text
+  first. A `Content-Type: application/json` header is added
+  unless a content-type header was already given. `with text`
+  sends the string as the body and forces no content type. With
+  no body clause, no body is sent.
+- Query params are encoded like Python's `urlencode` (unreserved
+  bytes pass through, space becomes `+`, everything else `%XX`
+  uppercase) and appended with `?`, or `&` when the URL already
+  has a query.
+- Using the statement without the import is a compile error
+  naming the import line; an unknown verb is a parse error
+  listing the six verbs.
+
+Typed calls mirror Python's `requests` functions. All send
+functions return a `response`:
+
+- One-shot: `request_get(url)`, `request_post(url, body)`,
+  `request_put(url, body)`, `request_patch(url, body)`,
+  `request_delete(url)`, `request_head(url)`, and the generic
+  `request_send(method, url, body)`. For the two `send` forms an
+  empty body string means no body; the method is uppercased and
+  must be 1–16 letters (anything else is `error[state]`).
+- Sessions (Python's `Session`): `make_session() -> i64`;
+  `session_header(s, name, value)` adds a header sent on every
+  request; `session_timeout(s, seconds)` sets the per-request
+  timeout (0 restores the 30-second default; negative is
+  `error[range]`); `session_get(s, url)`, `session_post(s, url,
+  body)`, `session_put`, `session_patch`, `session_delete`,
+  `session_head`, `session_send(s, method, url, body)` behave
+  like the one-shot calls with the session's headers and timeout.
+  An integer handle not made by `make_session()` dies with
+  `error[state]`: `<fn> expects a session made by make_session()`.
+
+The `response` value (type name `response`, reference counted
+like `map`/`json`; `==`/`!=` compare identity; truthy; prints
+as `<response 200>`) carries the completed exchange:
+
+- Fields: `r.status_code` (`i64`; 0 for non-HTTP schemes such as
+  `file://`), `r.ok` (`bool`, `status_code < 400` — Python's
+  rule), `r.text` (`string`, the body), `r.url` (`string`, the
+  final URL after redirects), `r.content_length` (`i64`, body
+  bytes received; 0 for `head`).
+- Methods: `r.json() -> json` parses `r.text` (unparseable text
+  is `error[parse]`, exit 6); `r.header(name) -> string` reads a
+  response header case-insensitively (a missing header is
+  `error[range]`, exit 5); `r.header_or(name, fallback)` is the
+  same with a fallback; `r.has_header(name) -> bool` tests
+  presence. Only the final response's headers are kept when
+  redirects are followed.
+- A response is assignable only to `response`-typed variables,
+  parameters and returns. Reading any other field or calling
+  any other method is a compile error listing what a response
+  has.
+
+Wire behavior: the method is sent as a custom request method
+(`HEAD` also suppresses the body); a body is sent with
+`Content-Length`. Session headers are sent before per-request
+headers. Unless the session or the request sets one, requests
+carry `User-Agent: rolang-request/<version>`. The timeout
+defaults to 30 seconds. Transport failures (unreachable host,
+DNS, timeout) die with `error[network]` (exit 8):
+`request to '<url>' failed: <libcurl text>` — prefix-free and
+byte-identical in both engines, like §10.26. Any reached server
+answers normally, including 404/500: HTTP error statuses are
+`response` values, not deaths — check `.ok`. Responses print
+and behave identically interpreted and compiled.
+
+### 10.34 Data file system — tables, charts, statistics, models and dashboards in English
+
+Requires `rolang::import::<data_file_system>` (also spelled
+`datafilesystem`). One import covers the everyday Python data
+stack — loading and shaping tables (Pandas), column arithmetic
+and reductions (NumPy), static SVG charts (Matplotlib/Seaborn),
+hover-interactive HTML charts (Plotly-style, self-contained, no
+CDN), statistics and line fitting (SciPy), nearest-centroid
+classification and k-means (scikit-learn style basics), and a
+standalone HTML dashboard (Streamlit style) — in English-like
+statements. Interpreted and compiled output are identical,
+including generated chart/dashboard/save files.
+
+A `table` value holds named columns of text cells; a cell is
+*numeric* when its text parses fully as a finite number.
+Table variables print as `<table N rows x M cols>` and support
+`.rows` / `.cols`; fitted-model values print as
+`<model regression …>` / `<model classifier …>` and support
+`.slope` / `.intercept` / `.score` (regression only). Tables
+are reference values: `keep`/`sort`/`pick`/`summarize` and
+friends return new tables, while `add row`, `add column`,
+`make column`, `change column`, `rename column` and
+`drop column` mutate in place. Column names in `where`/`from`/
+`to` expressions shadow same-named variables; a name that is
+not a column falls back to the variable of that name, and a
+name that is neither dies with `error[range]`
+(`no column or variable named "x" in data expression`).
+Numeric operations in data expressions are floating-point.
+
+Loading and building:
+
+- `load csv "<path>" as t;` / `load tsv …` / `load json …` /
+  `load table …` — TSV is tab-delimited; JSON is an array of
+  flat objects (an object-per-line `.jsonl` file, or a single
+  object, also loads; nested JSON values become JSON text
+  cells); `load table` chooses by extension and sniffs the
+  first line (tab ⇒ TSV, else CSV) for other names. CSV
+  supports quoted fields (commas/newlines inside quotes,
+  doubled quotes) and a UTF-8 BOM. A header row is required;
+  duplicate column names, ragged rows, an empty file and an
+  unterminated quote die with `error[parse]`; a missing file
+  dies with `error[file]`. Table names default to the file's
+  base name.
+- `make table "<name>" with columns "<a>", "<b>" as t;` —
+  an empty typed-by-header table.
+- `add row to t values <expr>, …;` — value count must match
+  the column count (`error[state]` otherwise). Numbers are
+  stored in canonical `%.15g` text, bools as `true`/`false`,
+  chars as their character; other types die with
+  `error[type]`.
+- `add column "<name>" to t with values <expr>, …;` — one
+  value per row, in row order; the column must not exist.
+- `make column "<name>" in t from <expr>;` — per-row
+  expression (upsert: creates or replaces the column).
+  `change column "<name>" in t to <expr>;` — same, but the
+  column must already exist.
+- `rename column "<old>" in t to "<new>";`
+- `drop column "<name>" from t;`
+- `data files in "<folder>" as names;` — regular files in a
+  folder, sorted by name, as `[string]`.
+
+Shaping (each binds a new table with `as`):
+
+- `keep rows of t where <expr> as out;` — per-row filter.
+  Expressions support literals, column/variable references,
+  `+ - * / %`, comparisons, `&&`/`||`/`!` (the word forms
+  `and`/`or`/`not` are also accepted in data expressions;
+  columns so named are reserved there), parentheses,
+  string `+` concatenation and comparisons, string methods
+  `contains`, `starts_with`, `ends_with`, `.len`, and the
+  functions `min`, `max`, `abs`, `sqrt`, `pow`, `floor`,
+  `ceil`, `len`. (In compiled code, other calls in data
+  expressions die with `error[state]`.)
+- `sort t by "<col>" ascending|descending as out;` —
+  numeric-aware (numbers compare numerically and sort before
+  text), stable; ascending is the default.
+- `pick columns "<a>", "<b>" from t as out;`
+- `first <N> rows of t as out;` / `head t as out;` (first 5).
+- `remove duplicate rows from t as out;` — first occurrence wins.
+- `summarize t by "<group>" with total "<col>", average "<col>",
+  minimum …, maximum …, median …, count "<col>" as out;` —
+  one row per group (first-appearance order) with columns
+  `<group>`, `<col>_total`, `<col>_average`, …; `count`
+  counts rows in the group. Aggregations skip non-numeric
+  cells; a group with no numeric values gets an empty cell.
+
+Reading values:
+
+- `average of "<col>" in t as x;`, `total of …`,
+  `minimum of …`, `maximum of …`, `median of …`,
+  `standard deviation of "<col>" in t as x;` (population
+  standard deviation, NumPy-style) and
+  `quantile of "<col>" in t at <q> as x;` (linear
+  interpolation, NumPy-style; `q` outside [0,1] dies with
+  `error[range]`) — all `f64`, skipping non-numeric cells;
+  a column with no numeric values dies with `error[state]`.
+- `count of t as n;` / `row count of t as n;` /
+  `column count of t as m;` — `i64`.
+- `columns of t as names;` — `[string]`.
+- `column "<col>" of t as texts;` — `[string]` cell texts.
+- `numbers of "<col>" in t as amounts;` — `[f64]`; any
+  non-numeric cell dies with `error[state]` naming the row.
+- `value of t at row <i> column "<col>" as x;` — the cell as
+  a `string` (0-based row; out of range dies `error[range]`).
+- `correlation between "<a>" and "<b>" in t as r;` — Pearson
+  correlation over rows where both cells are numeric;
+  fewer than 2 such rows, or a zero-variance column, dies
+  with `error[state]`.
+- `describe "<col>" in t as d;` — an 8-row `metric`/`value`
+  table: count, mean, std, min, max, median, q1, q3.
+  `describe t as d;` — one row per numeric column with
+  `column, count, mean, std, min, max, median`.
+- `show t;` — prints the header and up to 10 rows, padded to
+  column widths, plus `... N more rows` when truncated.
+  `show summary of t;` — prints the `describe t` table.
+- `save table t to "<path>";` — by extension: `.csv`, `.tsv`
+  (quoting fields that need it) or `.json` (array of objects;
+  numeric cells become JSON numbers). Other extensions die
+  with `error[state]`.
+
+Missing columns die with `error[range]`:
+`table has no column "x" (columns: a, b)`. Using a model
+where a table is expected (or vice versa) dies with
+`error[type]`.
+
+Charts (all write a file; `.svg` is a static chart, `.html`
+wraps the same SVG in a page with hover tooltips — points,
+bars and slices carry `data-tip` text):
+
+- `bar chart t by "<label>" and "<value>" [titled "<title>"] to "<path>";`
+  — sums `<value>` per label (first-appearance order).
+- `pie chart t by "<label>" and "<value>" [titled …] to "<path>";`
+  — positive summed shares with a legend; non-positive
+  totals die with `error[state]`.
+- `line chart t by "<x>" and "<y>" [titled …] to "<path>";`
+  — points sorted by x. `scatter chart …` — row order.
+- `histogram of t column "<col>" into <N> bins [titled …] to "<path>";`
+  — equal-width bins (default 10), last bin inclusive.
+- `box chart of t column "<value>" by "<group>" [titled …] to "<path>";`
+  — Tukey box plots (1.5·IQR whiskers, outlier dots).
+- `heat chart of t columns "<a>", "<b>", … [titled …] to "<path>";`
+  — the Pearson correlation matrix as a coloured grid.
+
+Default titles are generated (`<value> by <label>`,
+`<y> vs <x>`, `Distribution of <col>`, `Correlation`).
+Rows whose value cells are not numeric are skipped by the
+x/y charts and aggregations. Chart layout is fixed
+(720×460 SVG, five axis ticks) so generated files are
+byte-identical across runs and engines.
+
+Models:
+
+- `fit line to t with x "<x>" and y "<y>" as model;` —
+  ordinary least squares; `model.slope`, `model.intercept`,
+  `model.score` (R²). Needs ≥2 numeric pairs and x-variance.
+- `predict model with x <expr> as y;` — `f64` prediction.
+- `teach classifier from t with features "<f1>", … and label
+  "<col>" as model;` — nearest-centroid classifier over the
+  numeric feature columns, grouped by the label column's
+  cell text.
+- `classify <v1>, … with model as guess;` — the nearest
+  centroid's label as a `string`; the value count must match
+  the feature count (`error[state]` otherwise).
+- `clusters in t by "<f1>", … into <k> as out;` — k-means
+  (deterministic: first-k-rows initialisation, ≤100
+  iterations) returning a copy of the table with a
+  `cluster` column (0-based; empty for non-numeric rows).
+
+Dashboards:
+
+- `make dashboard from t [titled "<title>"] saved to "<path>.html";`
+  — a standalone page (inline CSS/JS, no network): title,
+  KPI cards (rows, columns, numeric-column count, and the
+  first numeric column's total/average), the data table
+  (first 200 rows), a bar chart (first text column × first
+  numeric column), a scatter chart (first two numeric
+  columns) and the correlation heat map (up to 8 numeric
+  columns) — each section present only when the needed
+  columns exist, with hover tooltips.
+
+There is no spreadsheet format: `.xlsx` and friends are not
+loaded (convert to CSV/JSON first). Native compiled code
+supports the same statements; data expressions in compiled
+code support the subset listed under `keep rows of`.
 
 ## 11. Static checking (`rolang check`)
 

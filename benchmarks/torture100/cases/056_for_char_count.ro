@@ -1,0 +1,17 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let s := "hello world ".repeat(8000);
+    let mut cnt: i64 = 0;
+    let mut t: i64 = 0;
+    for ch in s {
+        t += ord(ch);
+        if ch == 'l' {
+            cnt++;
+          }
+        }
+      }
+    }
+    prt_("cnt={} t={}", cnt, t);
+}
+}

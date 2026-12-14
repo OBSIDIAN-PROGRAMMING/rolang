@@ -1,8 +1,8 @@
 # The RoLang Book
 
-### Learn RoLang by running it: core syntax, twenty-five imports, seven mods, and one very large program
+### Learn RoLang by running it: core syntax, twenty-seven imports, seven mods, and one very large program
 
-*RoLang 1.8.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
+*RoLang 1.9.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
 ![RoLang at a glance: core, imports, mods](images/language-map.svg)
 
@@ -30,7 +30,7 @@ is one `rolang run` away.
 ```sh
 make -C ~/Projects/rolang        # builds ./rolang (single C11 file, src/rolang.c)
 make -C ~/Projects/rolang install # installs ~/.local/bin/rolang
-rolang --version                 # rolang 1.8.0
+rolang --version                 # rolang 1.9.0
 ```
 
 ---
@@ -352,7 +352,7 @@ megaproject uses a `./report` module exactly like this.
 
 ---
 
-## Chapter 4 — The twenty-five imports
+## Chapter 4 — The twenty-seven imports
 
 ![Core, imports and mods](images/language-map.svg)
 
@@ -844,6 +844,41 @@ failures are `error[network]` (exit 8). Any libcurl URL works,
 including `file://` for local files — the grand tour uses that to
 stay offline-safe.
 
+### 4.20b `request` — Python requests in English
+
+`rolang::import::<request>` is the friendlier client: verbs,
+query params, headers, JSON bodies, sessions, and a `response`
+value to read the answer from. Two shapes, one engine:
+
+```ro
+rolang::import::<request>
+
+request get "https://api.example.com/users" with param "page" "2" with header "Accept" "application/json" with timeout 10 as reply;
+prt_("status={} ok={}", reply.status_code, reply.ok);
+
+let s := make_session();
+session_header(s, "Authorization", "Bearer token123");
+let r := session_get(s, "https://api.example.com/me");
+let p := request_post("https://api.example.com/echo", "hello");
+```
+
+The statement takes `get`, `post`, `put`, `patch`, `delete` or
+`head`, then clauses (`with json …`, `with text …`,
+`with header …`, `with param …`, `with timeout …`) before
+`as <name>;`, which declares a mutable `response`. The typed
+calls mirror Python: `request_get(url)`, `request_post(url, body)`,
+`request_put`, `request_patch`, `request_delete(url)`,
+`request_head(url)`, `request_send(method, url, body)`, and the
+`session_*` family on a `make_session()` handle.
+
+A `response` carries `status_code`, `ok` (status < 400),
+`text`, `url` (after redirects) and `content_length`, plus
+`json()`, `header(name)`, `header_or(name, fallback)` and
+`has_header(name)`. A 404 is a normal reply you inspect; only
+transport failures die, as `error[network]`. The runnable tour
+is `examples/request.ro` (it serves its own backend); the full
+rules are SPEC §10.33.
+
 ### 4.21 `uuid` — random identifiers
 
 `rolang::import::<uuid>` makes RFC 4122 version-4 UUIDs from
@@ -1289,7 +1324,7 @@ SPEC §10.32.
 ## Chapter 6 — The megaproject: everything at once
 
 [`examples/megaproject/main.ro`](../examples/megaproject/main.ro)
-is a large systems program that uses **twenty-two of the twenty-five imports, five of the seven
+is a large systems program that uses **twenty-two of the twenty-seven imports, five of the seven
 mods, and a local module** (`./report`) in one program:
 configuration from JSON, hashing, SQLite, a socket loopback
 between a worker thread and the main thread, threads/processes/
@@ -1406,6 +1441,7 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/concurrency.ro`](../examples/concurrency.ro) | concurrency.ro -- threads, processes and async tasks in English: |
 | [`examples/control.ro`](../examples/control.ro) | control.ro -- every loop form, break/continue, defer ordering, deep recursion |
 | [`examples/core.ro`](../examples/core.ro) | core.ro -- integer widths/wrapping, operators, precedence and truthiness |
+| [`examples/data_file_system.ro`](../examples/data_file_system.ro) | data_file_system.ro -- tables, charts, statistics, simple models and |
 | [`examples/enums.ro`](../examples/enums.ro) | enums.ro -- payload enums and exhaustive consultate:: dispatch |
 | [`examples/errors.ro`](../examples/errors.ro) | errors.ro -- the errors import: categorized error printing |
 | [`examples/errors_io.ro`](../examples/errors_io.ro) | errors_io.ro -- Result/? propagation and the io builtins |
@@ -1433,6 +1469,7 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/nmap.ro`](../examples/nmap.ro) | nmap.ro -- run real nmap scans from RoLang code |
 | [`examples/port_scanner.ro`](../examples/port_scanner.ro) | port_scanner.ro -- simple TCP port scanner |
 | [`examples/raspberrypi.ro`](../examples/raspberrypi.ro) | raspberrypi.ro -- GPIO, camera and display on a Raspberry Pi, in English |
+| [`examples/request.ro`](../examples/request.ro) | request.ro -- Python's requests library, in plain RoLang English |
 | [`examples/rr.ro`](../examples/rr.ro) | rr.ro -- talk to a real web server with a socket client (socket import) |
 | [`examples/sentinel.ro`](../examples/sentinel.ro) | sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.3 |
 | [`examples/showcase.ro`](../examples/showcase.ro) | showcase.ro -- everything RoLang can do so far, in one program |
@@ -2208,6 +2245,53 @@ stack->main() {
 ```
 </details>
 
+<details><summary><code>examples/data_file_system.ro</code> — data_file_system.ro -- tables, charts, statistics, simple models and</summary>
+
+```ro
+// data_file_system.ro -- tables, charts, statistics, simple models and
+// a dashboard in one English import (Pandas + NumPy + Matplotlib +
+// Seaborn + Plotly-style charts + SciPy + scikit-learn basics +
+// Streamlit-style dashboard, SPEC 10.34).
+// Run it with: rolang run examples/data_file_system.ro
+// It writes sales_by_region.svg, sales_dashboard.html and
+// region_revenue.csv into the current directory.
+rolang::import::<data_file_system>
+rolang::import::<quickprt>
+
+stack->main() {
+    load csv "examples/data_sales.csv" as sales;
+    prt_("sales: {} rows x {} cols", sales.rows, sales.cols);
+    show sales;
+
+    average of "revenue" in sales as avg;
+    total of "revenue" in sales as tot;
+    prt_("average revenue = {:.2} (total {})", avg, tot);
+
+    keep rows of sales where revenue > 60 as big;
+    count of big as nbig;
+    prt_("rows with revenue over 60 = {}", nbig);
+
+    summarize sales by "region" with total "revenue", average "units" as by_region;
+    show by_region;
+
+    make column "gross" in sales from revenue * 1.1;
+    correlation between "units" and "revenue" in sales as r;
+    prt_("units/revenue correlation = {:.4}", r);
+
+    fit line to sales with x "units" and y "revenue" as model;
+    predict model with x 10 as yhat;
+    prt_("model: slope={:.4} intercept={:.4} score={:.4} predict(10)={:.2}",
+    model.slope, model.intercept, model.score, yhat);
+
+    bar chart sales by "region" and "revenue" to "sales_by_region.svg";
+    make dashboard from sales titled "Harbor Market Sales" saved to "sales_dashboard.html";
+    save table by_region to "region_revenue.csv";
+    prt_("wrote sales_by_region.svg, sales_dashboard.html and region_revenue.csv");
+  }
+}
+```
+</details>
+
 <details><summary><code>examples/enums.ro</code> — enums.ro -- payload enums and exhaustive consultate:: dispatch</summary>
 
 ```ro
@@ -2415,11 +2499,11 @@ stack->main() {
 ```ro
 // everything.ro -- EVERYTHING RoLang can do, in one program.
 //
-// Imports (all twenty-four: quickprt, errors, io, linux, CLI, GUI,
+// Imports (18 of the 27: quickprt, errors, io, linux, CLI, GUI,
 // socket, filesys, ai, sql, systemproc, hashit, json,
-// thread/multiproc/asyncio, time, wifi, blues, regex, compress, http,
-// uuid, map, backend, catch_error) and mods (code, esp32, arduino,
-// raspberrypi, flipper, colorgirl, web_dev); functions, classes + build->class,
+// thread/multiproc/asyncio, time, wifi, blues, request) and mods
+// (6 of the 7: code, esp32, arduino, raspberrypi, flipper, web_dev);
+// functions, classes + build->class,
 // generics (interfaces, bounds, generic methods), closures, enums +
 // consultate::, arrays, strings, loops in all forms, defer,
 // Result + `?` propagation, io builtins, linux execution, CLI blocks,
@@ -2446,6 +2530,7 @@ rolang::import::<thread/multiproc/asyncio>
 rolang::import::<time>
 rolang::import::<wifi>
 rolang::import::<blues>
+rolang::import::<request>
 rolang::mod::<code>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
@@ -2624,6 +2709,19 @@ build-> socket_probe_demo() {
         close;
       }
     }
+  }
+}
+
+// Request demo (defined, not called: runnable version is request.ro).
+build-> request_demo() {
+    request get "https://api.example.com/users" with param "page" "2" with header "Accept" "application/json" with timeout 10 as reply;
+    prt_("status={} ok={}", reply.status_code, reply.ok);
+    let s := make_session();
+    session_header(s, "Authorization", "Bearer token123");
+    let r := session_get(s, "https://api.example.com/me");
+    prt_("me={} len={}", r.status_code, r.content_length);
+    request post "https://api.example.com/users" with json "{\"name\": \"Ada\"}" as created;
+    prt_("created={}", created.status_code);
   }
 }
 
@@ -3712,10 +3810,10 @@ stack->main() {
 ```ro
 // grand_tour.ro -- every RoLang import and mod in one English-style program.
 //
-// Imports (25): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
+// Imports (26): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
 // ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time,
-// wifi, blues, regex, compress, http, uuid, map, backend, catch_error,
-// nmap.
+// wifi, blues, regex, compress, http, request, uuid, map, backend,
+// catch_error, nmap.
 // Mods (7): esp32, arduino, raspberrypi, flipper, code, colorgirl, web_dev.
 //
 // Run it:  ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 rolang run examples/grand_tour.ro
@@ -3742,6 +3840,7 @@ rolang::import::<blues>
 rolang::import::<regex>
 rolang::import::<compress>
 rolang::import::<http>
+rolang::import::<request>
 rolang::import::<uuid>
 rolang::import::<map>
 rolang::import::<backend>
@@ -3773,6 +3872,16 @@ build-> echo_server() -> i64 {
         close;
       }
     }
+    return 0;
+  }
+}
+
+build-> tour_hello() -> void {
+    reply_text(200, "hello from the tour backend");
+  }
+}
+build-> tour_serve(app: i64, port: i64) -> i64 {
+    serve_requests(app, port, 2);
     return 0;
   }
 }
@@ -3948,6 +4057,21 @@ stack->main() {
     let page := http_get("file://" + here + "/grand_tour_http.txt");
     prt_("http wrote={} body={}", wrote_http.ok, page.trim());
     delete_file("grand_tour_http.txt");
+
+    prt_("== request (own backend, loopback) ==");
+    let tour_app = create_backend();
+    on_get(tour_app, "/hello", tour_hello);
+    start thread tour_serve(tour_app, 24994) as tour_srv;
+    for i in 0..50 {
+        probe "127.0.0.1:24994" as tour_up;
+        if tour_up { break; }}
+        sleep for 100 milliseconds;
+      }
+    }
+    request get "http://127.0.0.1:24994/hello" as tour_reply;
+    let tour_r2 := request_get("http://127.0.0.1:24994/hello");
+    prt_("request stmt {} {} fn {} {}", tour_reply.status_code, tour_reply.text, tour_r2.status_code, tour_r2.ok);
+    wait for tour_srv;
 
     prt_("== socket ==");
     start thread echo_server() as srv;
@@ -5009,6 +5133,72 @@ stack->main() {
 ```
 </details>
 
+<details><summary><code>examples/request.ro</code> — request.ro -- Python's requests library, in plain RoLang English</summary>
+
+```ro
+// request.ro -- Python's requests library, in plain RoLang English.
+//
+// Run it with: rolang run examples/request.ro
+// It starts its own tiny backend on 127.0.0.1:18131 (the backend
+// import), serves exactly 3 requests, makes them with the request
+// import, and exits. For a forever server, swap serve_requests for
+// listen_on and point the calls at your own URLs.
+rolang::import::<backend>
+rolang::import::<json>
+rolang::import::<quickprt>
+rolang::import::<request>
+rolang::import::<socket>
+rolang::import::<thread/multiproc/asyncio>
+rolang::import::<time>
+
+build-> echo() -> void {
+    reply_header("X-Demo", "request-demo");
+    reply_json(201, json { "method": request_method(), "path": request_path(), "you sent": request_body() });
+  }
+}
+build-> serve(app: i64, port: i64) -> i64 {
+    serve_requests(app, port, 3);
+    return 0;
+  }
+}
+
+stack->main() {
+    let app = create_backend();
+    on_post(app, "/echo", echo);
+    add_health_check(app);  // GET /health -> {"status":"ok"}
+    start thread serve(app, 18131) as server;
+    probe "127.0.0.1:18131" as up;  // wait until the backend is listening
+    let mut tries: i64 = 0;
+    for tries < 50 && !up {
+        sleep for 100 milliseconds;
+        probe "127.0.0.1:18131" as up_now;
+        up = up_now;
+        tries++;
+      }
+    }
+
+    // 1. The Python way: request_get(url) -> response, then fields.
+    let health := request_get("http://127.0.0.1:18131/health");
+    prt_("health: status={} ok={} text={}", health.status_code, health.ok, health.text);
+
+    // 2. The English way: request post ... with json ... as reply;
+    request post "http://127.0.0.1:18131/echo" with json "{\"hello\": \"from request\"}" as reply;
+    prt_("echo: status={} demo={}", reply.status_code, reply.header("X-Demo"));
+    let data := reply.json();
+    let sent: string = data["you sent"];
+    prt_("echo body: {}", sent);
+
+    // 3. HTTP errors are values, not crashes: check .ok / .status_code.
+    request get "http://127.0.0.1:18131/missing" as missing;
+    prt_("missing: status={} ok={} has_location={}", missing.status_code, missing.ok, missing.has_header("Location"));
+
+    wait for server;
+    prt_("request demo done");
+  }
+}
+```
+</details>
+
 <details><summary><code>examples/rr.ro</code> — rr.ro -- talk to a real web server with a socket client (socket import)</summary>
 
 ```ro
@@ -5330,6 +5520,7 @@ rolang::import::<hashit>
 rolang::import::<json>
 rolang::import::<thread/multiproc/asyncio>
 rolang::import::<time>
+rolang::import::<request>
 rolang::mod::<code>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
@@ -5434,6 +5625,15 @@ build-> sock_demo() {
         close;
       }
     }
+  }
+}
+
+// Request demo (defined, not called: runnable version is request.ro).
+build-> request_demo() {
+    request get "https://example.com" with timeout 10 as reply;
+    prt_("status={} ok={} len={}", reply.status_code, reply.ok, reply.content_length);
+    let r := request_post("https://example.com/submit", "hello");
+    prt_("posted={}", r.status_code);
   }
 }
 
@@ -5667,7 +5867,7 @@ stack->main() {
     // --- linux: run a command ---
     ex_cmd = ["echo", "ran via ex_cmd"];
 
-    // --- CLI + GUI + socket: demos above (runnable: cli.ro, gui.ro, socket.ro) ---
+    // --- CLI + GUI + socket + request: demos above (runnable: cli.ro, gui.ro, socket.ro, request.ro) ---
 
     hp -= 25;
 
@@ -6325,7 +6525,7 @@ rolang debug <file.ro>      run under the RoStudio debugger protocol
                              ROSTUDIO_DEBUG_BREAKPOINTS,
                              ROSTUDIO_DEBUG_STOP_ON_ENTRY=1,
                              ROSTUDIO_DEBUG_BREAK_ON_ERROR=1)
-rolang --version            print the version (1.8.0)
+rolang --version            print the version (1.9.0)
 rolang --help               the built-in help, including the import list
 ```
 

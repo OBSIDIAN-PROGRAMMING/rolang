@@ -98,6 +98,13 @@ module.exports = grammar({
     [$.go_statement, $.expression_statement],
     [$.colorgirl_def_statement, $.color_mod_expression],
     [$.colorgirl_def_statement, $.assign_statement],
+    [$.data_op, $.conc_op],
+    [$.data_op, $.hash_op],
+    [$.data_op, $.sys_op],
+    [$.data_op, $.sql_op],
+    [$.data_op, $.flipper_op],
+    [$.hash_op, $.data_op, $.flipper_op],
+    [$.conc_op, $.data_op, $.flipper_op],
   ],
 
   rules: {
@@ -124,7 +131,7 @@ module.exports = grammar({
       optional(';'),
     ),
     import_target: $ => choice(
-      'quickprt', 'errors', 'io',
+      'quickprt', 'errors', 'io', 'request',
       token(prec(1, /[A-Za-z0-9_.\/-]+/)),
     ),
 
@@ -311,8 +318,10 @@ module.exports = grammar({
       $.sys_op,
       $.hash_op,
       $.json_op,
+      $.request_op,
       $.conc_op,
       $.time_op,
+      $.data_op,
       $.flipper_op,
       $.flipper_statement,
       $.code_block,
@@ -556,6 +565,14 @@ module.exports = grammar({
       ';',
     ),
 
+    request_op: $ => seq(
+      'request',
+      choice('get', 'post', 'put', 'patch', 'delete', 'head'),
+      repeat1(choice($.identifier, $.string_literal, $.number_literal, $.float_literal, $.char_literal,
+                    '(', ')', '[', ']', '{', '}', '+', '-', '*', '/', '%', '.', ':', '!', '&', '|', '..', '->', ',', '=')),
+      ';',
+    ),
+
     conc_op: $ => seq(
       choice('start', 'spawn', 'wait', 'result', 'await', 'gather', 'cancel', 'sleep', 'shared',
              'increase', 'decrease', 'set', 'read', 'make', 'lock', 'unlock', 'signal',
@@ -572,6 +589,19 @@ module.exports = grammar({
              'yearday', 'daylight', 'utc', 'timezone', 'observes'),
       repeat1(choice($.identifier, $.string_literal, $.number_literal, $.float_literal, $.char_literal,
                     '(', ')', '[', ']', '{', '}', '+', '-', '*', '/', '%', '.', ':', '!', '&', '|', '..', '->', ',', '=')),
+      ';',
+    ),
+
+    data_op: $ => seq(
+      choice('load', 'save', 'show', 'keep', 'sort', 'pick', 'summarize', 'average',
+             'total', 'minimum', 'maximum', 'median', 'standard', 'quantile', 'count',
+             'row', 'column', 'columns', 'numbers', 'value', 'correlation', 'describe',
+             'first', 'head', 'remove', 'make', 'add', 'change', 'rename', 'drop',
+             'bar', 'line', 'scatter', 'pie', 'histogram', 'box', 'heat', 'fit',
+             'predict', 'teach', 'classify', 'clusters', 'data'),
+      repeat1(choice($.identifier, $.string_literal, $.number_literal, $.float_literal, $.char_literal,
+                    '(', ')', '[', ']', '{', '}', '+', '-', '*', '/', '%', '.', ':', '!', '&', '|',
+                    '..', '->', ',', '=', '==', '!=', '<', '>', '<=', '>=', '&&', '||', '?')),
       ';',
     ),
 

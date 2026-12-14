@@ -1,0 +1,18 @@
+rolang::import::<quickprt>
+rolang::import::<json>
+
+stack->main() {
+    let mut arr: [i64] = [];
+    for i in 0..100 {
+        arr.push(i * 7);
+      }
+    }
+    let mut t: i64 = 0;
+    for i in 0..20000 {
+        to json arr as text;
+        t += text.len;
+      }
+    }
+    prt_("t={}", t);
+}
+}

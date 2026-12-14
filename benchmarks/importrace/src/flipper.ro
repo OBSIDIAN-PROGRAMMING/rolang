@@ -1,0 +1,22 @@
+rolang::mod::<flipper>
+rolang::import::<quickprt>
+stack->main() {
+    let mut s: i64 = 0;
+    for i in 0..500000 {
+        flipper {
+            set subghz frequency to 433920000 + (i % 1000);
+            read subghz frequency as f;
+            s += f % 100000;
+            create garage test signal as g;
+            test garage door signal g as ok;
+            if ok {
+                s++;
+              }
+            }
+          }
+        }
+      }
+    }
+    prt_("s={}", s);
+  }
+}

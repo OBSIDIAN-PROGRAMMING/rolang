@@ -1,0 +1,19 @@
+rolang::import::<quickprt>
+rolang::import::<compress>
+
+stack->main() {
+    let msg := "hello hello hello, compressible! ".repeat(15);
+    let mut ok: i64 = 0;
+    let mut tlen: i64 = 0;
+    for i in 0..5000 {
+        let packed := compressed(msg);
+        tlen += packed.len;
+        if decompressed(packed) == msg {
+            ok++;
+          }
+        }
+      }
+    }
+    prt_("ok={} tlen={}", ok, tlen);
+}
+}

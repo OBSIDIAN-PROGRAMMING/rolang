@@ -1,0 +1,41 @@
+rolang::import::<quickprt>
+
+build-> bsearch(xs: [i64], target: i64) -> bool {
+    let mut lo: i64 = 0;
+    let mut hi: i64 = xs.len - 1;
+    while lo <= hi {
+        let mid: i64 = (lo + hi) / 2;
+        if xs[mid] == target {
+            return true;
+          }
+        }
+        if xs[mid] < target {
+            lo = mid + 1;
+          }
+        } else {
+            hi = mid - 1;
+          }
+        }
+      }
+    }
+    return false;
+  }
+}
+
+stack->main() {
+    let mut xs: [i64] = [];
+    for i in 0..100000 {
+        xs.push(i * 2);
+      }
+    }
+    let mut found: i64 = 0;
+    for i in 0..100000 {
+        if bsearch(xs, (i * 37) % 200000) {
+            found += 1;
+          }
+        }
+      }
+    }
+    prt_("found={}", found);
+}
+}

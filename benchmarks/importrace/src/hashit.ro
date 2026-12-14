@@ -1,0 +1,18 @@
+rolang::import::<quickprt>
+rolang::import::<hashit>
+stack->main() {
+    let chunk := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let mut t: i64 = 0;
+    for i in 0..6000 {
+        start hash "sha256" as acc;
+        for j in 0..200 {
+            add to acc chunk;
+          }
+        }
+        hex of acc as hx;
+        t += hx.len + ord(hx[0]);
+      }
+    }
+    prt_("t={}", t);
+  }
+}

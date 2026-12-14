@@ -1,0 +1,21 @@
+rolang::import::<quickprt>
+rolang::import::<map>
+stack->main() {
+    let mut keys: [string] = [];
+    for i in 0..300000 {
+        keys.push(sprint("key{}", i));
+      }
+    }
+    let m := make_map();
+    for i in 0..300000 {
+        map_put(m, keys[i], i);
+      }
+    }
+    let mut s: i64 = 0;
+    for i in 0..300000 {
+        s += map_get_or(m, keys[i], -1);
+      }
+    }
+    prt_("s={}", s);
+  }
+}

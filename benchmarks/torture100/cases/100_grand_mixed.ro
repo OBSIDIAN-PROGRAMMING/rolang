@@ -1,0 +1,36 @@
+rolang::import::<quickprt>
+rolang::import::<map>
+
+class P {
+    x: i64;
+    y: i64;
+  }
+}
+build->class P {
+    build-> dist2(self) -> i64 {
+        return self.x * self.x + self.y * self.y;
+      }
+    }
+  }
+}
+
+stack->main() {
+    let m := make_map();
+    let add := |x: i64, y: i64| -> i64 { return x + y; }};
+    let mut label := "start";
+    let mut s: i64 = 0;
+    for i in 0..20000 {
+        let p := P(i % 100, i % 90);
+        s += p.dist2();
+        map_put(m, sprint("k{}", i % 500), i);
+        label += "x";
+        s += add(i % 50, 1);
+        if i % 5000 == 0 {
+            label = "start";
+          }
+        }
+      }
+    }
+    prt_("s={} maplen={} labellen={} last={}", s, map_len(m), label.len, map_get_or(m, "k499", -1));
+}
+}

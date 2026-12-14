@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Import/mod sweep: 100 checks per import and mod.
 
-For every RoLang import (24) and mod (7), generate 100 small
+For every RoLang import (25 of the 27; the rest have their own
+suites) and mod (7), generate 100 small
 deterministic programs exercising that unit's documented surface,
 run them interpreted, and compare stdout/stderr/exit code against
 the expected result. The first 10 checks of each unit also run
@@ -729,6 +730,111 @@ def unit_http(u):
         check(u, f"post{i}", src, f"posted:data{i}\n")
 
 
+def unit_request(u):
+    base = f"http://127.0.0.1:{HTTP_PORT}"
+    RQ = ["request", "quickprt"]
+    for i in range(20):
+        src = P(f'let r := request_get("{base}/echo/{i}");\n'
+                '    prt_("{} {} {}", r.status_code, r.ok, r.text);', RQ)
+        check(u, f"get{i}", src, f"200 true body-{i}\n", parity=(i < 10))
+    for i in range(10):
+        src = P(f'let r := request_get("{base}/missing");\n'
+                '    prt_("{} {} {}", r.status_code, r.ok, r.text);', RQ)
+        check(u, f"miss{i}", src, "404 false missing\n")
+    for i in range(10):
+        src = P(f'let r := request_get("{base}/json");\n'
+                '    let d := r.json();\n'
+                '    prt_("{} {} {}", d.name, d.age, r.header("Content-Type"));', RQ)
+        check(u, f"json{i}", src, "Ada 36 application/json\n")
+    for i in range(10):
+        src = P(f'let r := request_get("{base}/echo/x");\n'
+                '    prt_("{} {} {} {}", r.header("X-Test"), r.has_header("x-test"), '
+                'r.has_header("X-Absent"), r.header_or("X-Absent", "fb"));', RQ)
+        check(u, f"hdr{i}", src, "yes true false fb\n")
+    for i in range(10):
+        kind = i % 5
+        if kind == 0:
+            body = f'let r := request_post("{base}/submit", "data{i}");\n    prt_("{{}} {{}}", r.status_code, r.text);'
+            exp = f"200 posted:data{i}\n"
+        elif kind == 1:
+            body = f'let r := request_put("{base}/verb", "p{i}");\n    prt_("{{}}", r.text);'
+            exp = f"put:p{i}\n"
+        elif kind == 2:
+            body = f'let r := request_patch("{base}/verb", "p{i}");\n    prt_("{{}}", r.text);'
+            exp = f"patch:p{i}\n"
+        elif kind == 3:
+            body = f'let r := request_delete("{base}/verb");\n    prt_("{{}} {{}}", r.status_code, r.text);'
+            exp = "200 delete:\n"
+        else:
+            body = f'let r := request_head("{base}/json");\n    prt_("{{}} {{}} {{}}", r.status_code, r.content_length, r.header("X-Test"));'
+            exp = "200 0 yes\n"
+        check(u, f"verb{i}", P(body, RQ), exp)
+    for i in range(10):
+        src = P('let s := make_session();\n'
+                f'    session_header(s, "X-Auth", "tok{i}");\n'
+                '    session_timeout(s, 5);\n'
+                f'    let r := session_get(s, "{base}/hdr");\n'
+                f'    prt_("{{}}", r.text.contains("auth=tok{i}"));', RQ)
+        check(u, f"sess{i}", src, "true\n")
+    for i in range(10):
+        kind = i % 3
+        if kind == 0:
+            body = (f'request get "{base}/query" with param "q" "v {i}" with timeout 5 as r;\n'
+                    '    prt_("{} {}", r.status_code, r.text);')
+            exp = f"200 q=v+{i}\n"
+        elif kind == 1:
+            body = (f'request post "{base}/hdr" with json "{{\\"n\\": {i}}}" as r;\n'
+                    '    prt_("{}", r.text.contains("ct=application/json"));')
+            exp = "true\n"
+        else:
+            body = (f'request post "{base}/submit" with text "t{i}" as r;\n'
+                    '    prt_("{}", r.text);')
+            exp = f"posted:t{i}\n"
+        check(u, f"stmt{i}", P(body, RQ), exp)
+    for i in range(5):
+        src = P(f'let r := request_send("PUT", "{base}/verb", "s{i}");\n'
+                '    prt_("{}", r.text);', RQ)
+        check(u, f"send{i}", src, f"put:s{i}\n")
+    for i in range(5):
+        src = P(f'let r := request_get("{base}/redir");\n'
+                '    prt_("{} {} {}", r.status_code, r.text, r.url.contains("/echo/9"));', RQ)
+        check(u, f"redir{i}", src, "200 body-9 true\n")
+    # Runtime deaths: identical in both engines (parity compares
+    # stdout+exit; the stderr text is pinned by run_tests.sh).
+    src = P(f'let r := request_get("{base}/echo/x");\n    prt_("{{}}", r.header("X-Absent"));', RQ)
+    check(u, "nohdr", src, None, expect_err="error[range]: response has no header 'X-Absent'",
+          expect_exit=5, parity=True)
+    src = P(f'let r := request_get("{base}/echo/x");\n    let d := r.json();\n    prt_("{{}}", d);', RQ)
+    check(u, "badjson", src, None, expect_err="error[parse]: invalid JSON",
+          expect_exit=6, parity=True)
+    src = P('session_header(9999, "X-A", "b");', RQ)
+    check(u, "badsess", src, None,
+          expect_err="error[state]: session_header expects a session made by make_session()",
+          expect_exit=10, parity=True)
+    src = P('let r := request_get("http://127.0.0.1:29997/nope");\n    prt_("{}", r.status_code);', RQ)
+    check(u, "unreach", src, None, expect_err="error[network]: request to 'http://127.0.0.1:29997/nope' failed:",
+          expect_exit=8, parity=True)
+    src = P(f'request get "{base}/echo/x" with timeout -1 as r;\n    prt_("{{}}", r.status_code);', RQ)
+    check(u, "negtime", src, None, expect_err="error[range]: request timeout must not be negative",
+          expect_exit=5, parity=True)
+    # Checker rejections (exit 1; compile fails the same way, so no parity).
+    src = P('let r := request_get("http://x/");\n    prt_("{}", r.status_code);', ["quickprt"])
+    check(u, "noimport", src, None, expect_err="'request_get' needs the request import",
+          expect_exit=1)
+    src = P(f'let r := request_get("{base}/echo/x");\n    prt_("{{}}", r.bogus);', RQ)
+    check(u, "bogusfield", src, None, expect_err="response has no field 'bogus'",
+          expect_exit=1)
+    src = P(f'request fetch "{base}/echo/x" as r;\n    prt_("{{}}", r.status_code);', RQ)
+    check(u, "badverb", src, None, expect_err="unknown request method 'fetch'",
+          expect_exit=1)
+    src = P(f'let r := request_get("{base}/echo/x", "extra");\n    prt_("{{}}", r.status_code);', RQ)
+    check(u, "argc", src, None, expect_err="function 'request_get' takes 1 argument(s) but 2 were given",
+          expect_exit=1)
+    src = P('session_header("notasession", "X-A", "b");', RQ)
+    check(u, "badtype", src, None, expect_err="expected i64 but got string",
+          expect_exit=4)
+
+
 def unit_backend(u):
     # Registration/middleware surface (deterministic, no live server);
     # live HTTP behaviour is covered by the probe section in
@@ -1266,6 +1372,7 @@ UNITS = [
     ("json", unit_json), ("thread/multiproc/asyncio", unit_thread),
     ("time", unit_time), ("wifi", unit_wifi), ("blues", unit_blues),
     ("regex", unit_regex), ("compress", unit_compress), ("http", unit_http),
+    ("request", unit_request),
     ("backend", unit_backend),
     ("uuid", unit_uuid), ("map", unit_map), ("catch_error", unit_catch_error),
     ("esp32", unit_esp32), ("arduino", unit_arduino),
@@ -1279,28 +1386,61 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def _send(self, code, body, ctype="text/plain", extra=()):
+        b = body if isinstance(body, bytes) else body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("X-Test", "yes")
+        for k, v in extra:
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(b)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length", "0") or 0)
+        return self.rfile.read(n) if n else b""
+
+    def _hdr_echo(self):
+        return (f"ua={self.headers.get('User-Agent', '')} "
+                f"auth={self.headers.get('X-Auth', '')} "
+                f"ct={self.headers.get('Content-Type', '')}")
+
     def do_GET(self):
         if self.path.startswith("/missing"):
-            body = b"missing"
-            self.send_response(404)
+            self._send(404, "missing")
         elif self.path.startswith("/echo/"):
-            body = f"body-{self.path.split('/')[-1]}".encode()
-            self.send_response(200)
+            self._send(200, f"body-{self.path.split('/')[-1]}")
+        elif self.path.startswith("/json"):
+            self._send(200, '{"name": "Ada", "age": 36}', "application/json")
+        elif self.path.startswith("/query"):
+            self._send(200, self.path.split("?", 1)[1] if "?" in self.path else "")
+        elif self.path.startswith("/hdr"):
+            self._send(200, self._hdr_echo())
+        elif self.path.startswith("/redir"):
+            self._send(302, "", extra=[("Location", "/echo/9")])
         else:
-            body = b"root"
-            self.send_response(200)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+            self._send(200, "root")
 
     def do_POST(self):
-        n = int(self.headers.get("Content-Length", "0"))
-        data = self.rfile.read(n)
-        body = b"posted:" + data
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        data = self._body()
+        if self.path.startswith("/hdr"):
+            self._send(200, self._hdr_echo())
+        else:
+            self._send(200, b"posted:" + data)
+
+    def do_PUT(self):
+        self._send(200, b"put:" + self._body())
+
+    def do_PATCH(self):
+        self._send(200, b"patch:" + self._body())
+
+    def do_DELETE(self):
+        self._send(200, b"delete:" + self._body())
+
+    def do_HEAD(self):
+        self._send(200, "head-body")
 
 
 def main():

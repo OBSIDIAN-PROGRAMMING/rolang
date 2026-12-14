@@ -13,6 +13,7 @@ rolang::import::<hashit>
 rolang::import::<json>
 rolang::import::<thread/multiproc/asyncio>
 rolang::import::<time>
+rolang::import::<request>
 rolang::mod::<code>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
@@ -117,6 +118,15 @@ build-> sock_demo() {
         close;
       }
     }
+  }
+}
+
+// Request demo (defined, not called: runnable version is request.ro).
+build-> request_demo() {
+    request get "https://example.com" with timeout 10 as reply;
+    prt_("status={} ok={} len={}", reply.status_code, reply.ok, reply.content_length);
+    let r := request_post("https://example.com/submit", "hello");
+    prt_("posted={}", r.status_code);
   }
 }
 
@@ -350,7 +360,7 @@ stack->main() {
     // --- linux: run a command ---
     ex_cmd = ["echo", "ran via ex_cmd"];
 
-    // --- CLI + GUI + socket: demos above (runnable: cli.ro, gui.ro, socket.ro) ---
+    // --- CLI + GUI + socket + request: demos above (runnable: cli.ro, gui.ro, socket.ro, request.ro) ---
 
     hp -= 25;
 

@@ -1,0 +1,248 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut s: i64 = 0;
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+    if true {
+        s += 1;
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    prt_("s={}", s);
+}
+}

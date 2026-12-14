@@ -1,0 +1,15 @@
+rolang::import::<quickprt>
+stack->main() {
+    let mut parts: [string] = [];
+    for i in 0..300000 {
+        parts.push(sprint("{:08}|{:x}|{:.2}|{}", i, i, i * 0.5, i));
+      }
+    }
+    let mut t: i64 = 0;
+    for p in parts {
+        t += p.len;
+      }
+    }
+    prt_("t={}", t);
+  }
+}

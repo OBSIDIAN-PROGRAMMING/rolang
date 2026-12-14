@@ -1,9 +1,9 @@
 // grand_tour.ro -- every RoLang import and mod in one English-style program.
 //
-// Imports (25): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
+// Imports (26): quickprt, errors, io, linux, CLI, GUI, socket, filesys,
 // ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time,
-// wifi, blues, regex, compress, http, uuid, map, backend, catch_error,
-// nmap.
+// wifi, blues, regex, compress, http, request, uuid, map, backend,
+// catch_error, nmap.
 // Mods (7): esp32, arduino, raspberrypi, flipper, code, colorgirl, web_dev.
 //
 // Run it:  ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 rolang run examples/grand_tour.ro
@@ -30,6 +30,7 @@ rolang::import::<blues>
 rolang::import::<regex>
 rolang::import::<compress>
 rolang::import::<http>
+rolang::import::<request>
 rolang::import::<uuid>
 rolang::import::<map>
 rolang::import::<backend>
@@ -61,6 +62,16 @@ build-> echo_server() -> i64 {
         close;
       }
     }
+    return 0;
+  }
+}
+
+build-> tour_hello() -> void {
+    reply_text(200, "hello from the tour backend");
+  }
+}
+build-> tour_serve(app: i64, port: i64) -> i64 {
+    serve_requests(app, port, 2);
     return 0;
   }
 }
@@ -236,6 +247,21 @@ stack->main() {
     let page := http_get("file://" + here + "/grand_tour_http.txt");
     prt_("http wrote={} body={}", wrote_http.ok, page.trim());
     delete_file("grand_tour_http.txt");
+
+    prt_("== request (own backend, loopback) ==");
+    let tour_app = create_backend();
+    on_get(tour_app, "/hello", tour_hello);
+    start thread tour_serve(tour_app, 24994) as tour_srv;
+    for i in 0..50 {
+        probe "127.0.0.1:24994" as tour_up;
+        if tour_up { break; }}
+        sleep for 100 milliseconds;
+      }
+    }
+    request get "http://127.0.0.1:24994/hello" as tour_reply;
+    let tour_r2 := request_get("http://127.0.0.1:24994/hello");
+    prt_("request stmt {} {} fn {} {}", tour_reply.status_code, tour_reply.text, tour_r2.status_code, tour_r2.ok);
+    wait for tour_srv;
 
     prt_("== socket ==");
     start thread echo_server() as srv;

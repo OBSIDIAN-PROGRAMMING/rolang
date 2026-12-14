@@ -146,7 +146,7 @@
 ] @keyword
 
 ((identifier) @keyword
- (#match? @keyword "^(color_[a-z_]+|style_[a-z_]+|close|accept|hostname|name_and_start_wifi|name_and_start_blues|start_wifi_hotspot|stop_wifi_hotspot|wifi_hotspot_active|set_bluetooth_discoverable|bluetooth_name|create_password|regex_match|regex_find|regex_groups|compressed|decompressed|http_get|http_post|http_status|make_uuid|make_map|map_put|map_get|map_get_or|map_has|map_delete|map_len|map_keys|catch_error|end_catch|sprint|byte_len|byte_at|find_byte|byte_slice|counter|nanoseconds|barrier|queue|subghz|rfid|nfc|mifare|infrared|ibutton|badusb|terminal|ssh|wireguard|openvpn|ikev2|hotspot|nvme|sdr|cellular|satellite|kodi|plex)$"))
+ (#match? @keyword "^(color_[a-z_]+|style_[a-z_]+|close|accept|hostname|name_and_start_wifi|name_and_start_blues|start_wifi_hotspot|stop_wifi_hotspot|wifi_hotspot_active|set_bluetooth_discoverable|bluetooth_name|create_password|regex_match|regex_find|regex_groups|compressed|decompressed|http_get|http_post|http_status|request_get|request_post|request_put|request_patch|request_delete|request_head|request_send|make_session|session_header|session_timeout|session_get|session_post|session_put|session_patch|session_delete|session_head|session_send|make_uuid|make_map|map_put|map_get|map_get_or|map_has|map_delete|map_len|map_keys|catch_error|end_catch|sprint|byte_len|byte_at|find_byte|byte_slice|counter|nanoseconds|barrier|queue|subghz|rfid|nfc|mifare|infrared|ibutton|badusb|terminal|ssh|wireguard|openvpn|ikev2|hotspot|nvme|sdr|cellular|satellite|kodi|plex)$"))
 
 [
   "rolang::import::<"

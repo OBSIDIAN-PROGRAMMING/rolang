@@ -1,0 +1,12 @@
+rolang::import::<quickprt>
+rolang::import::<linux>
+stack->main() {
+    let cmd := ["/bin/true"];
+    let mut s: i64 = 0;
+    for i in 0..500 {
+        s += ex_cmd(cmd);
+      }
+    }
+    prt_("s={}", s);
+  }
+}

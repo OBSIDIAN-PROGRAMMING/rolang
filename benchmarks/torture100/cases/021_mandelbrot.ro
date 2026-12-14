@@ -1,0 +1,26 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut total: i64 = 0;
+    for y in 0..350 {
+        for x in 0..350 {
+            let cx: f64 = x * 3.5 / 350.0 - 2.5;
+            let cy: f64 = y * 3.5 / 350.0 - 1.75;
+            let mut zx: f64 = 0.0;
+            let mut zy: f64 = 0.0;
+            let mut iter: i64 = 0;
+            while zx * zx + zy * zy <= 4.0 && iter < 120 {
+                let nx: f64 = zx * zx - zy * zy + cx;
+                zy = 2.0 * zx * zy + cy;
+                zx = nx;
+                iter++;
+              }
+            }
+            total += iter;
+          }
+        }
+      }
+    }
+    prt_("total={}", total);
+}
+}

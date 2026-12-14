@@ -152,7 +152,7 @@ Latest full run: 100/100 pass, slowest interpreted case 1.84 s.
 [`importrace/`](importrace/) races one workload per language feature
 against C, Go, Rust and Python equivalents (standard library only,
 byte-identical output required) and counts consecutive wins across
-all matchups — target 1000 in a row with zero losses
-(`python3 benchmarks/importrace/run_importrace.py`). See its README
+all matchups — **1000/1000 achieved** (zero losses, 40 matchups;
+`python3 benchmarks/importrace/run_importrace.py`). See its README
 for coverage and documented exclusions (hardware-bound, external
 binary, compile-time-only, and simulated-device features).

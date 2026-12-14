@@ -1,0 +1,27 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut sum: i64 = 0;
+    let mut cnt: i64 = 0;
+    for n in 2..5001 {
+        let mut prime: bool = true;
+        let mut d: i64 = 2;
+        while d * d <= n {
+            if n % d == 0 {
+                prime = false;
+                d = n;
+              }
+            }
+            d++;
+          }
+        }
+        if prime {
+            cnt++;
+            sum += n;
+          }
+        }
+      }
+    }
+    prt_("cnt={} sum={}", cnt, sum);
+}
+}

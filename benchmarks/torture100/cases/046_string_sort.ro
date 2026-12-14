@@ -1,0 +1,17 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut xs: [string] = [];
+    for i in 0..3000 {
+        xs.push(sprint("v{}", (i * 7919) % 100000));
+      }
+    }
+    xs.sort();
+    let mut t: i64 = 0;
+    for i in 0..xs.len {
+        t += xs[i].len + ord(xs[i][0]);
+      }
+    }
+    prt_("t={} first={} last={}", t, xs[0], xs[xs.len - 1]);
+}
+}

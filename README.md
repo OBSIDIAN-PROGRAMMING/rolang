@@ -1,7 +1,7 @@
 # ![RoLang icon](assets/rolang.svg) RoLang
 
 A tiny programming language **built in C**, mixing the best syntax of
-**C, Rust and Go** — with just **twenty-five imports** in the whole language:
+**C, Rust and Go** — with just **twenty-seven imports** in the whole language:
 
 ```ro
 rolang::import::<quickprt>  // enables prt_ printing
@@ -24,6 +24,8 @@ rolang::import::<blues>      // enables name_and_start_blues(name) — this mach
 rolang::import::<regex>      // enables regex_match/regex_find/regex_groups (POSIX ERE)
 rolang::import::<compress>   // enables compressed/decompressed (zlib, base64 text)
 rolang::import::<http>       // enables http_get/http_post/http_status (libcurl)
+rolang::import::<request>    // enables request get/post/... statements, request_get/make_session and response values (Python requests)
+rolang::import::<data_file_system> // enables load table/make table/summarize/chart statements (tables, stats, models)
 rolang::import::<uuid>       // enables make_uuid()
 rolang::import::<map>        // enables make_map/map_put/map_get/map_keys and friends
 rolang::import::<backend>    // enables REST servers + microservice clients: create_backend/on_get/listen_on/request_*/reply_*
@@ -405,6 +407,16 @@ And with `rolang::import::<time>` you tell time in English —
 `sleep for 200 milliseconds;` — see
 [`examples/time.ro`](examples/time.ro).
 
+And with `rolang::import::<request>` you fetch the web like
+Python's `requests`, in English — `request get "https://..."`
+`with param "page" "2"` `with header "Accept" "application/json"`
+`with timeout 10 as reply;`, `request post "..." with json "..." as r;`,
+plus typed calls (`request_get(url)`, `make_session()` with
+`session_header`/`session_timeout`/`session_get`) returning a
+`response` value you read with `r.status_code`, `r.ok`, `r.text`,
+`r.url`, `r.json()` and `r.header("Content-Type")` — see
+[`examples/request.ro`](examples/request.ro).
+
 Mods are broader than imports: `rolang::mod::<esp32>`,
 `rolang::mod::<arduino>` and `rolang::mod::<raspberrypi>` bring in
 device blocks for programming those boards in English — pins, PWM,
@@ -644,7 +656,7 @@ $ cat bad.ro
 rolang::import::<fmt>
 stack->main() {}
 $ rolang run bad.ro
-bad.ro:1: error: unknown import 'fmt': RoLang has twenty-five imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map, backend, catch_error and nmap (write: rolang::import::<quickprt>, rolang::import::<errors>, rolang::import::<io>, rolang::import::<linux>, rolang::import::<CLI>, rolang::import::<GUI>, rolang::import::<socket>, rolang::import::<filesys>, rolang::import::<ai>, rolang::import::<sql>, rolang::import::<systemproc>, rolang::import::<hashit>, rolang::import::<json>, rolang::import::<thread/multiproc/asyncio>, rolang::import::<time>, rolang::import::<wifi>, rolang::import::<blues>, rolang::import::<regex>, rolang::import::<compress>, rolang::import::<http>, rolang::import::<uuid>, rolang::import::<map>, rolang::import::<backend>, rolang::import::<catch_error> and/or rolang::import::<nmap>)
+bad.ro:1: error: unknown import 'fmt': RoLang has twenty-seven imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, uuid, map, backend, catch_error, nmap and data_file_system (write: rolang::import::<quickprt>, rolang::import::<errors>, rolang::import::<io>, rolang::import::<linux>, rolang::import::<CLI>, rolang::import::<GUI>, rolang::import::<socket>, rolang::import::<filesys>, rolang::import::<ai>, rolang::import::<sql>, rolang::import::<systemproc>, rolang::import::<hashit>, rolang::import::<json>, rolang::import::<thread/multiproc/asyncio>, rolang::import::<time>, rolang::import::<wifi>, rolang::import::<blues>, rolang::import::<regex>, rolang::import::<compress>, rolang::import::<http>, rolang::import::<request>, rolang::import::<uuid>, rolang::import::<map>, rolang::import::<backend>, rolang::import::<catch_error>, rolang::import::<nmap> and/or rolang::import::<data_file_system>)
 ```
 
 ## Neovim support
@@ -793,7 +805,7 @@ carry the same recursion-depth guard as the interpreter.
 - Smaller tooling polish next: incremental LSP sync, REPL ergonomics
 - ~~A native code generator (compile `.ro` to a standalone binary instead
   of interpreting)~~ (done in 0.5.0 — `rolang compile`, via C transpilation)
-~~More imports~~ (done — twenty-five imports and seven mods now, each small
+~~More imports~~ (done — twenty-seven imports and seven mods now, each small
   and focused; see above)
 - More imports — maybe, later: each new import stays small and focused.
   prt_ may grow more formatting helpers instead.

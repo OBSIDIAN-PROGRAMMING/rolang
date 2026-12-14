@@ -1,0 +1,14 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let s := "abcdefghij".repeat(2000);
+    let mut t: i64 = 0;
+    for i in 0..100000 {
+        let k: i64 = i % 19990;
+        let p := s[k..k + 8];
+        t += p.len + ord(p[0]);
+      }
+    }
+    prt_("t={}", t);
+}
+}

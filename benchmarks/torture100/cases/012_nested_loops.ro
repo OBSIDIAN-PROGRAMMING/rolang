@@ -1,0 +1,14 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut s: i64 = 0;
+    for i in 0..1500 {
+        for j in 0..1500 {
+            s += (i * 31 + j * 17) % 1000;
+          }
+        }
+      }
+    }
+    prt_("s={}", s);
+}
+}

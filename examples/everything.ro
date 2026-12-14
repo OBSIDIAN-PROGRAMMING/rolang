@@ -1,10 +1,10 @@
 // everything.ro -- EVERYTHING RoLang can do, in one program.
 //
-// Imports (all twenty-four: quickprt, errors, io, linux, CLI, GUI,
+// Imports (18 of the 27: quickprt, errors, io, linux, CLI, GUI,
 // socket, filesys, ai, sql, systemproc, hashit, json,
-// thread/multiproc/asyncio, time, wifi, blues, regex, compress, http,
-// uuid, map, backend, catch_error) and mods (code, esp32, arduino,
-// raspberrypi, flipper, colorgirl, web_dev); functions, classes + build->class,
+// thread/multiproc/asyncio, time, wifi, blues, request) and mods
+// (6 of the 7: code, esp32, arduino, raspberrypi, flipper, web_dev);
+// functions, classes + build->class,
 // generics (interfaces, bounds, generic methods), closures, enums +
 // consultate::, arrays, strings, loops in all forms, defer,
 // Result + `?` propagation, io builtins, linux execution, CLI blocks,
@@ -31,6 +31,7 @@ rolang::import::<thread/multiproc/asyncio>
 rolang::import::<time>
 rolang::import::<wifi>
 rolang::import::<blues>
+rolang::import::<request>
 rolang::mod::<code>
 rolang::mod::<esp32>
 rolang::mod::<arduino>
@@ -209,6 +210,19 @@ build-> socket_probe_demo() {
         close;
       }
     }
+  }
+}
+
+// Request demo (defined, not called: runnable version is request.ro).
+build-> request_demo() {
+    request get "https://api.example.com/users" with param "page" "2" with header "Accept" "application/json" with timeout 10 as reply;
+    prt_("status={} ok={}", reply.status_code, reply.ok);
+    let s := make_session();
+    session_header(s, "Authorization", "Bearer token123");
+    let r := session_get(s, "https://api.example.com/me");
+    prt_("me={} len={}", r.status_code, r.content_length);
+    request post "https://api.example.com/users" with json "{\"name\": \"Ada\"}" as created;
+    prt_("created={}", created.status_code);
   }
 }
 

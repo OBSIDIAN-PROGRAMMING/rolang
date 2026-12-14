@@ -1,0 +1,17 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut i: i64 = 0;
+    let mut s: i64 = 0;
+    while i < 5000000 && s < 9000000000000000000 {
+        s += (i * 31) % 1000 - 500;
+        if i % 977 == 0 {
+            s += 1000;
+          }
+        }
+        i++;
+      }
+    }
+    prt_("s={} i={}", s, i);
+}
+}

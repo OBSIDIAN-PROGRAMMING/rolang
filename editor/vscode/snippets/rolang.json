@@ -107,6 +107,14 @@
       "}"
     ]
   },
+  "Request (English)": {
+    "prefix": "reqget",
+    "description": "request get \"https://...\" as reply; (needs rolang::import::<request>)",
+    "body": [
+      "request get \"${1:https://example.com}\" as ${2:reply};",
+      "\tprt_(\"status={}\", $2.status_code);"
+    ]
+  },
   "Colored print": {
     "prefix": "color",
     "description": "colorgirl: print text in a color (needs rolang::mod::<colorgirl>)",

@@ -1,0 +1,15 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut a: i8 = 100;
+    let mut b: u16 = 60000;
+    let mut c: u32 = 4000000000;
+    for i in 0..10000 {
+        a += 7;
+        b += 1234;
+        c += 999999937;
+      }
+    }
+    prt_("a={} b={} c={}", a, b, c);
+}
+}

@@ -1,0 +1,16 @@
+rolang::import::<quickprt>
+rolang::import::<regex>
+
+stack->main() {
+    let text := "abc123def456ghi";
+    let mut hits: i64 = 0;
+    for i in 0..100000 {
+        if regex_match(text, "[0-9]+") {
+            hits++;
+          }
+        }
+      }
+    }
+    prt_("hits={}", hits);
+}
+}

@@ -1,0 +1,22 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut total: i64 = 0;
+    for n0 in 1..30001 {
+        let mut n: i64 = n0;
+        while n > 1 {
+            if n % 2 == 0 {
+                n = n / 2;
+              }
+            } else {
+                n = 3 * n + 1;
+              }
+            }
+            total++;
+          }
+        }
+      }
+    }
+    prt_("total={}", total);
+}
+}

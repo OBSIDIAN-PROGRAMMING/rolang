@@ -1,0 +1,35 @@
+rolang::import::<quickprt>
+
+class P {
+    x: i64;
+    y: i64;
+  }
+}
+build->class P {
+    build-> dist2(self) -> i64 {
+        return self.x * self.x + self.y * self.y;
+      }
+    }
+  }
+}
+
+stack->main() {
+    let p := P(1, 2);
+    let p2 := p;
+    let q := P(1, 2);
+    let mut same: i64 = 0;
+    let mut diff: i64 = 0;
+    for i in 0..1000000 {
+        if p == p2 {
+            same++;
+          }
+        }
+        if p != q {
+            diff++;
+          }
+        }
+      }
+    }
+    prt_("same={} diff={}", same, diff);
+}
+}

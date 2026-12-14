@@ -1,0 +1,42 @@
+rolang::import::<quickprt>
+rolang::mod::<code>
+rolang::mod::<web_dev>
+build-> html() -> code {
+    start_coding("html") {
+        <h1 id="title">Hello from RoLang</h1>
+        <button id="btn">Click me</button>
+        <p id="msg">not clicked yet</p>
+    }
+    end_code();
+  }
+}
+build-> css() -> code {
+    start_coding("css") {
+        #title { color: #e07a2f; }
+        #btn { background: #2f7de0; color: #fff; }
+    }
+    end_code();
+  }
+}
+build-> javascript() -> code {
+    start_coding("javascript") {
+        document.getElementById("btn").addEventListener("click", () => {
+            document.getElementById("msg").textContent = "clicked!";
+        });
+    }
+    end_code();
+  }
+}
+stack->main() {
+    let page_html := html();
+    let page_css := css();
+    let page_js := javascript();
+    let mut t: i64 = 0;
+    for i in 0..100000 {
+        let page := build_web_page(page_html, page_css, page_js);
+        t += page.len;
+      }
+    }
+    prt_("t={}", t);
+  }
+}

@@ -1,0 +1,40 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut xs: [i64] = [];
+    for i in 0..262144 {
+        xs.push(0);
+      }
+    }
+    let mut inserted: i64 = 0;
+    for i in 0..50000 {
+        let k: i64 = (i * 2654435761) % 900000 + 1;
+        let mut idx: i64 = (k * 2654435761) % 262144;
+        while xs[idx] != 0 && xs[idx] != k {
+            idx = (idx + 1) % 262144;
+          }
+        }
+        if xs[idx] == 0 {
+            xs[idx] = k;
+            inserted++;
+          }
+        }
+      }
+    }
+    let mut found: i64 = 0;
+    for i in 0..50000 {
+        let k: i64 = (i * 2654435761) % 900000 + 1;
+        let mut idx: i64 = (k * 2654435761) % 262144;
+        while xs[idx] != 0 && xs[idx] != k {
+            idx = (idx + 1) % 262144;
+          }
+        }
+        if xs[idx] == k {
+            found++;
+          }
+        }
+      }
+    }
+    prt_("inserted={} found={}", inserted, found);
+}
+}

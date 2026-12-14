@@ -1,0 +1,11 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut acc: f64 = 0.0;
+    for i in 0..1000000 {
+        acc += (i * 1.0) / 3.0 + (i % 7);
+      }
+    }
+    prt_("acc={:.4}", acc);
+}
+}

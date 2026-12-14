@@ -1,0 +1,27 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let half := "abcba".repeat(2000);
+    let mut rev := "";
+    let mut i: i64 = half.len - 1;
+    while i >= 0 {
+        rev += chr(ord(half[i]));
+        i--;
+      }
+    }
+    let pal := half + rev;
+    let mut bad: i64 = 0;
+    let mut lo: i64 = 0;
+    let mut hi: i64 = pal.len - 1;
+    while lo < hi {
+        if pal[lo] != pal[hi] {
+            bad++;
+          }
+        }
+        lo++;
+        hi--;
+      }
+    }
+    prt_("bad={} len={}", bad, pal.len);
+}
+}

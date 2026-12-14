@@ -1,0 +1,33 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut a: [[i64]] = [];
+    let mut b: [[i64]] = [];
+    for i in 0..160 {
+        let mut ra: [i64] = [];
+        let mut rb: [i64] = [];
+        for j in 0..160 {
+            ra.push(i + j);
+            rb.push(j * 2 - i);
+          }
+        }
+        a.push(ra);
+        b.push(rb);
+      }
+    }
+    let mut s: i64 = 0;
+    for i in 0..160 {
+        for k in 0..160 {
+            let mut acc: i64 = 0;
+            for j in 0..160 {
+                acc += a[i][j] * b[j][k];
+              }
+            }
+            s += acc % 97;
+          }
+        }
+      }
+    }
+    prt_("s={}", s);
+}
+}

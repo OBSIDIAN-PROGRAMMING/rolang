@@ -1,0 +1,12 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut t: i64 = 0;
+    for i in 0..100000 {
+        let s := sprint("{:08}|{:x}|{:b}|{:.2}", i, i, i, i * 0.5);
+        t += s.len;
+      }
+    }
+    prt_("t={}", t);
+}
+}

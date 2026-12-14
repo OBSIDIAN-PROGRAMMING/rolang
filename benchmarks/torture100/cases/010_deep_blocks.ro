@@ -1,0 +1,508 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut s: i64 = 0;
+    {
+        let mut t0: i64 = 0;
+        s += t0;
+    {
+        let mut t1: i64 = 1;
+        s += t1;
+    {
+        let mut t2: i64 = 2;
+        s += t2;
+    {
+        let mut t3: i64 = 3;
+        s += t3;
+    {
+        let mut t4: i64 = 4;
+        s += t4;
+    {
+        let mut t5: i64 = 5;
+        s += t5;
+    {
+        let mut t6: i64 = 6;
+        s += t6;
+    {
+        let mut t7: i64 = 7;
+        s += t7;
+    {
+        let mut t8: i64 = 8;
+        s += t8;
+    {
+        let mut t9: i64 = 9;
+        s += t9;
+    {
+        let mut t10: i64 = 10;
+        s += t10;
+    {
+        let mut t11: i64 = 11;
+        s += t11;
+    {
+        let mut t12: i64 = 12;
+        s += t12;
+    {
+        let mut t13: i64 = 13;
+        s += t13;
+    {
+        let mut t14: i64 = 14;
+        s += t14;
+    {
+        let mut t15: i64 = 15;
+        s += t15;
+    {
+        let mut t16: i64 = 16;
+        s += t16;
+    {
+        let mut t17: i64 = 17;
+        s += t17;
+    {
+        let mut t18: i64 = 18;
+        s += t18;
+    {
+        let mut t19: i64 = 19;
+        s += t19;
+    {
+        let mut t20: i64 = 20;
+        s += t20;
+    {
+        let mut t21: i64 = 21;
+        s += t21;
+    {
+        let mut t22: i64 = 22;
+        s += t22;
+    {
+        let mut t23: i64 = 23;
+        s += t23;
+    {
+        let mut t24: i64 = 24;
+        s += t24;
+    {
+        let mut t25: i64 = 25;
+        s += t25;
+    {
+        let mut t26: i64 = 26;
+        s += t26;
+    {
+        let mut t27: i64 = 27;
+        s += t27;
+    {
+        let mut t28: i64 = 28;
+        s += t28;
+    {
+        let mut t29: i64 = 29;
+        s += t29;
+    {
+        let mut t30: i64 = 30;
+        s += t30;
+    {
+        let mut t31: i64 = 31;
+        s += t31;
+    {
+        let mut t32: i64 = 32;
+        s += t32;
+    {
+        let mut t33: i64 = 33;
+        s += t33;
+    {
+        let mut t34: i64 = 34;
+        s += t34;
+    {
+        let mut t35: i64 = 35;
+        s += t35;
+    {
+        let mut t36: i64 = 36;
+        s += t36;
+    {
+        let mut t37: i64 = 37;
+        s += t37;
+    {
+        let mut t38: i64 = 38;
+        s += t38;
+    {
+        let mut t39: i64 = 39;
+        s += t39;
+    {
+        let mut t40: i64 = 40;
+        s += t40;
+    {
+        let mut t41: i64 = 41;
+        s += t41;
+    {
+        let mut t42: i64 = 42;
+        s += t42;
+    {
+        let mut t43: i64 = 43;
+        s += t43;
+    {
+        let mut t44: i64 = 44;
+        s += t44;
+    {
+        let mut t45: i64 = 45;
+        s += t45;
+    {
+        let mut t46: i64 = 46;
+        s += t46;
+    {
+        let mut t47: i64 = 47;
+        s += t47;
+    {
+        let mut t48: i64 = 48;
+        s += t48;
+    {
+        let mut t49: i64 = 49;
+        s += t49;
+    {
+        let mut t50: i64 = 50;
+        s += t50;
+    {
+        let mut t51: i64 = 51;
+        s += t51;
+    {
+        let mut t52: i64 = 52;
+        s += t52;
+    {
+        let mut t53: i64 = 53;
+        s += t53;
+    {
+        let mut t54: i64 = 54;
+        s += t54;
+    {
+        let mut t55: i64 = 55;
+        s += t55;
+    {
+        let mut t56: i64 = 56;
+        s += t56;
+    {
+        let mut t57: i64 = 57;
+        s += t57;
+    {
+        let mut t58: i64 = 58;
+        s += t58;
+    {
+        let mut t59: i64 = 59;
+        s += t59;
+    {
+        let mut t60: i64 = 60;
+        s += t60;
+    {
+        let mut t61: i64 = 61;
+        s += t61;
+    {
+        let mut t62: i64 = 62;
+        s += t62;
+    {
+        let mut t63: i64 = 63;
+        s += t63;
+    {
+        let mut t64: i64 = 64;
+        s += t64;
+    {
+        let mut t65: i64 = 65;
+        s += t65;
+    {
+        let mut t66: i64 = 66;
+        s += t66;
+    {
+        let mut t67: i64 = 67;
+        s += t67;
+    {
+        let mut t68: i64 = 68;
+        s += t68;
+    {
+        let mut t69: i64 = 69;
+        s += t69;
+    {
+        let mut t70: i64 = 70;
+        s += t70;
+    {
+        let mut t71: i64 = 71;
+        s += t71;
+    {
+        let mut t72: i64 = 72;
+        s += t72;
+    {
+        let mut t73: i64 = 73;
+        s += t73;
+    {
+        let mut t74: i64 = 74;
+        s += t74;
+    {
+        let mut t75: i64 = 75;
+        s += t75;
+    {
+        let mut t76: i64 = 76;
+        s += t76;
+    {
+        let mut t77: i64 = 77;
+        s += t77;
+    {
+        let mut t78: i64 = 78;
+        s += t78;
+    {
+        let mut t79: i64 = 79;
+        s += t79;
+    {
+        let mut t80: i64 = 80;
+        s += t80;
+    {
+        let mut t81: i64 = 81;
+        s += t81;
+    {
+        let mut t82: i64 = 82;
+        s += t82;
+    {
+        let mut t83: i64 = 83;
+        s += t83;
+    {
+        let mut t84: i64 = 84;
+        s += t84;
+    {
+        let mut t85: i64 = 85;
+        s += t85;
+    {
+        let mut t86: i64 = 86;
+        s += t86;
+    {
+        let mut t87: i64 = 87;
+        s += t87;
+    {
+        let mut t88: i64 = 88;
+        s += t88;
+    {
+        let mut t89: i64 = 89;
+        s += t89;
+    {
+        let mut t90: i64 = 90;
+        s += t90;
+    {
+        let mut t91: i64 = 91;
+        s += t91;
+    {
+        let mut t92: i64 = 92;
+        s += t92;
+    {
+        let mut t93: i64 = 93;
+        s += t93;
+    {
+        let mut t94: i64 = 94;
+        s += t94;
+    {
+        let mut t95: i64 = 95;
+        s += t95;
+    {
+        let mut t96: i64 = 96;
+        s += t96;
+    {
+        let mut t97: i64 = 97;
+        s += t97;
+    {
+        let mut t98: i64 = 98;
+        s += t98;
+    {
+        let mut t99: i64 = 99;
+        s += t99;
+        s += 1;
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    prt_("s={}", s);
+}
+}

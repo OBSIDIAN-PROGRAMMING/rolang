@@ -1,0 +1,21 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut v: [f64] = [];
+    for i in 0..250 {
+        v.push(i * 0.5);
+      }
+    }
+    let mut total: f64 = 0.0;
+    for i in 0..250 {
+        let mut row: f64 = 0.0;
+        for j in 0..250 {
+            row += v[j] * (i - j) * 0.001;
+          }
+        }
+        total += row;
+      }
+    }
+    prt_("total={:.4}", total);
+}
+}

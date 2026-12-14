@@ -1,0 +1,34 @@
+rolang::import::<quickprt>
+
+class P {
+    x: i64;
+    y: i64;
+  }
+}
+build->class P {
+    build-> dist2(self) -> i64 {
+        return self.x * self.x + self.y * self.y;
+      }
+    }
+  }
+}
+
+stack->main() {
+    let mut pts: [P] = [];
+    for i in 0..50000 {
+        pts.push(P(i % 1000, i % 997));
+      }
+    }
+    let mut s1: i64 = 0;
+    for i in 0..pts.len {
+        s1 += pts[i].dist2();
+      }
+    }
+    let mut s2: i64 = 0;
+    for p in pts {
+        s2 += p.dist2();
+      }
+    }
+    prt_("s1={} s2={}", s1, s2);
+}
+}

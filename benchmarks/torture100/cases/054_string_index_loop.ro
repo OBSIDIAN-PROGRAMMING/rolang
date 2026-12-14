@@ -1,0 +1,16 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut s := "";
+    for i in 0..5000 {
+        s += "abcdefghij";
+      }
+    }
+    let mut t: i64 = 0;
+    for i in 0..s.len {
+        t += ord(s[i]);
+      }
+    }
+    prt_("t={} len={}", t, s.len);
+}
+}

@@ -1,0 +1,14 @@
+rolang::import::<quickprt>
+
+build-> apply(f: (i64) -> i64, x: i64) -> i64 { return f(x); }}
+build-> twice(f: (i64) -> i64, x: i64) -> i64 { return f(f(x)); }}
+stack->main() {
+    let add := |x: i64| -> i64 { return x + 3; }};
+    let mut s: i64 = 0;
+    for i in 0..200000 {
+        s += twice(add, i % 1000) + apply(add, 1);
+      }
+    }
+    prt_("s={}", s);
+}
+}

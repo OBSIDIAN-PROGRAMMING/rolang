@@ -1,0 +1,14 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut s: i64 = 0;
+    for i in 0..3000000 {
+        if i % 2 == 0 && i % 3 == 0 || i % 5 == 0 && i % 7 == 0 {
+            s++;
+          }
+        }
+      }
+    }
+    prt_("s={}", s);
+}
+}

@@ -1,0 +1,18 @@
+rolang::import::<quickprt>
+rolang::import::<filesys>
+rolang::import::<systemproc>
+stack->main() {
+    arguments as args;
+    list_files(args[0]) as names;
+    let mut t: i64 = 0;
+    for rep in 0..8 {
+        for n in names {
+            read_text(args[0] + "/" + n) as content;
+            t += content.len;
+          }
+        }
+      }
+    }
+    prt_("t={} n={}", t, names.len);
+  }
+}

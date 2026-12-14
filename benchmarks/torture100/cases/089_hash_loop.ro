@@ -1,0 +1,14 @@
+rolang::import::<quickprt>
+rolang::import::<hashit>
+
+stack->main() {
+    let big := "x".repeat(1000);
+    let mut t: i64 = 0;
+    for i in 0..3000 {
+        hash "sha256" of big as h;
+        t += h.len + ord(h[0]);
+      }
+    }
+    prt_("t={}", t);
+}
+}

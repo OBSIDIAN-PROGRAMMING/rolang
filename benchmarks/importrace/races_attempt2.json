@@ -1,0 +1,2150 @@
+{
+ "target": 1000,
+ "reps_per_race": 5,
+ "races": [
+  {
+   "race": 1,
+   "feature": "quickprt",
+   "rival": "C",
+   "win": true,
+   "streak_after": 1,
+   "rolang_s": 0.0723,
+   "rival_s": 0.1744
+  },
+  {
+   "race": 2,
+   "feature": "quickprt",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 2,
+   "rolang_s": 0.0722,
+   "rival_s": 0.1557
+  },
+  {
+   "race": 3,
+   "feature": "quickprt",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 3,
+   "rolang_s": 0.0718,
+   "rival_s": 0.3856
+  },
+  {
+   "race": 4,
+   "feature": "errors",
+   "rival": "C",
+   "win": true,
+   "streak_after": 4,
+   "rolang_s": 0.1076,
+   "rival_s": 0.1249
+  },
+  {
+   "race": 5,
+   "feature": "errors",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 5,
+   "rolang_s": 0.1075,
+   "rival_s": 0.1583
+  },
+  {
+   "race": 6,
+   "feature": "errors",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 6,
+   "rolang_s": 0.1085,
+   "rival_s": 0.4925
+  },
+  {
+   "race": 7,
+   "feature": "errors",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 7,
+   "rolang_s": 0.1067,
+   "rival_s": 0.3669
+  },
+  {
+   "race": 8,
+   "feature": "io",
+   "rival": "C",
+   "win": true,
+   "streak_after": 8,
+   "rolang_s": 0.0234,
+   "rival_s": 0.0417
+  },
+  {
+   "race": 9,
+   "feature": "io",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 9,
+   "rolang_s": 0.0225,
+   "rival_s": 0.1314
+  },
+  {
+   "race": 10,
+   "feature": "io",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 10,
+   "rolang_s": 0.023,
+   "rival_s": 0.037
+  },
+  {
+   "race": 11,
+   "feature": "io",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 11,
+   "rolang_s": 0.024,
+   "rival_s": 0.7607
+  },
+  {
+   "race": 12,
+   "feature": "cli",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 12,
+   "rolang_s": 0.0023,
+   "rival_s": 0.0027
+  },
+  {
+   "race": 13,
+   "feature": "filesys",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 13,
+   "rolang_s": 0.1098,
+   "rival_s": 0.2576
+  },
+  {
+   "race": 14,
+   "feature": "sql",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 14,
+   "rolang_s": 0.086,
+   "rival_s": 0.1887
+  },
+  {
+   "race": 15,
+   "feature": "systemproc",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 15,
+   "rolang_s": 0.1107,
+   "rival_s": 0.2506
+  },
+  {
+   "race": 16,
+   "feature": "filesys",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 16,
+   "rolang_s": 0.1072,
+   "rival_s": 0.2089
+  },
+  {
+   "race": 17,
+   "feature": "hashit",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 17,
+   "rolang_s": 0.201,
+   "rival_s": 0.3637
+  },
+  {
+   "race": 18,
+   "feature": "hashit",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 18,
+   "rolang_s": 0.2007,
+   "rival_s": 0.4428
+  },
+  {
+   "race": 19,
+   "feature": "hashit",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 19,
+   "rolang_s": 0.2016,
+   "rival_s": 0.3452
+  },
+  {
+   "race": 20,
+   "feature": "hashit",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 20,
+   "rolang_s": 0.2028,
+   "rival_s": 0.4443
+  },
+  {
+   "race": 21,
+   "feature": "json",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 21,
+   "rolang_s": 0.1021,
+   "rival_s": 0.2143
+  },
+  {
+   "race": 22,
+   "feature": "json",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 22,
+   "rolang_s": 0.1014,
+   "rival_s": 0.1394
+  },
+  {
+   "race": 23,
+   "feature": "json",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 23,
+   "rolang_s": 0.1133,
+   "rival_s": 0.6334
+  },
+  {
+   "race": 24,
+   "feature": "json",
+   "rival": "C",
+   "win": true,
+   "streak_after": 24,
+   "rolang_s": 0.1191,
+   "rival_s": 0.4743
+  },
+  {
+   "race": 25,
+   "feature": "time",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 25,
+   "rolang_s": 0.1387,
+   "rival_s": 0.2207
+  },
+  {
+   "race": 26,
+   "feature": "time",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 26,
+   "rolang_s": 0.1462,
+   "rival_s": 0.2848
+  },
+  {
+   "race": 27,
+   "feature": "time",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 27,
+   "rolang_s": 0.1362,
+   "rival_s": 3.6738
+  },
+  {
+   "race": 28,
+   "feature": "time",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 28,
+   "rolang_s": 0.1297,
+   "rival_s": 0.235
+  },
+  {
+   "race": 29,
+   "feature": "regex",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 29,
+   "rolang_s": 0.1738,
+   "rival_s": 0.4838
+  },
+  {
+   "race": 30,
+   "feature": "regex",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 30,
+   "rolang_s": 0.175,
+   "rival_s": 0.46
+  },
+  {
+   "race": 31,
+   "feature": "compress",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 31,
+   "rolang_s": 0.6823,
+   "rival_s": 2.4765
+  },
+  {
+   "race": 32,
+   "feature": "regex",
+   "rival": "C",
+   "win": true,
+   "streak_after": 32,
+   "rolang_s": 0.1708,
+   "rival_s": 0.2034
+  },
+  {
+   "race": 33,
+   "feature": "uuid",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 33,
+   "rolang_s": 0.0913,
+   "rival_s": 0.6245
+  },
+  {
+   "race": 34,
+   "feature": "uuid",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 34,
+   "rolang_s": 0.0977,
+   "rival_s": 3.4929
+  },
+  {
+   "race": 35,
+   "feature": "uuid",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 35,
+   "rolang_s": 0.0975,
+   "rival_s": 3.1033
+  },
+  {
+   "race": 36,
+   "feature": "uuid",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 36,
+   "rolang_s": 0.0918,
+   "rival_s": 3.3647
+  },
+  {
+   "race": 37,
+   "feature": "colorgirl",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 37,
+   "rolang_s": 0.0436,
+   "rival_s": 0.0855
+  },
+  {
+   "race": 38,
+   "feature": "webdev",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 38,
+   "rolang_s": 0.0504,
+   "rival_s": 0.1
+  },
+  {
+   "race": 39,
+   "feature": "arduino",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 39,
+   "rolang_s": 0.0228,
+   "rival_s": 0.0395
+  },
+  {
+   "race": 40,
+   "feature": "http",
+   "rival": "C",
+   "win": true,
+   "streak_after": 40,
+   "rolang_s": 0.1343,
+   "rival_s": 0.2991
+  },
+  {
+   "race": 41,
+   "feature": "arduino",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 41,
+   "rolang_s": 0.0224,
+   "rival_s": 5.7893
+  },
+  {
+   "race": 42,
+   "feature": "quickprt",
+   "rival": "C",
+   "win": true,
+   "streak_after": 42,
+   "rolang_s": 0.0833,
+   "rival_s": 0.2001
+  },
+  {
+   "race": 43,
+   "feature": "quickprt",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 43,
+   "rolang_s": 0.0753,
+   "rival_s": 0.1796
+  },
+  {
+   "race": 44,
+   "feature": "quickprt",
+   "rival": "C",
+   "win": true,
+   "streak_after": 44,
+   "rolang_s": 0.0794,
+   "rival_s": 0.2008
+  },
+  {
+   "race": 45,
+   "feature": "errors",
+   "rival": "C",
+   "win": true,
+   "streak_after": 45,
+   "rolang_s": 0.1088,
+   "rival_s": 0.1302
+  },
+  {
+   "race": 46,
+   "feature": "errors",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 46,
+   "rolang_s": 0.1122,
+   "rival_s": 0.1659
+  },
+  {
+   "race": 47,
+   "feature": "errors",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 47,
+   "rolang_s": 0.1132,
+   "rival_s": 0.5339
+  },
+  {
+   "race": 48,
+   "feature": "arduino",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 48,
+   "rolang_s": 0.0223,
+   "rival_s": 6.5395
+  },
+  {
+   "race": 49,
+   "feature": "io",
+   "rival": "C",
+   "win": true,
+   "streak_after": 49,
+   "rolang_s": 0.0238,
+   "rival_s": 0.0412
+  },
+  {
+   "race": 50,
+   "feature": "io",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 50,
+   "rolang_s": 0.0237,
+   "rival_s": 0.1223
+  },
+  {
+   "race": 51,
+   "feature": "io",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 51,
+   "rolang_s": 0.0219,
+   "rival_s": 0.0358
+  },
+  {
+   "race": 52,
+   "feature": "io",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 52,
+   "rolang_s": 0.0247,
+   "rival_s": 0.1543
+  },
+  {
+   "race": 53,
+   "feature": "filesys",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 53,
+   "rolang_s": 0.1114,
+   "rival_s": 0.224
+  },
+  {
+   "race": 54,
+   "feature": "filesys",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 54,
+   "rolang_s": 0.1081,
+   "rival_s": 0.2511
+  },
+  {
+   "race": 55,
+   "feature": "sql",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 55,
+   "rolang_s": 0.0836,
+   "rival_s": 0.187
+  },
+  {
+   "race": 56,
+   "feature": "io",
+   "rival": "C",
+   "win": true,
+   "streak_after": 56,
+   "rolang_s": 0.0244,
+   "rival_s": 0.0408
+  },
+  {
+   "race": 57,
+   "feature": "systemproc",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 57,
+   "rolang_s": 0.111,
+   "rival_s": 1.4981
+  },
+  {
+   "race": 58,
+   "feature": "hashit",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 58,
+   "rolang_s": 0.2032,
+   "rival_s": 0.3864
+  },
+  {
+   "race": 59,
+   "feature": "hashit",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 59,
+   "rolang_s": 0.2024,
+   "rival_s": 0.4435
+  },
+  {
+   "race": 60,
+   "feature": "systemproc",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 60,
+   "rolang_s": 0.1132,
+   "rival_s": 0.2512
+  },
+  {
+   "race": 61,
+   "feature": "json",
+   "rival": "C",
+   "win": true,
+   "streak_after": 61,
+   "rolang_s": 0.1101,
+   "rival_s": 0.4213
+  },
+  {
+   "race": 62,
+   "feature": "json",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 62,
+   "rolang_s": 0.1073,
+   "rival_s": 0.2226
+  },
+  {
+   "race": 63,
+   "feature": "json",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 63,
+   "rolang_s": 0.1013,
+   "rival_s": 0.1354
+  },
+  {
+   "race": 64,
+   "feature": "filesys",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 64,
+   "rolang_s": 0.1132,
+   "rival_s": 0.2298
+  },
+  {
+   "race": 65,
+   "feature": "thread",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 65,
+   "rolang_s": 0.1875,
+   "rival_s": 20.6454
+  },
+  {
+   "race": 66,
+   "feature": "time",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 66,
+   "rolang_s": 0.1277,
+   "rival_s": 0.1885
+  },
+  {
+   "race": 67,
+   "feature": "time",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 67,
+   "rolang_s": 0.1277,
+   "rival_s": 0.2313
+  },
+  {
+   "race": 68,
+   "feature": "json",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 68,
+   "rolang_s": 0.1015,
+   "rival_s": 0.4601
+  },
+  {
+   "race": 69,
+   "feature": "regex",
+   "rival": "C",
+   "win": true,
+   "streak_after": 69,
+   "rolang_s": 0.1714,
+   "rival_s": 0.2021
+  },
+  {
+   "race": 70,
+   "feature": "regex",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 70,
+   "rolang_s": 0.1734,
+   "rival_s": 0.5073
+  },
+  {
+   "race": 71,
+   "feature": "regex",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 71,
+   "rolang_s": 0.1726,
+   "rival_s": 0.4593
+  },
+  {
+   "race": 72,
+   "feature": "json",
+   "rival": "C",
+   "win": true,
+   "streak_after": 72,
+   "rolang_s": 0.1027,
+   "rival_s": 0.4158
+  },
+  {
+   "race": 73,
+   "feature": "uuid",
+   "rival": "C",
+   "win": true,
+   "streak_after": 73,
+   "rolang_s": 0.0922,
+   "rival_s": 18.0845
+  },
+  {
+   "race": 74,
+   "feature": "uuid",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 74,
+   "rolang_s": 0.0911,
+   "rival_s": 0.6233
+  },
+  {
+   "race": 75,
+   "feature": "uuid",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 75,
+   "rolang_s": 0.0912,
+   "rival_s": 3.0729
+  },
+  {
+   "race": 76,
+   "feature": "compress",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 76,
+   "rolang_s": 0.6943,
+   "rival_s": 2.5067
+  },
+  {
+   "race": 77,
+   "feature": "map",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 77,
+   "rolang_s": 0.1746,
+   "rival_s": 0.3205
+  },
+  {
+   "race": 78,
+   "feature": "colorgirl",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 78,
+   "rolang_s": 0.0463,
+   "rival_s": 0.0913
+  },
+  {
+   "race": 79,
+   "feature": "webdev",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 79,
+   "rolang_s": 0.051,
+   "rival_s": 0.1171
+  },
+  {
+   "race": 80,
+   "feature": "json",
+   "rival": "C",
+   "win": true,
+   "streak_after": 80,
+   "rolang_s": 0.1057,
+   "rival_s": 0.5504
+  },
+  {
+   "race": 81,
+   "feature": "arduino",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 81,
+   "rolang_s": 0.0223,
+   "rival_s": 0.0267
+  },
+  {
+   "race": 82,
+   "feature": "arduino",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 82,
+   "rolang_s": 0.0231,
+   "rival_s": 6.4284
+  },
+  {
+   "race": 83,
+   "feature": "quickprt",
+   "rival": "C",
+   "win": true,
+   "streak_after": 83,
+   "rolang_s": 0.0719,
+   "rival_s": 0.1774
+  },
+  {
+   "race": 84,
+   "feature": "arduino",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 84,
+   "rolang_s": 0.0223,
+   "rival_s": 0.0298
+  },
+  {
+   "race": 85,
+   "feature": "quickprt",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 85,
+   "rolang_s": 0.0728,
+   "rival_s": 0.361
+  },
+  {
+   "race": 86,
+   "feature": "errors",
+   "rival": "C",
+   "win": true,
+   "streak_after": 86,
+   "rolang_s": 0.109,
+   "rival_s": 0.1265
+  },
+  {
+   "race": 87,
+   "feature": "errors",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 87,
+   "rolang_s": 0.111,
+   "rival_s": 0.157
+  },
+  {
+   "race": 88,
+   "feature": "uuid",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 88,
+   "rolang_s": 0.0921,
+   "rival_s": 0.5944
+  },
+  {
+   "race": 89,
+   "feature": "errors",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 89,
+   "rolang_s": 0.1078,
+   "rival_s": 0.3669
+  },
+  {
+   "race": 90,
+   "feature": "io",
+   "rival": "C",
+   "win": true,
+   "streak_after": 90,
+   "rolang_s": 0.0242,
+   "rival_s": 0.0422
+  },
+  {
+   "race": 91,
+   "feature": "io",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 91,
+   "rolang_s": 0.0223,
+   "rival_s": 0.1179
+  },
+  {
+   "race": 92,
+   "feature": "errors",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 92,
+   "rolang_s": 0.1078,
+   "rival_s": 0.4967
+  },
+  {
+   "race": 93,
+   "feature": "io",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 93,
+   "rolang_s": 0.0241,
+   "rival_s": 1.0908
+  },
+  {
+   "race": 94,
+   "feature": "filesys",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 94,
+   "rolang_s": 0.1104,
+   "rival_s": 0.2144
+  },
+  {
+   "race": 95,
+   "feature": "filesys",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 95,
+   "rolang_s": 0.1073,
+   "rival_s": 0.2422
+  },
+  {
+   "race": 96,
+   "feature": "arduino",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 96,
+   "rolang_s": 0.0224,
+   "rival_s": 6.1469
+  },
+  {
+   "race": 97,
+   "feature": "systemproc",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 97,
+   "rolang_s": 0.1114,
+   "rival_s": 0.2574
+  },
+  {
+   "race": 98,
+   "feature": "systemproc",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 98,
+   "rolang_s": 0.1107,
+   "rival_s": 1.4961
+  },
+  {
+   "race": 99,
+   "feature": "hashit",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 99,
+   "rolang_s": 0.2009,
+   "rival_s": 0.3594
+  },
+  {
+   "race": 100,
+   "feature": "filesys",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 100,
+   "rolang_s": 0.1083,
+   "rival_s": 0.2315
+  },
+  {
+   "race": 101,
+   "feature": "hashit",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 101,
+   "rolang_s": 0.2034,
+   "rival_s": 0.347
+  },
+  {
+   "race": 102,
+   "feature": "json",
+   "rival": "C",
+   "win": true,
+   "streak_after": 102,
+   "rolang_s": 0.1136,
+   "rival_s": 0.4641
+  },
+  {
+   "race": 103,
+   "feature": "json",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 103,
+   "rolang_s": 0.1121,
+   "rival_s": 0.2121
+  },
+  {
+   "race": 104,
+   "feature": "io",
+   "rival": "C",
+   "win": true,
+   "streak_after": 104,
+   "rolang_s": 0.0247,
+   "rival_s": 0.0431
+  },
+  {
+   "race": 105,
+   "feature": "json",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 105,
+   "rolang_s": 0.1096,
+   "rival_s": 0.5466
+  },
+  {
+   "race": 106,
+   "feature": "thread",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 106,
+   "rolang_s": 0.1797,
+   "rival_s": 21.2513
+  },
+  {
+   "race": 107,
+   "feature": "time",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 107,
+   "rolang_s": 0.1305,
+   "rival_s": 0.2033
+  },
+  {
+   "race": 108,
+   "feature": "json",
+   "rival": "C",
+   "win": true,
+   "streak_after": 108,
+   "rolang_s": 0.1019,
+   "rival_s": 0.4141
+  },
+  {
+   "race": 109,
+   "feature": "time",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 109,
+   "rolang_s": 0.1502,
+   "rival_s": 3.4757
+  },
+  {
+   "race": 110,
+   "feature": "regex",
+   "rival": "C",
+   "win": true,
+   "streak_after": 110,
+   "rolang_s": 0.1742,
+   "rival_s": 0.203
+  },
+  {
+   "race": 111,
+   "feature": "regex",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 111,
+   "rolang_s": 0.1747,
+   "rival_s": 0.5062
+  },
+  {
+   "race": 112,
+   "feature": "filesys",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 112,
+   "rolang_s": 0.1075,
+   "rival_s": 0.2139
+  },
+  {
+   "race": 113,
+   "feature": "compress",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 113,
+   "rolang_s": 0.7425,
+   "rival_s": 2.6247
+  },
+  {
+   "race": 114,
+   "feature": "uuid",
+   "rival": "C",
+   "win": true,
+   "streak_after": 114,
+   "rolang_s": 0.0913,
+   "rival_s": 17.4686
+  },
+  {
+   "race": 115,
+   "feature": "uuid",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 115,
+   "rolang_s": 0.0913,
+   "rival_s": 0.6215
+  },
+  {
+   "race": 116,
+   "feature": "regex",
+   "rival": "C",
+   "win": true,
+   "streak_after": 116,
+   "rolang_s": 0.172,
+   "rival_s": 0.2055
+  },
+  {
+   "race": 117,
+   "feature": "uuid",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 117,
+   "rolang_s": 0.0918,
+   "rival_s": 3.0142
+  },
+  {
+   "race": 118,
+   "feature": "map",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 118,
+   "rolang_s": 0.1472,
+   "rival_s": 0.2973
+  },
+  {
+   "race": 119,
+   "feature": "colorgirl",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 119,
+   "rolang_s": 0.0452,
+   "rival_s": 0.0852
+  },
+  {
+   "race": 120,
+   "feature": "cli",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 120,
+   "rolang_s": 0.0024,
+   "rival_s": 0.003
+  },
+  {
+   "race": 121,
+   "feature": "arduino",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 121,
+   "rolang_s": 0.0225,
+   "rival_s": 0.0301
+  },
+  {
+   "race": 122,
+   "feature": "arduino",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 122,
+   "rolang_s": 0.0224,
+   "rival_s": 0.0274
+  },
+  {
+   "race": 123,
+   "feature": "arduino",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 123,
+   "rolang_s": 0.0224,
+   "rival_s": 6.2926
+  },
+  {
+   "race": 124,
+   "feature": "map",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 124,
+   "rolang_s": 0.1477,
+   "rival_s": 0.3104
+  },
+  {
+   "race": 125,
+   "feature": "quickprt",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 125,
+   "rolang_s": 0.0726,
+   "rival_s": 0.1438
+  },
+  {
+   "race": 126,
+   "feature": "quickprt",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 126,
+   "rolang_s": 0.0715,
+   "rival_s": 0.3534
+  },
+  {
+   "race": 127,
+   "feature": "errors",
+   "rival": "C",
+   "win": true,
+   "streak_after": 127,
+   "rolang_s": 0.1074,
+   "rival_s": 0.1252
+  },
+  {
+   "race": 128,
+   "feature": "regex",
+   "rival": "C",
+   "win": true,
+   "streak_after": 128,
+   "rolang_s": 0.1705,
+   "rival_s": 0.2015
+  },
+  {
+   "race": 129,
+   "feature": "errors",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 129,
+   "rolang_s": 0.1075,
+   "rival_s": 0.4977
+  },
+  {
+   "race": 130,
+   "feature": "errors",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 130,
+   "rolang_s": 0.108,
+   "rival_s": 0.3723
+  },
+  {
+   "race": 131,
+   "feature": "io",
+   "rival": "C",
+   "win": true,
+   "streak_after": 131,
+   "rolang_s": 0.024,
+   "rival_s": 0.041
+  },
+  {
+   "race": 132,
+   "feature": "quickprt",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 132,
+   "rolang_s": 0.0713,
+   "rival_s": 0.3507
+  },
+  {
+   "race": 133,
+   "feature": "io",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 133,
+   "rolang_s": 0.024,
+   "rival_s": 0.0347
+  },
+  {
+   "race": 134,
+   "feature": "io",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 134,
+   "rolang_s": 0.024,
+   "rival_s": 0.7112
+  },
+  {
+   "race": 135,
+   "feature": "filesys",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 135,
+   "rolang_s": 0.1109,
+   "rival_s": 0.2209
+  },
+  {
+   "race": 136,
+   "feature": "uuid",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 136,
+   "rolang_s": 0.0908,
+   "rival_s": 0.6134
+  },
+  {
+   "race": 137,
+   "feature": "sql",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 137,
+   "rolang_s": 0.0852,
+   "rival_s": 0.1847
+  },
+  {
+   "race": 138,
+   "feature": "systemproc",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 138,
+   "rolang_s": 0.1109,
+   "rival_s": 0.2433
+  },
+  {
+   "race": 139,
+   "feature": "systemproc",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 139,
+   "rolang_s": 0.1123,
+   "rival_s": 1.4849
+  },
+  {
+   "race": 140,
+   "feature": "io",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 140,
+   "rolang_s": 0.0223,
+   "rival_s": 0.7218
+  },
+  {
+   "race": 141,
+   "feature": "hashit",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 141,
+   "rolang_s": 0.2001,
+   "rival_s": 0.4408
+  },
+  {
+   "race": 142,
+   "feature": "hashit",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 142,
+   "rolang_s": 0.2123,
+   "rival_s": 0.3911
+  },
+  {
+   "race": 143,
+   "feature": "json",
+   "rival": "C",
+   "win": true,
+   "streak_after": 143,
+   "rolang_s": 0.1183,
+   "rival_s": 0.4726
+  },
+  {
+   "race": 144,
+   "feature": "arduino",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 144,
+   "rolang_s": 0.0225,
+   "rival_s": 6.178
+  },
+  {
+   "race": 145,
+   "feature": "json",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 145,
+   "rolang_s": 0.1124,
+   "rival_s": 0.1396
+  },
+  {
+   "race": 146,
+   "feature": "json",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 146,
+   "rolang_s": 0.1133,
+   "rival_s": 0.4775
+  },
+  {
+   "race": 147,
+   "feature": "thread",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 147,
+   "rolang_s": 0.1828,
+   "rival_s": 19.306
+  },
+  {
+   "race": 148,
+   "feature": "hashit",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 148,
+   "rolang_s": 0.197,
+   "rival_s": 0.3167
+  },
+  {
+   "race": 149,
+   "feature": "time",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 149,
+   "rolang_s": 0.1168,
+   "rival_s": 0.2185
+  },
+  {
+   "race": 150,
+   "feature": "time",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 150,
+   "rolang_s": 0.1175,
+   "rival_s": 2.7595
+  },
+  {
+   "race": 151,
+   "feature": "regex",
+   "rival": "C",
+   "win": true,
+   "streak_after": 151,
+   "rolang_s": 0.1638,
+   "rival_s": 0.1944
+  },
+  {
+   "race": 152,
+   "feature": "io",
+   "rival": "C",
+   "win": true,
+   "streak_after": 152,
+   "rolang_s": 0.0203,
+   "rival_s": 0.0394
+  },
+  {
+   "race": 153,
+   "feature": "regex",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 153,
+   "rolang_s": 0.1676,
+   "rival_s": 0.4387
+  },
+  {
+   "race": 154,
+   "feature": "compress",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 154,
+   "rolang_s": 2.7175,
+   "rival_s": 3.1931
+  },
+  {
+   "race": 155,
+   "feature": "uuid",
+   "rival": "C",
+   "win": true,
+   "streak_after": 155,
+   "rolang_s": 0.4088,
+   "rival_s": 90.8911
+  },
+  {
+   "race": 156,
+   "feature": "time",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 156,
+   "rolang_s": 0.5973,
+   "rival_s": 0.6953
+  },
+  {
+   "race": 157,
+   "feature": "uuid",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 157,
+   "rolang_s": 0.5608,
+   "rival_s": 15.0385
+  },
+  {
+   "race": 158,
+   "feature": "uuid",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 158,
+   "rolang_s": 0.3867,
+   "rival_s": 17.6802
+  },
+  {
+   "race": 159,
+   "feature": "map",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 159,
+   "rolang_s": 0.7561,
+   "rival_s": 1.3178
+  },
+  {
+   "race": 160,
+   "feature": "errors",
+   "rival": "C",
+   "win": true,
+   "streak_after": 160,
+   "rolang_s": 0.3513,
+   "rival_s": 0.4219
+  },
+  {
+   "race": 161,
+   "feature": "webdev",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 161,
+   "rolang_s": 0.1443,
+   "rival_s": 0.3694
+  },
+  {
+   "race": 162,
+   "feature": "arduino",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 162,
+   "rolang_s": 0.079,
+   "rival_s": 0.1351
+  },
+  {
+   "race": 163,
+   "feature": "arduino",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 163,
+   "rolang_s": 0.0985,
+   "rival_s": 0.1171
+  },
+  {
+   "race": 164,
+   "feature": "uuid",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 164,
+   "rolang_s": 0.3105,
+   "rival_s": 2.7465
+  },
+  {
+   "race": 165,
+   "feature": "quickprt",
+   "rival": "C",
+   "win": true,
+   "streak_after": 165,
+   "rolang_s": 0.2535,
+   "rival_s": 1.1777
+  },
+  {
+   "race": 166,
+   "feature": "quickprt",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 166,
+   "rolang_s": 0.2005,
+   "rival_s": 0.5793
+  },
+  {
+   "race": 167,
+   "feature": "quickprt",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 167,
+   "rolang_s": 0.2981,
+   "rival_s": 2.1121
+  },
+  {
+   "race": 168,
+   "feature": "json",
+   "rival": "C",
+   "win": true,
+   "streak_after": 168,
+   "rolang_s": 0.3158,
+   "rival_s": 2.4701
+  },
+  {
+   "race": 169,
+   "feature": "errors",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 169,
+   "rolang_s": 0.2922,
+   "rival_s": 0.466
+  },
+  {
+   "race": 170,
+   "feature": "errors",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 170,
+   "rolang_s": 0.3134,
+   "rival_s": 1.7616
+  },
+  {
+   "race": 171,
+   "feature": "errors",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 171,
+   "rolang_s": 0.328,
+   "rival_s": 2.2443
+  },
+  {
+   "race": 172,
+   "feature": "arduino",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 172,
+   "rolang_s": 0.1303,
+   "rival_s": 36.6614
+  },
+  {
+   "race": 173,
+   "feature": "io",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 173,
+   "rolang_s": 0.113,
+   "rival_s": 0.2938
+  },
+  {
+   "race": 174,
+   "feature": "io",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 174,
+   "rolang_s": 0.1038,
+   "rival_s": 0.1176
+  },
+  {
+   "race": 175,
+   "feature": "io",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 175,
+   "rolang_s": 0.0818,
+   "rival_s": 4.8616
+  },
+  {
+   "race": 176,
+   "feature": "regex",
+   "rival": "C",
+   "win": true,
+   "streak_after": 176,
+   "rolang_s": 0.8203,
+   "rival_s": 1.3897
+  },
+  {
+   "race": 177,
+   "feature": "filesys",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 177,
+   "rolang_s": 0.3413,
+   "rival_s": 1.2305
+  },
+  {
+   "race": 178,
+   "feature": "sql",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 178,
+   "rolang_s": 0.3883,
+   "rival_s": 0.9334
+  },
+  {
+   "race": 179,
+   "feature": "systemproc",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 179,
+   "rolang_s": 0.4163,
+   "rival_s": 1.0241
+  },
+  {
+   "race": 180,
+   "feature": "io",
+   "rival": "C",
+   "win": true,
+   "streak_after": 180,
+   "rolang_s": 0.0802,
+   "rival_s": 0.1574
+  },
+  {
+   "race": 181,
+   "feature": "hashit",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 181,
+   "rolang_s": 1.1285,
+   "rival_s": 1.4854
+  },
+  {
+   "race": 182,
+   "feature": "hashit",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 182,
+   "rolang_s": 0.8682,
+   "rival_s": 2.5885
+  },
+  {
+   "race": 183,
+   "feature": "hashit",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 183,
+   "rolang_s": 0.9504,
+   "rival_s": 2.0875
+  },
+  {
+   "race": 184,
+   "feature": "uuid",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 184,
+   "rolang_s": 0.5039,
+   "rival_s": 2.7247
+  },
+  {
+   "race": 185,
+   "feature": "json",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 185,
+   "rolang_s": 0.447,
+   "rival_s": 0.7746
+  },
+  {
+   "race": 186,
+   "feature": "json",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 186,
+   "rolang_s": 0.3266,
+   "rival_s": 0.6249
+  },
+  {
+   "race": 187,
+   "feature": "json",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 187,
+   "rolang_s": 0.0975,
+   "rival_s": 0.4286
+  },
+  {
+   "race": 188,
+   "feature": "sql",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 188,
+   "rolang_s": 0.081,
+   "rival_s": 0.171
+  },
+  {
+   "race": 189,
+   "feature": "time",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 189,
+   "rolang_s": 0.1162,
+   "rival_s": 0.1848
+  },
+  {
+   "race": 190,
+   "feature": "time",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 190,
+   "rolang_s": 0.1157,
+   "rival_s": 0.2208
+  },
+  {
+   "race": 191,
+   "feature": "time",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 191,
+   "rolang_s": 0.1168,
+   "rival_s": 7.9709
+  },
+  {
+   "race": 192,
+   "feature": "arduino",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 192,
+   "rolang_s": 0.051,
+   "rival_s": 16.5631
+  },
+  {
+   "race": 193,
+   "feature": "regex",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 193,
+   "rolang_s": 0.2098,
+   "rival_s": 0.614
+  },
+  {
+   "race": 194,
+   "feature": "regex",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 194,
+   "rolang_s": 0.2128,
+   "rival_s": 1.0101
+  },
+  {
+   "race": 195,
+   "feature": "compress",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 195,
+   "rolang_s": 1.0315,
+   "rival_s": 6.4708
+  },
+  {
+   "race": 196,
+   "feature": "json",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 196,
+   "rolang_s": 0.1421,
+   "rival_s": 0.1722
+  },
+  {
+   "race": 197,
+   "feature": "uuid",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 197,
+   "rolang_s": 0.1042,
+   "rival_s": 0.7898
+  },
+  {
+   "race": 198,
+   "feature": "uuid",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 198,
+   "rolang_s": 0.1035,
+   "rival_s": 4.5203
+  },
+  {
+   "race": 199,
+   "feature": "uuid",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 199,
+   "rolang_s": 0.1029,
+   "rival_s": 3.6904
+  },
+  {
+   "race": 200,
+   "feature": "uuid",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 200,
+   "rolang_s": 0.1033,
+   "rival_s": 0.789
+  },
+  {
+   "race": 201,
+   "feature": "colorgirl",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 201,
+   "rolang_s": 0.0828,
+   "rival_s": 0.1394
+  },
+  {
+   "race": 202,
+   "feature": "webdev",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 202,
+   "rolang_s": 0.0776,
+   "rival_s": 0.1605
+  },
+  {
+   "race": 203,
+   "feature": "arduino",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 203,
+   "rolang_s": 0.0256,
+   "rival_s": 0.0341
+  },
+  {
+   "race": 204,
+   "feature": "regex",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 204,
+   "rolang_s": 0.2119,
+   "rival_s": 0.8426
+  },
+  {
+   "race": 205,
+   "feature": "arduino",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 205,
+   "rolang_s": 0.0264,
+   "rival_s": 8.6206
+  },
+  {
+   "race": 206,
+   "feature": "quickprt",
+   "rival": "C",
+   "win": true,
+   "streak_after": 206,
+   "rolang_s": 0.1187,
+   "rival_s": 0.2518
+  },
+  {
+   "race": 207,
+   "feature": "quickprt",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 207,
+   "rolang_s": 0.1564,
+   "rival_s": 0.2434
+  },
+  {
+   "race": 208,
+   "feature": "filesys",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 208,
+   "rolang_s": 0.2467,
+   "rival_s": 0.49
+  },
+  {
+   "race": 209,
+   "feature": "errors",
+   "rival": "C",
+   "win": true,
+   "streak_after": 209,
+   "rolang_s": 0.1875,
+   "rival_s": 0.2293
+  },
+  {
+   "race": 210,
+   "feature": "errors",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 210,
+   "rolang_s": 0.1995,
+   "rival_s": 0.2466
+  },
+  {
+   "race": 211,
+   "feature": "errors",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 211,
+   "rolang_s": 0.2078,
+   "rival_s": 0.8814
+  },
+  {
+   "race": 212,
+   "feature": "webdev",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 212,
+   "rolang_s": 0.1357,
+   "rival_s": 0.296
+  },
+  {
+   "race": 213,
+   "feature": "io",
+   "rival": "C",
+   "win": true,
+   "streak_after": 213,
+   "rolang_s": 0.0562,
+   "rival_s": 0.0854
+  },
+  {
+   "race": 214,
+   "feature": "io",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 214,
+   "rolang_s": 0.0613,
+   "rival_s": 0.2212
+  },
+  {
+   "race": 215,
+   "feature": "io",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 215,
+   "rolang_s": 0.0548,
+   "rival_s": 0.07
+  },
+  {
+   "race": 216,
+   "feature": "json",
+   "rival": "C",
+   "win": true,
+   "streak_after": 216,
+   "rolang_s": 0.211,
+   "rival_s": 1.0276
+  },
+  {
+   "race": 217,
+   "feature": "filesys",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 217,
+   "rolang_s": 0.2424,
+   "rival_s": 0.4489
+  },
+  {
+   "race": 218,
+   "feature": "filesys",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 218,
+   "rolang_s": 0.2017,
+   "rival_s": 0.5664
+  },
+  {
+   "race": 219,
+   "feature": "sql",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 219,
+   "rolang_s": 0.1237,
+   "rival_s": 0.3735
+  },
+  {
+   "race": 220,
+   "feature": "errors",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 220,
+   "rolang_s": 0.1539,
+   "rival_s": 0.2351
+  },
+  {
+   "race": 221,
+   "feature": "systemproc",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 221,
+   "rolang_s": 0.1652,
+   "rival_s": 2.4491
+  },
+  {
+   "race": 222,
+   "feature": "hashit",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 222,
+   "rolang_s": 0.3705,
+   "rival_s": 0.554
+  },
+  {
+   "race": 223,
+   "feature": "hashit",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 223,
+   "rolang_s": 0.2837,
+   "rival_s": 0.9959
+  },
+  {
+   "race": 224,
+   "feature": "regex",
+   "rival": "C",
+   "win": false,
+   "streak_after": 0,
+   "rolang_s": 0.2894,
+   "rival_s": 0.2553
+  },
+  {
+   "race": 225,
+   "feature": "json",
+   "rival": "C",
+   "win": true,
+   "streak_after": 1,
+   "rolang_s": 0.1745,
+   "rival_s": 0.6718
+  },
+  {
+   "race": 226,
+   "feature": "json",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 2,
+   "rolang_s": 0.1817,
+   "rival_s": 0.3414
+  },
+  {
+   "race": 227,
+   "feature": "json",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 3,
+   "rolang_s": 0.1629,
+   "rival_s": 0.2272
+  },
+  {
+   "race": 228,
+   "feature": "cli",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 4,
+   "rolang_s": 0.0072,
+   "rival_s": 0.0642
+  },
+  {
+   "race": 229,
+   "feature": "thread",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 5,
+   "rolang_s": 0.1762,
+   "rival_s": 18.8006
+  },
+  {
+   "race": 230,
+   "feature": "time",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 6,
+   "rolang_s": 0.1164,
+   "rival_s": 0.176
+  },
+  {
+   "race": 231,
+   "feature": "time",
+   "rival": "Rust",
+   "win": true,
+   "streak_after": 7,
+   "rolang_s": 0.1159,
+   "rival_s": 0.2176
+  },
+  {
+   "race": 232,
+   "feature": "uuid",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 8,
+   "rolang_s": 0.0887,
+   "rival_s": 0.564
+  },
+  {
+   "race": 233,
+   "feature": "regex",
+   "rival": "C",
+   "win": true,
+   "streak_after": 9,
+   "rolang_s": 0.1632,
+   "rival_s": 0.1948
+  },
+  {
+   "race": 234,
+   "feature": "regex",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 10,
+   "rolang_s": 0.1635,
+   "rival_s": 0.4354
+  },
+  {
+   "race": 235,
+   "feature": "regex",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 11,
+   "rolang_s": 0.1649,
+   "rival_s": 0.4388
+  },
+  {
+   "race": 236,
+   "feature": "hashit",
+   "rival": "Python",
+   "win": true,
+   "streak_after": 12,
+   "rolang_s": 0.1966,
+   "rival_s": 0.3301
+  },
+  {
+   "race": 237,
+   "feature": "uuid",
+   "rival": "C",
+   "win": true,
+   "streak_after": 13,
+   "rolang_s": 0.0893,
+   "rival_s": 15.5381
+  },
+  {
+   "race": 238,
+   "feature": "uuid",
+   "rival": "Go",
+   "win": true,
+   "streak_after": 14,
+   "rolang_s": 0.0891,
+   "rival_s": 0.5717
+  }
+ ],
+ "streak": 14,
+ "best_streak": 223
+}

@@ -1,0 +1,41 @@
+// data_file_system.ro -- tables, charts, statistics, simple models and
+// a dashboard in one English import (Pandas + NumPy + Matplotlib +
+// Seaborn + Plotly-style charts + SciPy + scikit-learn basics +
+// Streamlit-style dashboard, SPEC 10.34).
+// Run it with: rolang run examples/data_file_system.ro
+// It writes sales_by_region.svg, sales_dashboard.html and
+// region_revenue.csv into the current directory.
+rolang::import::<data_file_system>
+rolang::import::<quickprt>
+
+stack->main() {
+    load csv "examples/data_sales.csv" as sales;
+    prt_("sales: {} rows x {} cols", sales.rows, sales.cols);
+    show sales;
+
+    average of "revenue" in sales as avg;
+    total of "revenue" in sales as tot;
+    prt_("average revenue = {:.2} (total {})", avg, tot);
+
+    keep rows of sales where revenue > 60 as big;
+    count of big as nbig;
+    prt_("rows with revenue over 60 = {}", nbig);
+
+    summarize sales by "region" with total "revenue", average "units" as by_region;
+    show by_region;
+
+    make column "gross" in sales from revenue * 1.1;
+    correlation between "units" and "revenue" in sales as r;
+    prt_("units/revenue correlation = {:.4}", r);
+
+    fit line to sales with x "units" and y "revenue" as model;
+    predict model with x 10 as yhat;
+    prt_("model: slope={:.4} intercept={:.4} score={:.4} predict(10)={:.2}",
+    model.slope, model.intercept, model.score, yhat);
+
+    bar chart sales by "region" and "revenue" to "sales_by_region.svg";
+    make dashboard from sales titled "Harbor Market Sales" saved to "sales_dashboard.html";
+    save table by_region to "region_revenue.csv";
+    prt_("wrote sales_by_region.svg, sales_dashboard.html and region_revenue.csv");
+  }
+}

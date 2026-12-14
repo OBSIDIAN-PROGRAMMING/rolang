@@ -317,7 +317,7 @@ static int win32_munmap(void *addr, size_t len) {
 #define munmap win32_munmap
 #endif
 
-#define ROLANG_VERSION "1.8.0"
+#define ROLANG_VERSION "1.9.0"
 
 /* REPL interrupt flag: SIGINT sets it; exec_stmt converts it into a
  * trapped "interrupted" error so the REPL can recover. */
@@ -1241,8 +1241,9 @@ typedef enum {
     ST_SOCKET, ST_CONNECT, ST_ACCEPT, ST_SEND, ST_RECEIVE, ST_PROBE, ST_PROBE_ADDR, ST_ASK, ST_SCAN, ST_RUN_CMD, ST_SOCK_CLOSE, ST_TIMEOUT,
     ST_ESP32, ST_ESP_OP, ST_EVERY, ST_SETUP, ST_LOOPDEV, ST_FILESYS_OP, ST_AI_OP,
     ST_SQL_RAW, ST_SQL_INSERT, ST_SQL_SELECT, ST_SYSPROC_OP, ST_CODE_BLOCK, ST_END_CODE,
-    ST_HASH_OP, ST_JSON_OP, ST_CONC_OP, ST_TIME_OP, ST_FLIPPER_OP,
-    ST_CATCH_BEGIN, ST_CATCH_END   /* catch_error import: catch_error(main); / end_catch(main); (name = target) */
+    ST_HASH_OP, ST_JSON_OP, ST_CONC_OP, ST_TIME_OP, ST_FLIPPER_OP, ST_REQUEST_OP,
+    ST_CATCH_BEGIN, ST_CATCH_END,   /* catch_error import: catch_error(main); / end_catch(main); (name = target) */
+    ST_DATA_OP   /* data_file_system import (SPEC 10.34); data_op selects the operation */
 } StmtKind;
 
 /* Concurrency import operations (see SPEC 10.19); carried by ST_CONC_OP. */
@@ -1282,6 +1283,32 @@ enum TimePart { TMPART_YEAR, TMPART_MONTH, TMPART_DAY, TMPART_HOUR, TMPART_MINUT
 
 /* JSON import operations (see SPEC 10.18); carried by ST_JSON_OP. */
 enum JsonOp { JSON_TO, JSON_TO_PRETTY, JSON_FROM, JSON_READ_FILE, JSON_WRITE_FILE };
+
+/* Data file system import operations (see SPEC 10.34); carried by
+ * ST_DATA_OP. One import covering tables (Pandas), numeric arrays
+ * (NumPy), charts (Matplotlib/Seaborn/Plotly-style), statistics and
+ * fitting (SciPy), simple models (scikit-learn style) and HTML
+ * dashboards (Streamlit style), all in English-like statements. */
+enum DataOp {
+    DATA_LOAD_CSV, DATA_LOAD_TSV, DATA_LOAD_JSON, DATA_LOAD_TABLE,
+    DATA_MAKE_TABLE, DATA_ADD_ROW, DATA_ADD_COLUMN, DATA_MAKE_COLUMN,
+    DATA_CHANGE_COLUMN, DATA_RENAME_COLUMN, DATA_DROP_COLUMN,
+    DATA_KEEP_WHERE, DATA_SORT_BY, DATA_PICK_COLUMNS, DATA_FIRST_ROWS,
+    DATA_HEAD_ROWS, DATA_REMOVE_DUPLICATES, DATA_SUMMARIZE,
+    DATA_AGG_AVERAGE, DATA_AGG_TOTAL, DATA_AGG_MINIMUM, DATA_AGG_MAXIMUM,
+    DATA_AGG_MEDIAN, DATA_AGG_STDDEV, DATA_QUANTILE,
+    DATA_COUNT_ROWS, DATA_COUNT_COLS, DATA_COLUMNS_OF, DATA_COLUMN_VALUES,
+    DATA_NUMBERS_OF, DATA_VALUE_AT, DATA_CORRELATION,
+    DATA_DESCRIBE_COL, DATA_DESCRIBE_TABLE, DATA_SHOW_TABLE, DATA_SHOW_SUMMARY,
+    DATA_SAVE_TABLE,
+    DATA_CHART_BAR, DATA_CHART_LINE, DATA_CHART_SCATTER, DATA_CHART_PIE,
+    DATA_CHART_HIST, DATA_CHART_BOX, DATA_CHART_HEAT,
+    DATA_DASHBOARD,
+    DATA_FIT_LINE, DATA_PREDICT, DATA_TEACH_CLASSIFIER, DATA_CLASSIFY,
+    DATA_CLUSTERS, DATA_DATA_FILES
+};
+/* Summarize aggregation kinds (parallel to data_strs pairs). */
+enum DataAgg { DAGG_TOTAL = 0, DAGG_AVERAGE, DAGG_MINIMUM, DAGG_MAXIMUM, DAGG_MEDIAN, DAGG_COUNT };
 
 /* Hashit import operations (see SPEC 10.16); carried by ST_HASH_OP. */
 enum HashOp {
@@ -1453,11 +1480,39 @@ typedef struct Stmt {
     struct Expr **sql_vals;
     int sql_val_count, sql_val_cap;
     char *sql_tail;             /* ST_SQL_RAW/ST_SQL_SELECT: full SQL text */
+    /* ST_DATA_OP (data_file_system import): data_table = table variable;
+     * name = result variable (`as name`) when the op binds one;
+     * data_path/data_title/data_col/data_col2 = literal strings;
+     * data_strs = further literals (columns/features/agg columns, in
+     * source order); data_ints = parallel agg kinds for SUMMARIZE;
+     * data_exprs = value expressions (add row / classify);
+     * expr = filter/column/predict/quantile/value-row expression;
+     * esp_arg = bins (histogram), count (first rows), k (clusters). */
+    int data_op;
+    char *data_table;
+    char *data_path;
+    char *data_title;
+    char *data_col;
+    char *data_col2;
+    char **data_strs; int data_str_count, data_str_cap;
+    int *data_ints; int data_int_count, data_int_cap;
+    Expr **data_exprs; int data_expr_count, data_expr_cap;
     char *code_text;            /* ST_CODE_BLOCK: dedented foreign source */
     int esp_arg;
     int dev_kind;               /* ST_ESP32: 1 esp32, 2 arduino, 3 raspberrypi, 4 flipper zero, 5 flipper one */
     struct Expr *expr2;
     struct Expr *expr3;         /* HASH_DERIVE_KEY rounds / extra value */
+    /* ST_REQUEST_OP (request import, SPEC 10.33): expr = url;
+     * req_body_kind: 0 none, 1 text, 2 json; header/param name+value
+     * expression pairs; req_timeout seconds or NULL. */
+    char *req_method;
+    struct Expr *req_body;
+    int req_body_kind;
+    struct Expr **req_hdr_names, **req_hdr_vals;
+    int req_hdr_count, req_hdr_cap;
+    struct Expr **req_par_names, **req_par_vals;
+    int req_par_count, req_par_cap;
+    struct Expr *req_timeout;
     /* ST_GUI */
     char *gui_title;
     char *gui_about;
@@ -1594,12 +1649,14 @@ struct Program {
     int imported_wifi;
     int imported_blues;
     int imported_regex, imported_compress, imported_http, imported_uuid, imported_map;
+    int imported_request;         /* request import (SPEC 10.33): Python requests in English */
     int imported_backend;
     int imported_catch_error;   /* separate from imported_errors (SPEC 10.29) */
     int imported_colorgirl;     /* colorgirl mod (SPEC 10.30) */
     int imported_nmap;          /* nmap import (SPEC 10.31) */
     int imported_flipper;
     int imported_web_dev;       /* web_dev mod (SPEC 10.32): live page building on the code mod */
+    int imported_data_file_system;  /* data_file_system import (SPEC 10.34): tables/charts/stats/models/dashboards */
     /* Module support: `rolang::import::<./path>` requests, kept in
      * encounter order for the loader (which resolves them recursively).
      * Provenance lives on each item (FuncDef.file / ClassDef.file /
@@ -1783,7 +1840,7 @@ static char *normalize_type_name(const char *raw, int line) {
         { "f32","f32" }, { "f64","f64" }, { "float","f64" },
         { "bool","bool" }, { "string","string" }, { "str","string" },
         { "char","char" }, { "void","void" }, { "unit","void" }, { "code","code" },
-        { "hasher","hasher" }, { "json","json" },
+        { "hasher","hasher" }, { "json","json" }, { "response","response" },
         { "job","job" }, { "lock","lock" }, { "event","event" },
         { "semaphore","semaphore" }, { "condition","condition" },
         { "barrier","barrier" }, { "queue","queue" }, { "shared","shared" },
@@ -2501,6 +2558,21 @@ static int is_compress_builtin(const char *name) {
 static int is_http_builtin(const char *name) {
     return strcmp(name, "http_get") == 0 || strcmp(name, "http_post") == 0 ||
            strcmp(name, "http_status") == 0;
+}
+/* The request import's builtins (SPEC 10.33): Python requests in
+ * RoLang — one-shot calls, sessions, and a generic send. Response
+ * fields/methods (.status_code, .text, .json(), ...) are handled in
+ * field/method evaluation, like Result and json values. */
+static int is_request_builtin(const char *name) {
+    return strcmp(name, "request_get") == 0 || strcmp(name, "request_post") == 0 ||
+           strcmp(name, "request_put") == 0 || strcmp(name, "request_patch") == 0 ||
+           strcmp(name, "request_delete") == 0 || strcmp(name, "request_head") == 0 ||
+           strcmp(name, "request_send") == 0 || strcmp(name, "make_session") == 0 ||
+           strcmp(name, "session_header") == 0 || strcmp(name, "session_timeout") == 0 ||
+           strcmp(name, "session_get") == 0 || strcmp(name, "session_post") == 0 ||
+           strcmp(name, "session_put") == 0 || strcmp(name, "session_patch") == 0 ||
+           strcmp(name, "session_delete") == 0 || strcmp(name, "session_head") == 0 ||
+           strcmp(name, "session_send") == 0;
 }
 static int is_map_builtin(const char *name) {
     return strcmp(name, "make_map") == 0 || strcmp(name, "map_put") == 0 ||
@@ -5958,6 +6030,74 @@ static Stmt *parse_hash_stmt(Parser *p, Token *kw) {
     return NULL;
 }
 
+/* Request import DSL (SPEC 10.33): Python requests in English.
+ *   request get "<url>" as reply;
+ *   request post "<url>" with json "<json text>" with header "Accept" "application/json" with timeout 10 as reply;
+ * Clauses: with json <expr> | with text <expr> | with header <name> <value>
+ *          | with param <key> <value> | with timeout <seconds>, any order,
+ * header/param repeatable, then `as <name>;` declares a response. */
+static void req_stmt_push_pair(Parser *p, Expr ***names, Expr ***vals, int *count, int *cap) {
+    (void)p;
+    if (*count >= *cap) {
+        *cap = *cap ? *cap * 2 : 4;
+        *names = xrealloc(*names, sizeof(Expr *) * (size_t)*cap);
+        *vals = xrealloc(*vals, sizeof(Expr *) * (size_t)*cap);
+    }
+    (*names)[*count] = parse_expr(p);
+    (*vals)[*count] = parse_expr(p);
+    (*count)++;
+}
+
+static Stmt *parse_request_stmt(Parser *p, Token *kw) {
+    advance(p); /* 'request' */
+    Token *verb = expect(p, T_IDENT, "a request method after 'request' (request get \"https://...\" as reply)");
+    static const struct { const char *word, *method; } VERBS[] = {
+        { "get", "GET" }, { "post", "POST" }, { "put", "PUT" },
+        { "patch", "PATCH" }, { "delete", "DELETE" }, { "head", "HEAD" },
+    };
+    const char *method = NULL;
+    for (size_t i = 0; i < sizeof(VERBS) / sizeof(VERBS[0]); i++)
+        if (strcmp(verb->text, VERBS[i].word) == 0) method = VERBS[i].method;
+    if (!method)
+        fail_at(verb->line, "unknown request method '%s' (use get, post, put, patch, delete or head: "
+                            "request get \"https://...\" as reply)", verb->text);
+    Stmt *s = new_stmt(ST_REQUEST_OP, kw);
+    s->req_method = xstrdup(method);
+    s->expr = parse_expr(p);   /* the URL */
+    for (;;) {
+        if (!cli_peek_word(p, "with")) break;
+        advance(p); /* with */
+        if (cli_peek_word(p, "json") || cli_peek_word(p, "text")) {
+            int is_json = cli_peek_word(p, "json");
+            advance(p);
+            if (s->req_body)
+                fail_at(peek(p)->line, "a request takes only one body (drop the extra 'with %s')",
+                        is_json ? "json" : "text");
+            s->req_body = parse_expr(p);
+            s->req_body_kind = is_json ? 2 : 1;
+        } else if (cli_peek_word(p, "header")) {
+            advance(p);
+            req_stmt_push_pair(p, &s->req_hdr_names, &s->req_hdr_vals,
+                               &s->req_hdr_count, &s->req_hdr_cap);
+        } else if (cli_peek_word(p, "param")) {
+            advance(p);
+            req_stmt_push_pair(p, &s->req_par_names, &s->req_par_vals,
+                               &s->req_par_count, &s->req_par_cap);
+        } else if (cli_peek_word(p, "timeout")) {
+            advance(p);
+            if (s->req_timeout)
+                fail_at(peek(p)->line, "a request takes only one timeout (drop the extra 'with timeout')");
+            s->req_timeout = parse_expr(p);
+        } else {
+            fail_at(peek(p)->line, "expected 'json', 'text', 'header', 'param' or 'timeout' after 'with' "
+                                   "(request post \"https://...\" with json \"{...}\" with header \"Accept\" \"application/json\" as reply)");
+        }
+    }
+    s->name = esp_parse_as_name(p);
+    expect(p, T_SEMI, "';' after the request (request get \"https://...\" as reply;)");
+    return s;
+}
+
 /* JSON import DSL (SPEC 10.18): bare conversion statements. */
 static Stmt *parse_json_stmt(Parser *p, Token *kw) {
     const char *w = kw->text;
@@ -6002,6 +6142,669 @@ static Stmt *parse_json_stmt(Parser *p, Token *kw) {
     s->expr2 = parse_expr(p);
     expect(p, T_SEMI, "';' after write json file");
     return s;
+}
+
+/* Data file system DSL (SPEC 10.34): Pandas/NumPy/charts/stats/models/
+ * dashboards in one English import. Statements (all end ';'):
+ *   load csv "f.csv" as t;          load table "f.json" as t;
+ *   make table "sales" with columns "region", "revenue" as t;
+ *   add row to t values "north", 12, 99.5;
+ *   add column "gross" to t with values 1.0, 2.0;
+ *   make column "gross" in t from revenue * 1.1;
+ *   change column "revenue" in t to revenue * 1.1;
+ *   rename column "rev" in t to "revenue";   drop column "notes" from t;
+ *   keep rows of t where revenue > 100 as big;
+ *   sort t by "revenue" descending as s;
+ *   pick columns "region", "revenue" from t as small;
+ *   first 10 rows of t as sample;   head t as sample;
+ *   remove duplicate rows from t as u;
+ *   summarize t by "region" with total "revenue", average "units" as s;
+ *   average of "revenue" in t as avg;   total of "units" in t as n2;
+ *   standard deviation of "revenue" in t as sd;
+ *   quantile of "revenue" in t at 0.9 as q90;
+ *   count of t as n;   row count of t as n;   column count of t as m;
+ *   columns of t as cols;   column "region" of t as regions;
+ *   numbers of "revenue" in t as amounts;
+ *   value of t at row 2 column "revenue" as v;
+ *   correlation between "revenue" and "units" in t as r;
+ *   describe "revenue" in t as d;   describe t as d;
+ *   show t;   show summary of t;
+ *   save table t to "out.csv";
+ *   bar chart t by "region" and "revenue" to "sales.svg";
+ *   line chart t by "units" and "revenue" titled "Sales" to "s.html";
+ *   histogram of t column "revenue" into 10 bins to "h.svg";
+ *   box chart of t column "revenue" by "region" to "b.svg";
+ *   heat chart of t columns "units", "revenue" to "heat.svg";
+ *   make dashboard from t titled "Market" saved to "dash.html";
+ *   fit line to t with x "units" and y "revenue" as model;
+ *   predict model with x 12 as yhat;
+ *   teach classifier from t with features "age", "income" and label "member" as model;
+ *   classify 30, 50000 with model as guess;
+ *   clusters in t by "x", "y" into 3 as labeled;
+ *   data files in "data" as names; */
+static void data_str_add(Stmt *s, char *str) {
+    if (s->data_str_count >= s->data_str_cap) {
+        s->data_str_cap = s->data_str_cap ? s->data_str_cap * 2 : 8;
+        s->data_strs = xrealloc(s->data_strs, (size_t)s->data_str_cap * sizeof(char *));
+    }
+    s->data_strs[s->data_str_count++] = str;
+}
+static void data_int_add(Stmt *s, int v) {
+    if (s->data_int_count >= s->data_int_cap) {
+        s->data_int_cap = s->data_int_cap ? s->data_int_cap * 2 : 8;
+        s->data_ints = xrealloc(s->data_ints, (size_t)s->data_int_cap * sizeof(int));
+    }
+    s->data_ints[s->data_int_count++] = v;
+}
+static void data_expr_add(Stmt *s, Expr *e) {
+    if (s->data_expr_count >= s->data_expr_cap) {
+        s->data_expr_cap = s->data_expr_cap ? s->data_expr_cap * 2 : 8;
+        s->data_exprs = xrealloc(s->data_exprs, (size_t)s->data_expr_cap * sizeof(Expr *));
+    }
+    s->data_exprs[s->data_expr_count++] = e;
+}
+static char *data_table_name(Parser *p, const char *ctx) {
+    return expect(p, T_IDENT, ctx)->text;
+}
+static int data_int_lit(Parser *p, const char *what) {
+    Token *t = expect(p, T_INT_LIT, what);
+    if (t->int_val < 0) fail_at(t->line, "expected a non-negative integer (%s)", what);
+    return (int)t->int_val;
+}
+static void data_string_list(Stmt *s, Parser *p, const char *what) {
+    data_str_add(s, parse_cli_string(p, what));
+    while (match(p, T_COMMA))
+        data_str_add(s, parse_cli_string(p, what));
+}
+static void data_expr_list(Stmt *s, Parser *p, const char *what) {
+    (void)what;
+    data_expr_add(s, parse_expr(p));
+    while (match(p, T_COMMA))
+        data_expr_add(s, parse_expr(p));
+}
+static void data_optional_titled(Stmt *s, Parser *p) {
+    if (cli_peek_word(p, "titled")) {
+        advance(p);
+        s->data_title = parse_cli_string(p, "a title string after 'titled'");
+    }
+}
+static int data_agg_word(const char *w) {
+    if (strcmp(w, "total") == 0) return DAGG_TOTAL;
+    if (strcmp(w, "average") == 0) return DAGG_AVERAGE;
+    if (strcmp(w, "minimum") == 0) return DAGG_MINIMUM;
+    if (strcmp(w, "maximum") == 0) return DAGG_MAXIMUM;
+    if (strcmp(w, "median") == 0) return DAGG_MEDIAN;
+    if (strcmp(w, "count") == 0) return DAGG_COUNT;
+    return -1;
+}
+static const char *data_agg_name(int agg) {
+    switch (agg) {
+        case DAGG_AVERAGE: return "average";
+        case DAGG_MINIMUM: return "minimum";
+        case DAGG_MAXIMUM: return "maximum";
+        case DAGG_MEDIAN: return "median";
+        case DAGG_COUNT: return "count";
+        default: return "total";
+    }
+}
+
+/* Data expressions also accept the English word operators
+ * `and` / `or` / `not` (columns so named are reserved inside
+ * data expressions): rewrite those identifier tokens to the
+ * symbolic operators up to the terminating semicolon. */
+static void data_rewrite_word_ops(Parser *p) {
+    for (int k = 0; p->pos + k < p->count; k++) {
+        Token *tk = &p->toks[p->pos + k];
+        if (tk->type == T_SEMI || tk->type == T_EOF) break;
+        if (tk->type != T_IDENT) continue;
+        if (strcmp(tk->text, "and") == 0) { tk->type = T_ANDAND; tk->text = xstrdup("&&"); }
+        else if (strcmp(tk->text, "or") == 0) { tk->type = T_OROR; tk->text = xstrdup("||"); }
+        else if (strcmp(tk->text, "not") == 0) { tk->type = T_BANG; tk->text = xstrdup("!"); }
+    }
+}
+
+/* 'in' is a keyword token (KW_IN), not an identifier. */
+static void data_expect_in(Parser *p, const char *what) {
+    if (peek(p)->type == KW_IN) { advance(p); return; }
+    fail_at(peek(p)->line, "expected 'in' %s", what);
+}
+
+static Stmt *parse_data_stmt(Parser *p, Token *kw) {
+    const char *w = kw->text;
+    advance(p);   /* first word */
+    Stmt *s = new_stmt(ST_DATA_OP, kw);
+#define DATA_SEMI(ctx) expect(p, T_SEMI, "';' after " ctx)
+    if (strcmp(w, "load") == 0) {
+        Token *fmt = expect(p, T_IDENT, "'csv', 'tsv', 'json' or 'table' after 'load' (load csv \"sales.csv\" as sales)");
+        if (strcmp(fmt->text, "csv") == 0) s->data_op = DATA_LOAD_CSV;
+        else if (strcmp(fmt->text, "tsv") == 0) s->data_op = DATA_LOAD_TSV;
+        else if (strcmp(fmt->text, "json") == 0) s->data_op = DATA_LOAD_JSON;
+        else if (strcmp(fmt->text, "table") == 0) s->data_op = DATA_LOAD_TABLE;
+        else fail_at(fmt->line, "expected 'csv', 'tsv', 'json' or 'table' after 'load' (load csv \"sales.csv\" as sales)");
+        s->data_path = parse_cli_string(p, "a file path string (load csv \"sales.csv\" as sales)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("load");
+        return s;
+    }
+    if (strcmp(w, "make") == 0) {
+        if (cli_peek_word(p, "table")) {
+            advance(p);
+            s->data_op = DATA_MAKE_TABLE;
+            s->data_title = parse_cli_string(p, "the table name as a string (make table \"sales\" with columns ...)");
+            esp_expect_word(p, "with", "after the table name (make table \"sales\" with columns \"a\", \"b\" as t)");
+            esp_expect_word(p, "columns", "after 'with' (make table \"sales\" with columns \"a\", \"b\" as t)");
+            data_string_list(s, p, "a column name string");
+            s->name = esp_parse_as_name(p);
+            DATA_SEMI("make table");
+            return s;
+        }
+        if (cli_peek_word(p, "column")) {
+            advance(p);
+            s->data_op = DATA_MAKE_COLUMN;
+            s->data_col = parse_cli_string(p, "the new column name as a string (make column \"gross\" in t from ...)");
+            data_expect_in(p, "after the column name (make column \"gross\" in t from revenue * 1.1)");
+            s->data_table = data_table_name(p, "a table name after 'in' (make column \"gross\" in sales from ...)");
+            esp_expect_word(p, "from", "after the table name (make column \"gross\" in t from <expression>)");
+            data_rewrite_word_ops(p);
+            s->expr = parse_expr(p);
+            DATA_SEMI("make column");
+            return s;
+        }
+        if (cli_peek_word(p, "dashboard")) {
+            advance(p);
+            s->data_op = DATA_DASHBOARD;
+            esp_expect_word(p, "from", "after 'make dashboard' (make dashboard from sales titled \"Market\" saved to \"dash.html\")");
+            s->data_table = data_table_name(p, "a table name after 'from' (make dashboard from sales ...)");
+            data_optional_titled(s, p);
+            esp_expect_word(p, "saved", "after the table (make dashboard from t saved to \"dash.html\")");
+            esp_expect_word(p, "to", "after 'saved' (make dashboard from t saved to \"dash.html\")");
+            s->data_path = parse_cli_string(p, "the dashboard file path as a string");
+            DATA_SEMI("make dashboard");
+            return s;
+        }
+        fail_at(peek(p)->line, "expected 'table', 'column' or 'dashboard' after 'make' "
+                               "(make table \"sales\" with columns \"a\" as t / make column \"gross\" in t from ... / make dashboard from t saved to \"dash.html\")");
+    }
+    if (strcmp(w, "add") == 0) {
+        if (cli_peek_word(p, "row")) {
+            advance(p);
+            s->data_op = DATA_ADD_ROW;
+            esp_expect_word(p, "to", "after 'add row' (add row to t values ...)");
+            s->data_table = data_table_name(p, "a table name after 'to' (add row to sales values ...)");
+            esp_expect_word(p, "values", "after the table name (add row to t values v1, v2, ...)");
+            data_expr_list(s, p, "row values");
+            DATA_SEMI("add row");
+            return s;
+        }
+        /* add column "name" to t with values ... */
+        esp_expect_word(p, "column", "after 'add' (add column \"gross\" to t with values ...)");
+        s->data_op = DATA_ADD_COLUMN;
+        s->data_col = parse_cli_string(p, "the new column name as a string (add column \"gross\" to t with values ...)");
+        esp_expect_word(p, "to", "after the column name (add column \"gross\" to t with values ...)");
+        s->data_table = data_table_name(p, "a table name after 'to' (add column \"gross\" to sales with values ...)");
+        esp_expect_word(p, "with", "after the table name (add column \"gross\" to t with values ...)");
+        esp_expect_word(p, "values", "after 'with' (add column \"gross\" to t with values ...)");
+        data_expr_list(s, p, "column values");
+        DATA_SEMI("add column");
+        return s;
+    }
+    if (strcmp(w, "change") == 0) {
+        esp_expect_word(p, "column", "after 'change' (change column \"revenue\" in t to ...)");
+        s->data_op = DATA_CHANGE_COLUMN;
+        s->data_col = parse_cli_string(p, "the column name as a string (change column \"revenue\" in t to ...)");
+        data_expect_in(p, "after the column name (change column \"revenue\" in t to <expression>)");
+        s->data_table = data_table_name(p, "a table name after 'in' (change column \"revenue\" in sales to ...)");
+        esp_expect_word(p, "to", "after the table name (change column \"revenue\" in t to <expression>)");
+        data_rewrite_word_ops(p);
+        s->expr = parse_expr(p);
+        DATA_SEMI("change column");
+        return s;
+    }
+    if (strcmp(w, "rename") == 0) {
+        esp_expect_word(p, "column", "after 'rename' (rename column \"rev\" in t to \"revenue\")");
+        s->data_op = DATA_RENAME_COLUMN;
+        s->data_col = parse_cli_string(p, "the old column name as a string");
+        data_expect_in(p, "after the old name (rename column \"rev\" in t to \"revenue\")");
+        s->data_table = data_table_name(p, "a table name after 'in' (rename column \"rev\" in sales to ...)");
+        esp_expect_word(p, "to", "after the table name (rename column \"rev\" in t to \"revenue\")");
+        s->data_col2 = parse_cli_string(p, "the new column name as a string");
+        DATA_SEMI("rename column");
+        return s;
+    }
+    if (strcmp(w, "drop") == 0) {
+        esp_expect_word(p, "column", "after 'drop' (drop column \"notes\" from t)");
+        s->data_op = DATA_DROP_COLUMN;
+        s->data_col = parse_cli_string(p, "the column name as a string (drop column \"notes\" from t)");
+        esp_expect_word(p, "from", "after the column name (drop column \"notes\" from t)");
+        s->data_table = data_table_name(p, "a table name after 'from' (drop column \"notes\" from sales)");
+        DATA_SEMI("drop column");
+        return s;
+    }
+    if (strcmp(w, "keep") == 0) {
+        esp_expect_word(p, "rows", "after 'keep' (keep rows of t where <condition> as big)");
+        esp_expect_word(p, "of", "after 'keep rows' (keep rows of t where ... as big)");
+        s->data_op = DATA_KEEP_WHERE;
+        s->data_table = data_table_name(p, "a table name after 'of' (keep rows of sales where ...)");
+        esp_expect_word(p, "where", "after the table name (keep rows of t where <condition> as big)");
+        data_rewrite_word_ops(p);
+        s->expr = parse_expr(p);
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("keep rows");
+        return s;
+    }
+    if (strcmp(w, "sort") == 0) {
+        s->data_op = DATA_SORT_BY;
+        s->data_table = data_table_name(p, "a table name after 'sort' (sort sales by \"revenue\" as s)");
+        esp_expect_word(p, "by", "after the table name (sort t by \"revenue\" descending as s)");
+        s->data_col = parse_cli_string(p, "the sort column name as a string");
+        if (cli_peek_word(p, "descending")) { advance(p); s->esp_arg = 1; }
+        else if (cli_peek_word(p, "ascending")) advance(p);
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("sort");
+        return s;
+    }
+    if (strcmp(w, "pick") == 0) {
+        esp_expect_word(p, "columns", "after 'pick' (pick columns \"a\", \"b\" from t as small)");
+        s->data_op = DATA_PICK_COLUMNS;
+        data_string_list(s, p, "a column name string");
+        esp_expect_word(p, "from", "after the column list (pick columns \"a\" from t as small)");
+        s->data_table = data_table_name(p, "a table name after 'from' (pick columns \"a\" from sales as small)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("pick columns");
+        return s;
+    }
+    if (strcmp(w, "first") == 0) {
+        s->data_op = DATA_FIRST_ROWS;
+        s->esp_arg = data_int_lit(p, "a row count (first 10 rows of t as sample)");
+        esp_expect_word(p, "rows", "after the row count (first 10 rows of t as sample)");
+        esp_expect_word(p, "of", "after 'rows' (first 10 rows of t as sample)");
+        s->data_table = data_table_name(p, "a table name after 'of' (first 10 rows of sales as sample)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("first rows");
+        return s;
+    }
+    if (strcmp(w, "head") == 0) {
+        s->data_op = DATA_HEAD_ROWS;
+        s->data_table = data_table_name(p, "a table name after 'head' (head sales as sample)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("head");
+        return s;
+    }
+    if (strcmp(w, "remove") == 0) {
+        esp_expect_word(p, "duplicate", "after 'remove' (remove duplicate rows from t as u)");
+        esp_expect_word(p, "rows", "after 'duplicate' (remove duplicate rows from t as u)");
+        esp_expect_word(p, "from", "after 'rows' (remove duplicate rows from t as u)");
+        s->data_op = DATA_REMOVE_DUPLICATES;
+        s->data_table = data_table_name(p, "a table name after 'from' (remove duplicate rows from sales as u)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("remove duplicate rows");
+        return s;
+    }
+    if (strcmp(w, "summarize") == 0) {
+        s->data_op = DATA_SUMMARIZE;
+        s->data_table = data_table_name(p, "a table name after 'summarize' (summarize sales by \"region\" with total \"revenue\" as s)");
+        esp_expect_word(p, "by", "after the table name (summarize t by \"region\" with ...)");
+        s->data_col = parse_cli_string(p, "the group column name as a string");
+        esp_expect_word(p, "with", "after the group column (summarize t by \"region\" with total \"revenue\" as s)");
+        for (;;) {
+            Token *agg = expect(p, T_IDENT, "an aggregation (total, average, minimum, maximum, median or count)");
+            int ak = data_agg_word(agg->text);
+            if (ak < 0)
+                fail_at(agg->line, "unknown aggregation '%s' (use total, average, minimum, maximum, median or count)", agg->text);
+            data_str_add(s, parse_cli_string(p, "the aggregated column name as a string"));
+            data_int_add(s, ak);
+            if (!match(p, T_COMMA)) break;
+        }
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("summarize");
+        return s;
+    }
+    if (strcmp(w, "average") == 0 || strcmp(w, "total") == 0 || strcmp(w, "minimum") == 0 ||
+        strcmp(w, "maximum") == 0 || strcmp(w, "median") == 0) {
+        s->data_op = strcmp(w, "average") == 0 ? DATA_AGG_AVERAGE :
+                     strcmp(w, "total") == 0 ? DATA_AGG_TOTAL :
+                     strcmp(w, "minimum") == 0 ? DATA_AGG_MINIMUM :
+                     strcmp(w, "maximum") == 0 ? DATA_AGG_MAXIMUM : DATA_AGG_MEDIAN;
+        esp_expect_word(p, "of", "after the aggregation word (average of \"revenue\" in t as avg)");
+        s->data_col = parse_cli_string(p, "the column name as a string");
+        data_expect_in(p, "after the column name (average of \"revenue\" in t as avg)");
+        s->data_table = data_table_name(p, "a table name after 'in' (average of \"revenue\" in sales as avg)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("aggregation");
+        return s;
+    }
+    if (strcmp(w, "standard") == 0) {
+        esp_expect_word(p, "deviation", "after 'standard' (standard deviation of \"revenue\" in t as sd)");
+        s->data_op = DATA_AGG_STDDEV;
+        esp_expect_word(p, "of", "after 'deviation' (standard deviation of \"revenue\" in t as sd)");
+        s->data_col = parse_cli_string(p, "the column name as a string");
+        data_expect_in(p, "after the column name (standard deviation of \"revenue\" in t as sd)");
+        s->data_table = data_table_name(p, "a table name after 'in' (standard deviation of \"revenue\" in sales as sd)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("standard deviation");
+        return s;
+    }
+    if (strcmp(w, "quantile") == 0) {
+        s->data_op = DATA_QUANTILE;
+        esp_expect_word(p, "of", "after 'quantile' (quantile of \"revenue\" in t at 0.9 as q90)");
+        s->data_col = parse_cli_string(p, "the column name as a string");
+        data_expect_in(p, "after the column name (quantile of \"revenue\" in t at 0.9 as q90)");
+        s->data_table = data_table_name(p, "a table name after 'in' (quantile of \"revenue\" in sales at 0.9 as q90)");
+        esp_expect_word(p, "at", "after the table name (quantile of \"revenue\" in t at 0.9 as q90)");
+        s->expr = parse_expr(p);
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("quantile");
+        return s;
+    }
+    if (strcmp(w, "count") == 0) {
+        s->data_op = DATA_COUNT_ROWS;
+        esp_expect_word(p, "of", "after 'count' (count of t as n)");
+        s->data_table = data_table_name(p, "a table name after 'of' (count of sales as n)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("count");
+        return s;
+    }
+    if (strcmp(w, "row") == 0) {
+        esp_expect_word(p, "count", "after 'row' (row count of t as n)");
+        s->data_op = DATA_COUNT_ROWS;
+        esp_expect_word(p, "of", "after 'row count' (row count of t as n)");
+        s->data_table = data_table_name(p, "a table name after 'of' (row count of sales as n)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("row count");
+        return s;
+    }
+    if (strcmp(w, "column") == 0) {
+        if (cli_peek_word(p, "count")) {
+            advance(p);
+            s->data_op = DATA_COUNT_COLS;
+            esp_expect_word(p, "of", "after 'column count' (column count of t as m)");
+            s->data_table = data_table_name(p, "a table name after 'of' (column count of sales as m)");
+            s->name = esp_parse_as_name(p);
+            DATA_SEMI("column count");
+            return s;
+        }
+        s->data_op = DATA_COLUMN_VALUES;
+        s->data_col = parse_cli_string(p, "the column name as a string (column \"region\" of t as regions)");
+        esp_expect_word(p, "of", "after the column name (column \"region\" of t as regions)");
+        s->data_table = data_table_name(p, "a table name after 'of' (column \"region\" of sales as regions)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("column");
+        return s;
+    }
+    if (strcmp(w, "columns") == 0) {
+        s->data_op = DATA_COLUMNS_OF;
+        esp_expect_word(p, "of", "after 'columns' (columns of t as cols)");
+        s->data_table = data_table_name(p, "a table name after 'of' (columns of sales as cols)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("columns");
+        return s;
+    }
+    if (strcmp(w, "numbers") == 0) {
+        s->data_op = DATA_NUMBERS_OF;
+        esp_expect_word(p, "of", "after 'numbers' (numbers of \"revenue\" in t as amounts)");
+        s->data_col = parse_cli_string(p, "the column name as a string");
+        data_expect_in(p, "after the column name (numbers of \"revenue\" in t as amounts)");
+        s->data_table = data_table_name(p, "a table name after 'in' (numbers of \"revenue\" in sales as amounts)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("numbers");
+        return s;
+    }
+    if (strcmp(w, "value") == 0) {
+        s->data_op = DATA_VALUE_AT;
+        esp_expect_word(p, "of", "after 'value' (value of t at row 2 column \"revenue\" as v)");
+        s->data_table = data_table_name(p, "a table name after 'of' (value of sales at row 2 column \"revenue\" as v)");
+        esp_expect_word(p, "at", "after the table name (value of t at row <index> column \"revenue\" as v)");
+        esp_expect_word(p, "row", "after 'at' (value of t at row 2 column \"revenue\" as v)");
+        s->expr = parse_expr(p);
+        esp_expect_word(p, "column", "after the row index (value of t at row 2 column \"revenue\" as v)");
+        s->data_col = parse_cli_string(p, "the column name as a string");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("value");
+        return s;
+    }
+    if (strcmp(w, "correlation") == 0) {
+        s->data_op = DATA_CORRELATION;
+        esp_expect_word(p, "between", "after 'correlation' (correlation between \"a\" and \"b\" in t as r)");
+        s->data_col = parse_cli_string(p, "the first column name as a string");
+        esp_expect_word(p, "and", "between the two columns (correlation between \"a\" and \"b\" in t as r)");
+        s->data_col2 = parse_cli_string(p, "the second column name as a string");
+        data_expect_in(p, "after the second column (correlation between \"a\" and \"b\" in t as r)");
+        s->data_table = data_table_name(p, "a table name after 'in' (correlation between \"a\" and \"b\" in sales as r)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("correlation");
+        return s;
+    }
+    if (strcmp(w, "describe") == 0) {
+        if (peek(p)->type == T_STRING_LIT) {
+            s->data_op = DATA_DESCRIBE_COL;
+            s->data_col = parse_cli_string(p, "the column name as a string (describe \"revenue\" in t as d)");
+            data_expect_in(p, "after the column name (describe \"revenue\" in t as d)");
+            s->data_table = data_table_name(p, "a table name after 'in' (describe \"revenue\" in sales as d)");
+        } else {
+            s->data_op = DATA_DESCRIBE_TABLE;
+            s->data_table = data_table_name(p, "a table name after 'describe' (describe sales as d)");
+        }
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("describe");
+        return s;
+    }
+    if (strcmp(w, "show") == 0) {
+        if (cli_peek_word(p, "summary")) {
+            advance(p);
+            s->data_op = DATA_SHOW_SUMMARY;
+            esp_expect_word(p, "of", "after 'show summary' (show summary of t)");
+            s->data_table = data_table_name(p, "a table name after 'of' (show summary of sales)");
+        } else {
+            if (cli_peek_word(p, "table")) advance(p);
+            s->data_op = DATA_SHOW_TABLE;
+            s->data_table = data_table_name(p, "a table name after 'show' (show sales)");
+        }
+        DATA_SEMI("show");
+        return s;
+    }
+    if (strcmp(w, "save") == 0) {
+        esp_expect_word(p, "table", "after 'save' (save table t to \"out.csv\")");
+        s->data_op = DATA_SAVE_TABLE;
+        s->data_table = data_table_name(p, "a table name after 'save table' (save table sales to \"out.csv\")");
+        esp_expect_word(p, "to", "after the table name (save table t to \"out.csv\")");
+        s->data_path = parse_cli_string(p, "the output file path as a string");
+        DATA_SEMI("save table");
+        return s;
+    }
+    if (strcmp(w, "bar") == 0 || strcmp(w, "line") == 0 || strcmp(w, "scatter") == 0 || strcmp(w, "pie") == 0) {
+        s->data_op = strcmp(w, "bar") == 0 ? DATA_CHART_BAR :
+                     strcmp(w, "line") == 0 ? DATA_CHART_LINE :
+                     strcmp(w, "scatter") == 0 ? DATA_CHART_SCATTER : DATA_CHART_PIE;
+        esp_expect_word(p, "chart", "after the chart kind (bar chart t by \"region\" and \"revenue\" to \"chart.svg\")");
+        s->data_table = data_table_name(p, "a table name after 'chart' (bar chart sales by ...)");
+        esp_expect_word(p, "by", "after the table name (bar chart t by \"region\" and \"revenue\" to \"chart.svg\")");
+        s->data_col = parse_cli_string(p, "the label/x column name as a string");
+        esp_expect_word(p, "and", "between the two columns (bar chart t by \"region\" and \"revenue\" to \"chart.svg\")");
+        s->data_col2 = parse_cli_string(p, "the value/y column name as a string");
+        data_optional_titled(s, p);
+        esp_expect_word(p, "to", "before the chart file (bar chart t by \"a\" and \"b\" to \"chart.svg\")");
+        s->data_path = parse_cli_string(p, "the chart file path as a string");
+        DATA_SEMI("chart");
+        return s;
+    }
+    if (strcmp(w, "histogram") == 0) {
+        s->data_op = DATA_CHART_HIST;
+        esp_expect_word(p, "of", "after 'histogram' (histogram of t column \"revenue\" into 10 bins to \"h.svg\")");
+        s->data_table = data_table_name(p, "a table name after 'of' (histogram of sales column ...)");
+        esp_expect_word(p, "column", "after the table name (histogram of t column \"revenue\" ...)");
+        s->data_col = parse_cli_string(p, "the column name as a string");
+        if (cli_peek_word(p, "into")) {
+            advance(p);
+            s->esp_arg = data_int_lit(p, "a bin count (into 10 bins)");
+            esp_expect_word(p, "bins", "after the bin count (into 10 bins)");
+        }
+        data_optional_titled(s, p);
+        esp_expect_word(p, "to", "before the chart file (histogram of t column \"revenue\" to \"h.svg\")");
+        s->data_path = parse_cli_string(p, "the chart file path as a string");
+        DATA_SEMI("histogram");
+        return s;
+    }
+    if (strcmp(w, "box") == 0) {
+        s->data_op = DATA_CHART_BOX;
+        esp_expect_word(p, "chart", "after 'box' (box chart of t column \"revenue\" by \"region\" to \"b.svg\")");
+        esp_expect_word(p, "of", "after 'box chart' (box chart of t column \"revenue\" by \"region\" to \"b.svg\")");
+        s->data_table = data_table_name(p, "a table name after 'of' (box chart of sales column ...)");
+        esp_expect_word(p, "column", "after the table name (box chart of t column \"revenue\" by \"region\" ...)");
+        s->data_col = parse_cli_string(p, "the value column name as a string");
+        esp_expect_word(p, "by", "after the value column (box chart of t column \"revenue\" by \"region\" ...)");
+        s->data_col2 = parse_cli_string(p, "the group column name as a string");
+        data_optional_titled(s, p);
+        esp_expect_word(p, "to", "before the chart file (box chart of t column \"revenue\" by \"region\" to \"b.svg\")");
+        s->data_path = parse_cli_string(p, "the chart file path as a string");
+        DATA_SEMI("box chart");
+        return s;
+    }
+    if (strcmp(w, "heat") == 0) {
+        s->data_op = DATA_CHART_HEAT;
+        esp_expect_word(p, "chart", "after 'heat' (heat chart of t columns \"a\", \"b\" to \"heat.svg\")");
+        esp_expect_word(p, "of", "after 'heat chart' (heat chart of t columns \"a\", \"b\" to \"heat.svg\")");
+        s->data_table = data_table_name(p, "a table name after 'of' (heat chart of sales columns ...)");
+        esp_expect_word(p, "columns", "after the table name (heat chart of t columns \"a\", \"b\" ...)");
+        data_string_list(s, p, "a column name string");
+        data_optional_titled(s, p);
+        esp_expect_word(p, "to", "before the chart file (heat chart of t columns \"a\", \"b\" to \"heat.svg\")");
+        s->data_path = parse_cli_string(p, "the chart file path as a string");
+        DATA_SEMI("heat chart");
+        return s;
+    }
+    if (strcmp(w, "fit") == 0) {
+        esp_expect_word(p, "line", "after 'fit' (fit line to t with x \"units\" and y \"revenue\" as model)");
+        s->data_op = DATA_FIT_LINE;
+        esp_expect_word(p, "to", "after 'fit line' (fit line to t with x \"units\" and y \"revenue\" as model)");
+        s->data_table = data_table_name(p, "a table name after 'to' (fit line to sales with x ...)");
+        esp_expect_word(p, "with", "after the table name (fit line to t with x \"units\" and y \"revenue\" as model)");
+        esp_expect_word(p, "x", "after 'with' (fit line to t with x \"units\" and y \"revenue\" as model)");
+        s->data_col = parse_cli_string(p, "the x column name as a string");
+        esp_expect_word(p, "and", "between x and y (fit line to t with x \"units\" and y \"revenue\" as model)");
+        esp_expect_word(p, "y", "after 'and' (fit line to t with x \"units\" and y \"revenue\" as model)");
+        s->data_col2 = parse_cli_string(p, "the y column name as a string");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("fit line");
+        return s;
+    }
+    if (strcmp(w, "predict") == 0) {
+        s->data_op = DATA_PREDICT;
+        s->data_table = data_table_name(p, "a model name after 'predict' (predict model with x 12 as yhat)");
+        esp_expect_word(p, "with", "after the model name (predict model with x <value> as yhat)");
+        esp_expect_word(p, "x", "after 'with' (predict model with x <value> as yhat)");
+        s->expr = parse_expr(p);
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("predict");
+        return s;
+    }
+    if (strcmp(w, "teach") == 0) {
+        esp_expect_word(p, "classifier", "after 'teach' (teach classifier from t with features \"a\", \"b\" and label \"kind\" as model)");
+        s->data_op = DATA_TEACH_CLASSIFIER;
+        esp_expect_word(p, "from", "after 'teach classifier' (teach classifier from t with features ...)");
+        s->data_table = data_table_name(p, "a table name after 'from' (teach classifier from sales with features ...)");
+        esp_expect_word(p, "with", "after the table name (teach classifier from t with features \"a\" and label \"kind\" as model)");
+        esp_expect_word(p, "features", "after 'with' (teach classifier from t with features \"a\", \"b\" and label \"kind\" as model)");
+        data_string_list(s, p, "a feature column name string");
+        esp_expect_word(p, "and", "after the feature list (teach classifier from t with features \"a\" and label \"kind\" as model)");
+        esp_expect_word(p, "label", "after 'and' (teach classifier from t with features \"a\" and label \"<column>\" as model)");
+        s->data_col = parse_cli_string(p, "the label column name as a string");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("teach classifier");
+        return s;
+    }
+    if (strcmp(w, "classify") == 0) {
+        s->data_op = DATA_CLASSIFY;
+        data_expr_list(s, p, "feature values");
+        esp_expect_word(p, "with", "after the feature values (classify 30, 50000 with model as guess)");
+        s->data_table = data_table_name(p, "a model name after 'with' (classify ... with model as guess)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("classify");
+        return s;
+    }
+    if (strcmp(w, "clusters") == 0) {
+        data_expect_in(p, "after 'clusters' (clusters in t by \"x\", \"y\" into 3 as labeled)");
+        s->data_op = DATA_CLUSTERS;
+        s->data_table = data_table_name(p, "a table name after 'in' (clusters in sales by \"x\", \"y\" into 3 as labeled)");
+        esp_expect_word(p, "by", "after the table name (clusters in t by \"x\", \"y\" into 3 as labeled)");
+        data_string_list(s, p, "a feature column name string");
+        esp_expect_word(p, "into", "after the feature list (clusters in t by \"x\", \"y\" into 3 as labeled)");
+        s->esp_arg = data_int_lit(p, "a cluster count (into 3)");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("clusters");
+        return s;
+    }
+    if (strcmp(w, "data") == 0) {
+        esp_expect_word(p, "files", "after 'data' (data files in \"folder\" as names)");
+        s->data_op = DATA_DATA_FILES;
+        data_expect_in(p, "after 'data files' (data files in \"folder\" as names)");
+        s->data_path = parse_cli_string(p, "the folder path as a string");
+        s->name = esp_parse_as_name(p);
+        DATA_SEMI("data files");
+        return s;
+    }
+    fail_at(kw->line, "expected a data_file_system statement (load csv \"f.csv\" as t; / "
+                     "average of \"revenue\" in t as avg; / bar chart t by \"a\" and \"b\" to \"chart.svg\"; / "
+                     "see SPEC 10.34 for the full list)");
+    return s;
+#undef DATA_SEMI
+}
+
+/* Lookahead for the data_file_system dispatch in parse_stmt: the first
+ * word plus the following word(s) must match a data statement shape,
+ * so ordinary user code using these words as names still parses. */
+static int data_stmt_ahead(Parser *p, Token *t) {
+    Token *n1 = peek_at(p, 1);
+    Token *n2 = peek_at(p, 2);
+    const char *w = t->text;
+    int id1 = n1->type == T_IDENT || n1->type == KW_IN;
+    const char *w1 = id1 ? n1->text : "";
+    const char *w2 = n2->type == T_IDENT ? n2->text : "";
+    if (strcmp(w, "load") == 0)
+        return id1 && (strcmp(w1, "csv") == 0 || strcmp(w1, "tsv") == 0 ||
+                       strcmp(w1, "json") == 0 || strcmp(w1, "table") == 0);
+    if (strcmp(w, "save") == 0) return id1 && strcmp(w1, "table") == 0;
+    if (strcmp(w, "show") == 0)
+        return (id1 && strcmp(w1, "summary") == 0) ||
+               (id1 && strcmp(w1, "table") == 0) ||
+               (id1 && n2->type == T_SEMI);
+    if (strcmp(w, "keep") == 0) return id1 && strcmp(w1, "rows") == 0;
+    if (strcmp(w, "sort") == 0) return id1 && strcmp(w2, "by") == 0;
+    if (strcmp(w, "pick") == 0) return id1 && strcmp(w1, "columns") == 0;
+    if (strcmp(w, "summarize") == 0) return id1 && strcmp(w2, "by") == 0;
+    if (strcmp(w, "average") == 0 || strcmp(w, "total") == 0 || strcmp(w, "minimum") == 0 ||
+        strcmp(w, "maximum") == 0 || strcmp(w, "median") == 0 || strcmp(w, "quantile") == 0 ||
+        strcmp(w, "numbers") == 0)
+        return id1 && strcmp(w1, "of") == 0;
+    if (strcmp(w, "standard") == 0) return id1 && strcmp(w1, "deviation") == 0;
+    if (strcmp(w, "count") == 0) return id1 && strcmp(w1, "of") == 0;
+    if (strcmp(w, "row") == 0) return id1 && strcmp(w1, "count") == 0;
+    if (strcmp(w, "column") == 0)
+        return (id1 && strcmp(w1, "count") == 0) || n1->type == T_STRING_LIT;
+    if (strcmp(w, "columns") == 0) return id1 && strcmp(w1, "of") == 0;
+    if (strcmp(w, "value") == 0) return id1 && strcmp(w1, "of") == 0;
+    if (strcmp(w, "correlation") == 0) return id1 && strcmp(w1, "between") == 0;
+    if (strcmp(w, "describe") == 0) return n1->type == T_STRING_LIT || id1;
+    if (strcmp(w, "first") == 0) return n1->type == T_INT_LIT;
+    if (strcmp(w, "head") == 0) return id1 && strcmp(w2, "as") == 0;
+    if (strcmp(w, "remove") == 0) return id1 && strcmp(w1, "duplicate") == 0;
+    if (strcmp(w, "make") == 0)
+        return id1 && (strcmp(w1, "column") == 0 || strcmp(w1, "table") == 0 ||
+                       strcmp(w1, "dashboard") == 0);
+    if (strcmp(w, "add") == 0) return id1 && (strcmp(w1, "column") == 0 || strcmp(w1, "row") == 0);
+    if (strcmp(w, "change") == 0) return id1 && strcmp(w1, "column") == 0;
+    if (strcmp(w, "rename") == 0) return id1 && strcmp(w1, "column") == 0;
+    if (strcmp(w, "drop") == 0) return id1 && strcmp(w1, "column") == 0;
+    if (strcmp(w, "bar") == 0 || strcmp(w, "line") == 0 || strcmp(w, "scatter") == 0 ||
+        strcmp(w, "pie") == 0 || strcmp(w, "box") == 0 || strcmp(w, "heat") == 0)
+        return id1 && strcmp(w1, "chart") == 0;
+    if (strcmp(w, "histogram") == 0) return id1 && strcmp(w1, "of") == 0;
+    if (strcmp(w, "fit") == 0) return id1 && strcmp(w1, "line") == 0;
+    if (strcmp(w, "predict") == 0) return id1 && strcmp(w2, "with") == 0;
+    if (strcmp(w, "teach") == 0) return id1 && strcmp(w1, "classifier") == 0;
+    if (strcmp(w, "classify") == 0) return n1->type != T_LPAREN;
+    if (strcmp(w, "clusters") == 0) return id1 && strcmp(w1, "in") == 0;
+    if (strcmp(w, "data") == 0) return id1 && strcmp(w1, "files") == 0;
+    return 0;
 }
 
 /* Concurrency DSL (SPEC 10.19): thread/multiproc/asyncio in English. */
@@ -7013,6 +7816,10 @@ static Stmt *parse_stmt(Parser *p) {
                 (strcmp(t->text, "derive") == 0 && n1->type == T_IDENT &&
                  (strcmp(n1->text, "key") == 0 || strcmp(n1->text, "scrypt") == 0)))
                 return parse_hash_stmt(p, t);
+            if (strcmp(t->text, "request") == 0 && n1->type == T_IDENT)
+                return parse_request_stmt(p, t);
+            if (data_stmt_ahead(p, t))
+                return parse_data_stmt(p, t);
             if ((strcmp(t->text, "to") == 0 &&
                  ((n1->type == T_IDENT && strcmp(n1->text, "json") == 0) ||
                   (n1->type == T_IDENT && strcmp(n1->text, "pretty") == 0 &&
@@ -7231,13 +8038,15 @@ static void parse_import(Parser *p, Program *prog) {
         strcmp(what->text, "json") != 0 && strcmp(what->text, "time") != 0 &&
         strcmp(what->text, "wifi") != 0 && strcmp(what->text, "blues") != 0 &&
         strcmp(what->text, "regex") != 0 && strcmp(what->text, "compress") != 0 &&
-        strcmp(what->text, "http") != 0 && strcmp(what->text, "uuid") != 0 &&
+        strcmp(what->text, "http") != 0 && strcmp(what->text, "request") != 0 &&
+        strcmp(what->text, "requests") != 0 && strcmp(what->text, "uuid") != 0 &&
         strcmp(what->text, "web_dev") != 0 && strcmp(what->text, "webdev") != 0 &&
         strcmp(what->text, "backend") != 0 && strcmp(what->text, "Backend") != 0 &&
         strcmp(what->text, "map") != 0 && strcmp(what->text, "catch_error") != 0 &&
         strcmp(what->text, "catch_errors") != 0 && strcmp(what->text, "nmap") != 0 &&
+        strcmp(what->text, "data_file_system") != 0 && strcmp(what->text, "datafilesystem") != 0 &&
         !(strcmp(what->text, "thread") == 0 && peek(p)->type == T_SLASH))
-        fail_at(what->line, "unknown import '%s': RoLang has twenty-five imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map, backend, catch_error and nmap "
+        fail_at(what->line, "unknown import '%s': RoLang has twenty-seven imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, uuid, map, backend, catch_error, nmap and data_file_system "
                             "(write: rolang::import::<quickprt>, rolang::import::<errors>, "
                             "rolang::import::<io>, rolang::import::<linux>, "
                             "rolang::import::<CLI>, rolang::import::<GUI>, "
@@ -7248,9 +8057,9 @@ static void parse_import(Parser *p, Program *prog) {
                             "rolang::import::<time>, rolang::import::<wifi>, "
                             "rolang::import::<blues>, rolang::import::<regex>, "
                             "rolang::import::<compress>, rolang::import::<http>, "
-                            "rolang::import::<uuid>, rolang::import::<map>, "
-                            "rolang::import::<backend>, rolang::import::<catch_error> and/or "
-                            "rolang::import::<nmap>)", what->text);
+                            "rolang::import::<request>, rolang::import::<uuid>, rolang::import::<map>, "
+                            "rolang::import::<backend>, rolang::import::<catch_error>, "
+                            "rolang::import::<nmap> and/or rolang::import::<data_file_system>)", what->text);
     expect(p, T_GT, "'>' after the import name");
     (void)start;
     if (strcmp(what->text, "quickprt") == 0) prog->imported_quickprt = 1;
@@ -7275,6 +8084,7 @@ static void parse_import(Parser *p, Program *prog) {
     else if (strcmp(what->text, "regex") == 0) prog->imported_regex = 1;
     else if (strcmp(what->text, "compress") == 0) prog->imported_compress = 1;
     else if (strcmp(what->text, "http") == 0) prog->imported_http = 1;
+    else if (strcmp(what->text, "request") == 0 || strcmp(what->text, "requests") == 0) prog->imported_request = 1;
     else if (strcmp(what->text, "uuid") == 0) prog->imported_uuid = 1;
     else if (strcmp(what->text, "web_dev") == 0 || strcmp(what->text, "webdev") == 0) prog->imported_web_dev = 1;
     else if (strcmp(what->text, "backend") == 0 || strcmp(what->text, "Backend") == 0) prog->imported_backend = 1;
@@ -7284,6 +8094,7 @@ static void parse_import(Parser *p, Program *prog) {
         if (g_catch_cli) { g_catch_parse = 1; g_ct_collect = 1; }
     }
     else if (strcmp(what->text, "nmap") == 0) prog->imported_nmap = 1;
+    else if (strcmp(what->text, "data_file_system") == 0 || strcmp(what->text, "datafilesystem") == 0) prog->imported_data_file_system = 1;
     else prog->imported_io = 1;
     match(p, T_SEMI); /* semicolon optional here */
 }
@@ -7810,7 +8621,7 @@ static Program parse_program(Parser *p) {
 /* Values, environments, runtime                                      */
 /* ------------------------------------------------------------------ */
 
-typedef enum { VT_VOID, VT_INT, VT_FLOAT, VT_BOOL, VT_STRING, VT_CHAR, VT_OBJECT, VT_ARRAY, VT_RESULT, VT_ENUM, VT_CLOSURE, VT_HASHER, VT_JSON, VT_JOB, VT_LOCK, VT_EVENT, VT_SEM, VT_COND, VT_BARRIER, VT_QUEUE, VT_SHARED, VT_MAP } ValType;
+typedef enum { VT_VOID, VT_INT, VT_FLOAT, VT_BOOL, VT_STRING, VT_CHAR, VT_OBJECT, VT_ARRAY, VT_RESULT, VT_ENUM, VT_CLOSURE, VT_HASHER, VT_JSON, VT_JOB, VT_LOCK, VT_EVENT, VT_SEM, VT_COND, VT_BARRIER, VT_QUEUE, VT_SHARED, VT_MAP, VT_RESPONSE, VT_TABLE } ValType;
 
 typedef struct Obj Obj;         /* defined below, after Value */
 typedef struct ArrObj ArrObj;   /* defined below, after Value */
@@ -7819,7 +8630,9 @@ typedef struct EnumBox EnumBox; /* defined below, after Value */
 typedef struct ClosureBox ClosureBox; /* defined below, after Value */
 typedef struct HashBox HashBox;     /* defined with the hashit runtime */
 typedef struct MapBox MapBox;       /* defined with the map runtime */
+typedef struct RespBox RespBox;     /* defined with the request runtime */
 typedef struct JsonVal JsonVal;     /* defined with the json runtime */
+typedef struct DataBox DataBox;     /* defined with the data_file_system runtime */
 typedef struct JobBox JobBox;         /* defined with the concurrency runtime */
 typedef struct ConcLock ConcLock;
 typedef struct ConcEvent ConcEvent;
@@ -7847,6 +8660,8 @@ typedef struct {
     ClosureBox *cl;             /* VT_CLOSURE: synthetic fn + captures */
     HashBox *hash;              /* VT_HASHER: incremental hash state */
     MapBox *map;                /* VT_MAP: hash map state */
+    RespBox *resp;              /* VT_RESPONSE: HTTP response state (request import) */
+    DataBox *data;              /* VT_TABLE: data table or fitted model (data_file_system import) */
     JsonVal *json;              /* VT_JSON: parsed JSON tree */
     JobBox *job;                /* VT_JOB: running/completed job handle */
     ConcLock *clock_;           /* VT_LOCK */
@@ -7921,6 +8736,46 @@ struct MapBox {
     int is_command;        /* nmap: built by map_string{...} */
     char *cmd_output;      /* cached .output capture (nmap) */
 };
+
+/* An HTTP response (request import, SPEC 10.33): status, final URL,
+ * body text and the final response's headers ("Name: value" lines).
+ * Reference counted like maps. */
+struct RespBox {
+    long refcount;
+    int64_t status_code;
+    char *text;            /* response body, owned */
+    char *url;             /* URL after redirects, owned */
+    char *headers;         /* final header block lines, owned ("" when none) */
+};
+
+/* Data file system boxes (SPEC 10.34; defined early because
+ * val_clone/val_release/format_default touch them). */
+typedef struct DataTable {
+    char *name;                 /* optional, may be "" */
+    char **cols; int ncols, cols_cap;
+    char ***cells;              /* [row][col], owned strings */
+    int nrows, rows_cap;
+} DataTable;
+
+struct DataBox {
+    long refcount;
+    int kind;                   /* DATA_BOX_TABLE / _REGRESSION / _CLASSIFIER */
+    DataTable *tab;             /* DATA_BOX_TABLE */
+    double slope, intercept, score;   /* DATA_BOX_REGRESSION */
+    char **feat_cols; int nfeat;      /* DATA_BOX_CLASSIFIER */
+    char **labels; double *centroids; int nlabels, labels_cap;  /* [label][feat] */
+};
+
+static void data_box_release(DataBox *d);   /* defined with the data_file_system runtime */
+
+static void resp_release(RespBox *r) {
+    if (!r) return;
+    if (--r->refcount > 0) return;
+    free(r->text);
+    free(r->url);
+    free(r->headers);
+    free(r);
+}
 
 struct HashBox {
     void *ctx;
@@ -8311,6 +9166,14 @@ static void val_release_slow(Value *v) {
             map_release(v->map);
             v->map = NULL;
             break;
+        case VT_RESPONSE:
+            resp_release(v->resp);
+            v->resp = NULL;
+            break;
+        case VT_TABLE:
+            data_box_release(v->data);
+            v->data = NULL;
+            break;
         case VT_JSON:
             json_release(v->json);
             v->json = NULL;
@@ -8376,6 +9239,8 @@ static Value val_clone_slow(const Value *v) {
     if (v->type == VT_CLOSURE && v->cl) v->cl->refcount++;
     if (v->type == VT_HASHER && v->hash) v->hash->refcount++;
     if (v->type == VT_MAP && v->map) v->map->refcount++;
+    if (v->type == VT_RESPONSE && v->resp) v->resp->refcount++;
+    if (v->type == VT_TABLE && v->data) v->data->refcount++;
     if (v->type == VT_JSON && v->json) v->json->refcount++;
     if (v->type == VT_JOB && v->job) __sync_add_and_fetch(&v->job->refcount, 1);
     if (v->type == VT_LOCK && v->clock_) __sync_add_and_fetch(&v->clock_->refcount, 1);
@@ -8411,6 +9276,8 @@ static const char *val_type_name(ValType t) {
         case VT_CLOSURE: return "closure";
         case VT_HASHER: return "hasher";
         case VT_MAP: return "map";
+        case VT_RESPONSE: return "response";
+        case VT_TABLE: return "table";
         case VT_JSON: return "json";
         case VT_JOB: return "job";
         case VT_LOCK: return "lock";
@@ -8458,6 +9325,8 @@ static ValType type_enum_from_name(const char *name) {
         case 'e': return strcmp(name, "event") == 0 ? VT_EVENT : VT_VOID;
         case 'q': return strcmp(name, "queue") == 0 ? VT_QUEUE : VT_VOID;
         case 'm': return strcmp(name, "map") == 0 ? VT_MAP : VT_VOID;
+        case 'r': return strcmp(name, "response") == 0 ? VT_RESPONSE : VT_VOID;
+        case 't': return strcmp(name, "table") == 0 ? VT_TABLE : VT_VOID;
         default: return VT_VOID;
     }
 }
@@ -8663,6 +9532,14 @@ static Value value_convert(const Value *v, const char *type_name, int line, cons
         r.type = VT_JSON;
         r.json = j;
         return r;
+    }
+    /* Responses (request import): a response converts only to response
+     * (a clone retaining the same box, like maps). */
+    if (type_enum_from_name(type_name) == VT_RESPONSE) {
+        if (v->type != VT_RESPONSE)
+            fail_at_code(4, line, "error[type]: %s: type mismatch, expected response but got %s",
+                    what, val_type_name(v->type));
+        return val_clone(v);
     }
     /* Array types: value must be an array; every element is converted
      * to the element type (recursively, so [[i64]] works too). */
@@ -9149,6 +10026,8 @@ static int truthy(const Value *v, int line) {
         case VT_CLOSURE: return v->cl != NULL;
         case VT_HASHER: return v->hash != NULL;
         case VT_MAP: return v->map != NULL;
+        case VT_RESPONSE: return v->resp != NULL;
+        case VT_TABLE: return v->data != NULL;
         case VT_JSON: return json_truthy(v->json);
         case VT_JOB: return v->job != NULL;
         case VT_LOCK: return v->clock_ != NULL;
@@ -9453,16 +10332,20 @@ static Value apply_binary(TokType op, Value lv, Value rv, int line) {
         lv.type == VT_ARRAY || rv.type == VT_ARRAY ||
         lv.type == VT_ENUM || rv.type == VT_ENUM ||
         lv.type == VT_CLOSURE || rv.type == VT_CLOSURE ||
+        lv.type == VT_RESPONSE || rv.type == VT_RESPONSE ||
         lv.type == VT_RESULT || rv.type == VT_RESULT) {
         int same_kind = (lv.type == rv.type) &&
                         (lv.type == VT_OBJECT || lv.type == VT_ARRAY ||
                          lv.type == VT_ENUM || lv.type == VT_CLOSURE ||
-                         lv.type == VT_MAP);
+                         lv.type == VT_MAP || lv.type == VT_RESPONSE ||
+                         lv.type == VT_TABLE);
         if (same_kind && (op == T_EQEQ || op == T_NEQ)) {
             int same;
             if (lv.type == VT_OBJECT) same = (lv.obj == rv.obj);
             else if (lv.type == VT_CLOSURE) same = (lv.cl == rv.cl);
             else if (lv.type == VT_MAP) same = (lv.map == rv.map);
+            else if (lv.type == VT_RESPONSE) same = (lv.resp == rv.resp);
+            else if (lv.type == VT_TABLE) same = (lv.data == rv.data);
             else if (lv.type == VT_ARRAY) same = (lv.arr == rv.arr);
             else {
                 /* Enums compare structurally: enum, variant, payloads. */
@@ -11334,6 +12217,8 @@ typedef struct {
     int (*easy_perform)(void *);
     int (*easy_getinfo)(void *, int, ...);
     void (*easy_cleanup)(void *);
+    void *(*slist_append)(void *, const char *);
+    void (*slist_free_all)(void *);
 } HttpApi;
 static HttpApi g_http;
 static int g_http_tried;
@@ -11353,6 +12238,8 @@ static void http_load(void) {
     g_http.easy_perform = (int (*)(void *))dlsym(g_http.handle, "curl_easy_perform");
     g_http.easy_getinfo = (int (*)(void *, int, ...))dlsym(g_http.handle, "curl_easy_getinfo");
     g_http.easy_cleanup = (void (*)(void *))dlsym(g_http.handle, "curl_easy_cleanup");
+    g_http.slist_append = (void *(*)(void *, const char *))dlsym(g_http.handle, "curl_slist_append");
+    g_http.slist_free_all = (void (*)(void *))dlsym(g_http.handle, "curl_slist_free_all");
     if (!g_http.easy_init || !g_http.easy_setopt || !g_http.easy_perform ||
         !g_http.easy_getinfo || !g_http.easy_cleanup)
         g_http.handle = NULL;
@@ -11375,7 +12262,14 @@ static size_t http_write_cb(void *ptr, size_t size, size_t nmemb, void *ud) {
 #define RO_CURLOPT_TIMEOUT 13
 #define RO_CURLOPT_POST 47
 #define RO_CURLOPT_POSTFIELDS 10015
+#define RO_CURLOPT_CUSTOMREQUEST 10036
+#define RO_CURLOPT_HTTPHEADER 10023
+#define RO_CURLOPT_HEADERFUNCTION 20079
+#define RO_CURLOPT_HEADERDATA 10029
+#define RO_CURLOPT_NOBODY 44
+#define RO_CURLOPT_POSTFIELDSIZE 60
 #define RO_CURLINFO_RESPONSE_CODE 2097154
+#define RO_CURLINFO_EFFECTIVE_URL 1048577
 
 static long http_fetch(const char *url, const char *post_data, StrBuf *body) {
     http_load();
@@ -11434,6 +12328,352 @@ static Value eval_http_call(Expr *e, Frame *fr) {
     }
     if (!body.buf) sb_puts(&body, "");
     return val_string_take(body.buf);
+}
+
+/* ---- request import (Python requests in English, SPEC 10.33) -------
+ * One-shot request_get/request_post/... calls and make_session
+ * sessions share one libcurl engine (the http import's loader):
+ * any method, a request body, extra headers, query params, a timeout
+ * in seconds, redirect following, and the final response's status,
+ * URL, body and headers captured into a RespBox. The generated-C
+ * twin (ro_req_perform in emit.c) mirrors this exactly. Failures to
+ * perform die error[network] like the http import. */
+typedef struct { char *name; char *value; } ReqKV;
+
+typedef struct {
+    int used;
+    ReqKV *hdrs; int nhdr, hdr_cap;   /* session headers (sent on every request) */
+    int64_t timeout;                  /* seconds; 0 = default (30) */
+} ReqSession;
+static ReqSession *g_req_sessions;
+static int g_req_session_count, g_req_session_cap;
+
+static void req_kv_add(ReqKV **arr, int *n, int *cap, const char *name, const char *value) {
+    if (*n >= *cap) {
+        *cap = *cap ? *cap * 2 : 4;
+        *arr = xrealloc(*arr, sizeof(ReqKV) * (size_t)*cap);
+    }
+    (*arr)[*n].name = xstrdup(name);
+    (*arr)[*n].value = xstrdup(value ? value : "");
+    (*n)++;
+}
+
+/* Request-import runtime deaths print `error[<kind>]: msg` with no
+ * file:line prefix, exactly like the compiled twin (ro_fatal) — the
+ * house rule for import engines (http_die, backend_die, ...). */
+static _Noreturn void req_die(const char *kind, const char *msg) {
+    const ErrKind *ek = find_error_kind(kind);
+    fprintf(stderr, "error[%s]: %s\n", kind, msg);
+    exit(ek ? ek->code : 1);
+}
+
+static ReqSession *req_session_from_value(const Value *v, const char *fname, int line) {
+    (void)line;
+    if (v->type != VT_INT) {
+        char msg[256];
+        snprintf(msg, sizeof msg, "%s expects a session made by make_session(), got %s",
+                 fname, val_type_name(v->type));
+        req_die("type", msg);
+    }
+    if (v->i < 1 || v->i > g_req_session_count || !g_req_sessions[v->i - 1].used) {
+        char msg[256];
+        snprintf(msg, sizeof msg, "%s expects a session made by make_session()", fname);
+        req_die("state", msg);
+    }
+    return &g_req_sessions[v->i - 1];
+}
+
+/* Query-string encoding like Python requests' urlencode: unreserved
+ * bytes pass, space becomes '+', everything else %XX uppercase. */
+static char *req_urlencode(const char *s) {
+    StrBuf sb = {0};
+    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
+        unsigned char c = *p;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~')
+            sb_putc(&sb, (char)c);
+        else if (c == ' ')
+            sb_putc(&sb, '+');
+        else {
+            char b[4];
+            snprintf(b, sizeof b, "%%%02X", c);
+            sb_puts(&sb, b);
+        }
+    }
+    return sb.buf ? sb.buf : xstrdup("");
+}
+
+static char *req_full_url(const char *url, ReqKV *params, int nparams) {
+    if (!nparams) return xstrdup(url);
+    StrBuf sb = {0};
+    sb_puts(&sb, url);
+    sb_putc(&sb, strchr(url, '?') ? '&' : '?');
+    for (int i = 0; i < nparams; i++) {
+        if (i) sb_putc(&sb, '&');
+        char *k = req_urlencode(params[i].name);
+        char *v = req_urlencode(params[i].value);
+        sb_puts(&sb, k);
+        sb_putc(&sb, '=');
+        sb_puts(&sb, v);
+        free(k);
+        free(v);
+    }
+    return sb.buf ? sb.buf : xstrdup(url);
+}
+
+/* The headers of the FINAL response in `raw` (every header block curl
+ * saw, redirect hops included), as "Name: value" lines joined by '\n'
+ * with no status line. "" when there were no headers (e.g. file://). */
+static char *req_final_headers(const char *raw) {
+    if (!raw || !*raw) return xstrdup("");
+    const char *block = raw;
+    size_t rawlen = strlen(raw);
+    /* Each header block ends CRLFCRLF (or LFLF) and the next block
+     * (redirect hop, 100-continue, ...) starts with a status line;
+     * the response we want is the LAST such block. */
+    for (size_t i = 0; i + 3 < rawlen; i++) {
+        const char *after = NULL;
+        if (raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' && raw[i + 3] == '\n')
+            after = raw + i + 4;
+        else if (raw[i] == '\n' && i + 1 < rawlen && raw[i + 1] == '\n' &&
+                 (i == 0 || raw[i - 1] != '\r'))
+            after = raw + i + 2;
+        if (after && strncmp(after, "HTTP/", 5) == 0)
+            block = after;
+    }
+    /* skip the status line */
+    const char *p = strchr(block, '\n');
+    if (!p) return xstrdup("");
+    p++;
+    StrBuf sb = {0};
+    while (*p) {
+        const char *le = strchr(p, '\n');
+        size_t ll = le ? (size_t)(le - p) : strlen(p);
+        while (ll > 0 && (p[ll - 1] == '\r' || p[ll - 1] == ' ' || p[ll - 1] == '\t')) ll--;
+        if (ll > 0) {
+            sb_putn(&sb, p, ll);
+            sb_putc(&sb, '\n');
+        }
+        if (!le) break;
+        p = le + 1;
+    }
+    return sb.buf ? sb.buf : xstrdup("");
+}
+
+/* Case-insensitive response-header lookup in a req_final_headers
+ * block. Returns a fresh string, or NULL when absent. */
+static char *req_response_header(const char *headers, const char *name) {
+    if (!headers) return NULL;
+    size_t want = strlen(name);
+    const char *p = headers;
+    while (*p) {
+        const char *le = strchr(p, '\n');
+        size_t ll = le ? (size_t)(le - p) : strlen(p);
+        const char *colon = memchr(p, ':', ll);
+        if (colon && (size_t)(colon - p) == want &&
+            strncasecmp(p, name, want) == 0) {
+            const char *v = colon + 1;
+            while (v < p + ll && (*v == ' ' || *v == '\t')) v++;
+            size_t vl = (size_t)(p + ll - v);
+            while (vl > 0 && (v[vl - 1] == ' ' || v[vl - 1] == '\t' || v[vl - 1] == '\r')) vl--;
+            return xstrndup(v, vl);
+        }
+        if (!le) break;
+        p = le + 1;
+    }
+    return NULL;
+}
+
+static int req_method_valid(const char *m) {
+    if (!m || !*m || strlen(m) > 16) return 0;
+    for (const char *p = m; *p; p++)
+        if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z'))) return 0;
+    return 1;
+}
+
+static void req_perform_die(const char *url, const char *errbuf) {
+    char msg[640];
+    snprintf(msg, sizeof msg, "request to '%s' failed: %s", url,
+             errbuf && errbuf[0] ? errbuf : "connection error");
+    http_die("network", msg);
+}
+
+static RespBox *request_perform(const char *method, const char *url, const char *body,
+                                ReqKV *hdrs, int nhdr, ReqKV *params, int nparams,
+                                ReqSession *sess, int64_t timeout) {
+    http_load();
+    if (!g_http.handle || !g_http.slist_append)
+        http_die("state", "could not load libcurl");
+    char *full = req_full_url(url, params, nparams);
+    void *h = g_http.easy_init();
+    if (!h) http_die("state", "curl_easy_init failed");
+    StrBuf body_sb = {0}, hdr_sb = {0};
+    char errbuf[256];
+    errbuf[0] = '\0';
+    g_http.easy_setopt(h, RO_CURLOPT_URL, full);
+    g_http.easy_setopt(h, RO_CURLOPT_WRITEFUNCTION, http_write_cb);
+    g_http.easy_setopt(h, RO_CURLOPT_WRITEDATA, &body_sb);
+    g_http.easy_setopt(h, RO_CURLOPT_HEADERFUNCTION, http_write_cb);
+    g_http.easy_setopt(h, RO_CURLOPT_HEADERDATA, &hdr_sb);
+    g_http.easy_setopt(h, RO_CURLOPT_ERRORBUFFER, errbuf);
+    g_http.easy_setopt(h, RO_CURLOPT_FOLLOWLOCATION, 1L);
+    int64_t to = timeout > 0 ? timeout : (sess && sess->timeout > 0 ? sess->timeout : 30);
+    g_http.easy_setopt(h, RO_CURLOPT_TIMEOUT, (long)to);
+    g_http.easy_setopt(h, RO_CURLOPT_CUSTOMREQUEST, method);
+    if (strcmp(method, "HEAD") == 0)
+        g_http.easy_setopt(h, RO_CURLOPT_NOBODY, 1L);
+    if (body) {
+        g_http.easy_setopt(h, RO_CURLOPT_POSTFIELDS, body);
+        g_http.easy_setopt(h, RO_CURLOPT_POSTFIELDSIZE, (long)strlen(body));
+    }
+    void *list = NULL;
+    int have_ua = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        ReqKV *src = pass == 0 ? (sess ? sess->hdrs : NULL) : hdrs;
+        int nsrc = pass == 0 ? (sess ? sess->nhdr : 0) : nhdr;
+        for (int i = 0; i < nsrc; i++) {
+            if (strcasecmp(src[i].name, "User-Agent") == 0) have_ua = 1;
+            char line[1024];
+            snprintf(line, sizeof line, "%s: %s", src[i].name, src[i].value);
+            list = g_http.slist_append(list, line);
+        }
+    }
+    if (!have_ua)
+        list = g_http.slist_append(list, "User-Agent: rolang-request/" ROLANG_VERSION);
+    if (list)
+        g_http.easy_setopt(h, RO_CURLOPT_HTTPHEADER, list);
+    int rc = g_http.easy_perform(h);
+    long code = 0;
+    char *eff = NULL;
+    if (rc == 0) {
+        g_http.easy_getinfo(h, RO_CURLINFO_RESPONSE_CODE, &code);
+        char *e = NULL;
+        g_http.easy_getinfo(h, RO_CURLINFO_EFFECTIVE_URL, &e);
+        if (e) eff = xstrdup(e);
+    }
+    g_http.easy_cleanup(h);
+    if (list && g_http.slist_free_all) g_http.slist_free_all(list);
+    if (rc != 0) {
+        free(full);
+        free(eff);
+        free(body_sb.buf);
+        req_perform_die(url, errbuf);
+    }
+    RespBox *r = xmalloc(sizeof(RespBox));
+    memset(r, 0, sizeof *r);
+    r->refcount = 1;
+    r->status_code = (int64_t)code;
+    r->text = body_sb.buf ? body_sb.buf : xstrdup("");
+    r->url = eff ? eff : xstrdup(url);
+    r->headers = req_final_headers(hdr_sb.buf ? hdr_sb.buf : "");
+    free(hdr_sb.buf);
+    free(full);
+    return r;
+}
+
+static char *req_string_arg(Expr *a, Frame *fr, const char *name, int line) {
+    Value v = eval_expr(a, fr);
+    char *s = xstrdup(io_string_arg(&v, name, line));
+    val_free(&v);
+    return s;
+}
+
+static Value eval_request_call(Expr *e, Frame *fr) {
+    const char *name = e->name;
+    int line = e->line;
+    if (strcmp(name, "make_session") == 0) {
+        io_check_argc(name, e->argc, 0, line);
+        if (g_req_session_count >= g_req_session_cap) {
+            g_req_session_cap = g_req_session_cap ? g_req_session_cap * 2 : 8;
+            g_req_sessions = xrealloc(g_req_sessions, sizeof(ReqSession) * (size_t)g_req_session_cap);
+        }
+        ReqSession *s = &g_req_sessions[g_req_session_count++];
+        memset(s, 0, sizeof *s);
+        s->used = 1;
+        return val_int(g_req_session_count);
+    }
+    if (strcmp(name, "session_header") == 0 || strcmp(name, "session_timeout") == 0) {
+        io_check_argc(name, e->argc, strcmp(name, "session_header") == 0 ? 3 : 2, line);
+        Value sv = eval_expr(e->args[0], fr);
+        ReqSession *sess = req_session_from_value(&sv, name, line);
+        val_free(&sv);
+        if (strcmp(name, "session_header") == 0) {
+            char *hn = req_string_arg(e->args[1], fr, name, line);
+            char *hv = req_string_arg(e->args[2], fr, name, line);
+            req_kv_add(&sess->hdrs, &sess->nhdr, &sess->hdr_cap, hn, hv);
+            free(hn);
+            free(hv);
+        } else {
+            Value tv = eval_expr(e->args[1], fr);
+            if (tv.type == VT_JSON) {
+                Value cv = json_convert_to(&tv, "i64", line);
+                val_free(&tv);
+                tv = cv;
+            }
+            if (tv.type != VT_INT && tv.type != VT_CHAR && tv.type != VT_FLOAT)
+                fail_at_code(4, line, "error[type]: %s expects an integer timeout, got %s",
+                             name, val_type_name(tv.type));
+            int64_t secs = tv.type == VT_FLOAT ? (int64_t)tv.f : tv.i;
+            val_free(&tv);
+            if (secs < 0)
+                req_die("range", "session timeout must not be negative");
+            sess->timeout = secs;
+        }
+        return val_void();
+    }
+    /* Sending: request_<verb> / session_<verb> / (session_)send. */
+    int is_sess = strncmp(name, "session_", 8) == 0;
+    int is_send = strcmp(name, "request_send") == 0 || strcmp(name, "session_send") == 0;
+    const char *verb = NULL;
+    int has_body = 0;
+    if (!is_send) {
+        const char *v = name + (is_sess ? 8 : 8);   /* skip "session_"/"request_" */
+        if (strcmp(v, "get") == 0 || strcmp(v, "delete") == 0 || strcmp(v, "head") == 0) {
+            verb = (strcmp(v, "get") == 0) ? "GET" : (strcmp(v, "delete") == 0) ? "DELETE" : "HEAD";
+        } else {
+            verb = (strcmp(v, "post") == 0) ? "POST" : (strcmp(v, "put") == 0) ? "PUT" : "PATCH";
+            has_body = 1;
+        }
+    }
+    int base = is_sess ? 1 : 0;
+    int want = is_send ? base + 3 : base + 1 + has_body;
+    io_check_argc(name, e->argc, want, line);
+    ReqSession *sess = NULL;
+    if (is_sess) {
+        Value sv = eval_expr(e->args[0], fr);
+        sess = req_session_from_value(&sv, name, line);
+        val_free(&sv);
+    }
+    char *method = NULL;
+    if (is_send) {
+        char *m = req_string_arg(e->args[base], fr, name, line);
+        if (!req_method_valid(m)) {
+            free(m);
+            req_die("state", "invalid request method (write a method like \"GET\" or \"POST\")");
+        }
+        for (char *p = m; *p; p++)
+            if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
+        method = m;
+    } else {
+        method = xstrdup(verb);
+    }
+    char *url = req_string_arg(e->args[base + (is_send ? 1 : 0)], fr, name, line);
+    char *body = NULL;
+    if (is_send) {
+        char *b = req_string_arg(e->args[base + 2], fr, name, line);
+        body = b[0] ? b : NULL;
+        if (!body) free(b);
+    } else if (has_body) {
+        body = req_string_arg(e->args[base + 1], fr, name, line);
+    }
+    RespBox *rb = request_perform(method, url, body, NULL, 0, NULL, 0, sess, 0);
+    free(method);
+    free(url);
+    free(body);
+    Value v = val_void();
+    v.type = VT_RESPONSE;
+    v.resp = rb;
+    return v;
 }
 
 /* ---- backend import (REST APIs + microservices in plain English) ----
@@ -13851,6 +15091,1744 @@ static void fs_mkdir_p(const char *path) {
             buf[i] = save;
         }
     }
+}
+
+/* ---- Data file system (data_file_system import, SPEC 10.34;
+ * mirrors the generated-C runtime in emit.c: identical messages,
+ * exit codes and output formatting) ------------------------------ */
+enum { DATA_BOX_TABLE = 0, DATA_BOX_REGRESSION = 1, DATA_BOX_CLASSIFIER = 2 };
+
+static _Noreturn void data_die(const char *kind, const char *msg) {
+    const ErrKind *ek = find_error_kind(kind);
+    fprintf(stderr, "error[%s]: %s\n", kind, msg);
+    exit(ek ? ek->code : 10);
+}
+static _Noreturn void data_fail(const char *kind, const char *fmt, ...) {
+    char buf[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    data_die(kind, buf);
+}
+
+static DataTable *dt_new_table(const char *name) {
+    DataTable *t = xmalloc(sizeof(DataTable));
+    memset(t, 0, sizeof *t);
+    t->name = xstrdup(name ? name : "");
+    return t;
+}
+static void dt_free_table(DataTable *t) {
+    if (!t) return;
+    free(t->name);
+    for (int i = 0; i < t->ncols; i++) free(t->cols[i]);
+    free(t->cols);
+    for (int r = 0; r < t->nrows; r++) {
+        for (int c = 0; c < t->ncols; c++) free(t->cells[r][c]);
+        free(t->cells[r]);
+    }
+    free(t->cells);
+    free(t);
+}
+static DataBox *dt_box_new(DataTable *tab) {
+    DataBox *b = xmalloc(sizeof(DataBox));
+    memset(b, 0, sizeof *b);
+    b->refcount = 1;
+    b->kind = DATA_BOX_TABLE;
+    b->tab = tab;
+    return b;
+}
+static void data_box_release(DataBox *d) {
+    if (!d) return;
+    if (--d->refcount > 0) return;
+    dt_free_table(d->tab);
+    for (int i = 0; i < d->nfeat; i++) free(d->feat_cols[i]);
+    free(d->feat_cols);
+    for (int i = 0; i < d->nlabels; i++) free(d->labels[i]);
+    free(d->labels);
+    free(d->centroids);
+    free(d);
+}
+static void dt_ensure_row_cap(DataTable *t, int need) {
+    if (need <= t->rows_cap) return;
+    int nc = t->rows_cap ? t->rows_cap * 2 : 16;
+    while (nc < need) nc *= 2;
+    t->cells = xrealloc(t->cells, sizeof(char **) * (size_t)nc);
+    t->rows_cap = nc;
+}
+static void dt_add_column_name(DataTable *t, const char *name) {
+    if (t->ncols >= t->cols_cap) {
+        t->cols_cap = t->cols_cap ? t->cols_cap * 2 : 8;
+        t->cols = xrealloc(t->cols, sizeof(char *) * (size_t)t->cols_cap);
+    }
+    int c = t->ncols++;
+    t->cols[c] = xstrdup(name);
+    for (int r = 0; r < t->nrows; r++) {
+        t->cells[r] = xrealloc(t->cells[r], sizeof(char *) * (size_t)t->ncols);
+        t->cells[r][c] = xstrdup("");
+    }
+}
+static char **dt_new_row(DataTable *t) {
+    dt_ensure_row_cap(t, t->nrows + 1);
+    char **row = xmalloc(sizeof(char *) * (size_t)(t->ncols > 0 ? t->ncols : 1));
+    for (int c = 0; c < t->ncols; c++) row[c] = xstrdup("");
+    t->cells[t->nrows++] = row;
+    return row;
+}
+static void dt_set_cell(DataTable *t, int r, int c, const char *text) {
+    free(t->cells[r][c]);
+    t->cells[r][c] = xstrdup(text ? text : "");
+}
+static DataTable *dt_clone_table(const DataTable *t) {
+    DataTable *n = dt_new_table(t->name);
+    for (int c = 0; c < t->ncols; c++) dt_add_column_name(n, t->cols[c]);
+    for (int r = 0; r < t->nrows; r++) {
+        char **row = dt_new_row(n);
+        for (int c = 0; c < t->ncols; c++) {
+            free(row[c]);
+            row[c] = xstrdup(t->cells[r][c]);
+        }
+    }
+    return n;
+}
+static int dt_find_col(const DataTable *t, const char *name) {
+    for (int c = 0; c < t->ncols; c++)
+        if (strcmp(t->cols[c], name) == 0) return c;
+    return -1;
+}
+static int dt_col_or_die(const DataTable *t, const char *name) {
+    int c = dt_find_col(t, name);
+    if (c >= 0) return c;
+    StrBuf sb = {0};
+    sb_puts(&sb, "table has no column \"");
+    sb_puts(&sb, name);
+    sb_puts(&sb, "\" (columns:");
+    for (int i = 0; i < t->ncols; i++) {
+        sb_puts(&sb, i ? ", " : " ");
+        sb_puts(&sb, t->cols[i]);
+    }
+    if (t->ncols == 0) sb_puts(&sb, " none");
+    sb_putc(&sb, ')');
+    data_die("range", sb.buf ? sb.buf : "table has no columns");
+    return -1;
+}
+static int dt_is_num(const char *text, double *out) {
+    if (!text) return 0;
+    while (*text == ' ' || *text == '\t') text++;
+    if (!*text) return 0;
+    char *end = NULL;
+    double v = strtod(text, &end);
+    if (end == text) return 0;
+    while (*end == ' ' || *end == '\t' || *end == '\r') end++;
+    if (*end != '\0' || !isfinite(v)) return 0;
+    if (out) *out = v;
+    return 1;
+}
+static char *dt_fmt_num(double v) {
+    char buf[64];
+    if (v == 0) v = 0;   /* normalize -0 */
+    snprintf(buf, sizeof buf, "%.15g", v);
+    return xstrdup(buf);
+}
+static char *dt_fmt_axis(double v) {
+    char buf[64];
+    if (v == 0) v = 0;
+    snprintf(buf, sizeof buf, "%.4g", v);
+    return xstrdup(buf);
+}
+static int dt_cmp_double(const void *a, const void *b) {
+    double x = *(const double *)a, y = *(const double *)b;
+    return (x > y) - (x < y);
+}
+static double *dt_collect_nums(const DataTable *t, int col, int *out_n) {
+    double *vals = xmalloc(sizeof(double) * (size_t)(t->nrows > 0 ? t->nrows : 1));
+    int n = 0;
+    double v;
+    for (int r = 0; r < t->nrows; r++)
+        if (dt_is_num(t->cells[r][col], &v)) vals[n++] = v;
+    *out_n = n;
+    return vals;
+}
+static double *dt_sorted_nums(const DataTable *t, int col, int *out_n) {
+    double *vals = dt_collect_nums(t, col, out_n);
+    qsort(vals, (size_t)*out_n, sizeof(double), dt_cmp_double);
+    return vals;
+}
+static double dt_quantile_of(double *sorted, int n, double q) {
+    if (n == 1) return sorted[0];
+    double pos = q * (double)(n - 1);
+    int lo = (int)floor(pos), hi = (int)ceil(pos);
+    if (lo == hi) return sorted[lo];
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - (double)lo);
+}
+static double dt_mean_of(const double *vals, int n) {
+    double s = 0;
+    for (int i = 0; i < n; i++) s += vals[i];
+    return s / (double)n;
+}
+static double dt_std_of(const double *vals, int n, double mean) {
+    double s = 0;
+    for (int i = 0; i < n; i++) { double d = vals[i] - mean; s += d * d; }
+    return sqrt(s / (double)n);   /* population std (NumPy-style) */
+}
+static const char *dt_ext(const char *path) {
+    const char *slash = strrchr(path, '/');
+    const char *dot = strrchr(path, '.');
+    if (!dot || (slash && dot < slash)) return "";
+    return dot + 1;
+}
+static int dt_ext_is(const char *path, const char *ext) {
+    const char *e = dt_ext(path);
+    while (*e && *ext) {
+        char a = *e++, b = *ext++;
+        if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+        if (a != b) return 0;
+    }
+    return *e == '\0' && *ext == '\0';
+}
+static char *dt_base_name(const char *path) {
+    const char *slash = strrchr(path, '/');
+    const char *base = slash ? slash + 1 : path;
+    const char *dot = strrchr(base, '.');
+    if (dot && dot != base) return xstrndup(base, (size_t)(dot - base));
+    return xstrdup(base);
+}
+
+/* Delimited-text parsing (CSV core, TSV with '\t'). Quoted fields may
+ * contain the delimiter, quotes (doubled) and newlines. */
+static DataTable *dt_parse_delim(const char *text, char delim, const char *path) {
+    char ***rows = NULL;
+    int *widths = NULL;
+    int nrows = 0, rows_cap = 0;
+    char **field = NULL;
+    int ncols_cur = 0, field_cap = 0;
+    StrBuf cur = {0};
+    int in_quotes = 0, field_started = 0, line_has_data = 0;
+    const char *p = text;
+    /* Skip a UTF-8 BOM. */
+    if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3;
+    for (;;) {
+        char c = *p;
+        int at_end = (c == '\0');
+        int end_row = at_end || c == '\n' || (c == '\r' && (p[1] == '\n' || p[1] == '\0'));
+        if (!in_quotes && (c == delim || end_row)) {
+            if (c == '\r') p++;
+            if (ncols_cur >= field_cap) {
+                field_cap = field_cap ? field_cap * 2 : 8;
+                field = xrealloc(field, sizeof(char *) * (size_t)field_cap);
+            }
+            field[ncols_cur++] = xstrdup(cur.buf ? cur.buf : "");
+            cur.len = 0;
+            if (cur.buf) cur.buf[0] = '\0';
+            field_started = 0;
+            if (c == delim) {
+                line_has_data = 1;
+                p++;
+                continue;
+            }
+            /* end of row (or EOF) */
+            if (line_has_data || ncols_cur > 1 || (ncols_cur == 1 && field[0][0] != '\0')) {
+                if (nrows >= rows_cap) {
+                    rows_cap = rows_cap ? rows_cap * 2 : 16;
+                    rows = xrealloc(rows, sizeof(char **) * (size_t)rows_cap);
+                    widths = xrealloc(widths, sizeof(int) * (size_t)rows_cap);
+                }
+                char **row = xmalloc(sizeof(char *) * (size_t)(ncols_cur > 0 ? ncols_cur : 1));
+                memcpy(row, field, sizeof(char *) * (size_t)ncols_cur);
+                widths[nrows] = ncols_cur;
+                rows[nrows++] = row;
+            } else {
+                for (int i = 0; i < ncols_cur; i++) free(field[i]);
+            }
+            ncols_cur = 0;
+            line_has_data = 0;
+            if (c == '\n') p++;
+            if (at_end) break;
+            continue;
+        }
+        if (at_end) {
+            if (in_quotes)
+                data_fail("parse", "could not load table from \"%s\": unterminated quoted field at end of file", path);
+            break;
+        }
+        line_has_data = 1;
+        if (c == '"') {
+            if (in_quotes && p[1] == '"') { sb_putc(&cur, '"'); p += 2; continue; }
+            if (!field_started && cur.len == 0) { in_quotes = !in_quotes; field_started = 1; p++; continue; }
+            if (in_quotes) { in_quotes = 0; p++; continue; }
+            sb_putc(&cur, c); p++; continue;
+        }
+        sb_putc(&cur, c);
+        field_started = 1;
+        p++;
+    }
+    free(cur.buf);
+    free(field);
+    if (nrows == 0)
+        data_fail("parse", "could not load table from \"%s\": file is empty", path);
+    int ncols_hdr = widths[0];
+    for (int c = 0; c < ncols_hdr; c++)
+        for (int d = 0; d < c; d++)
+            if (strcmp(rows[0][c], rows[0][d]) == 0)
+                data_fail("parse", "could not load table from \"%s\": duplicate column name \"%s\"",
+                          path, rows[0][c]);
+    for (int r = 1; r < nrows; r++)
+        if (widths[r] != ncols_hdr)
+            data_fail("parse", "could not load table from \"%s\": row %d has %d fields, expected %d",
+                      path, r + 1, widths[r], ncols_hdr);
+    DataTable *t = dt_new_table(dt_base_name(path));
+    for (int c = 0; c < ncols_hdr; c++) dt_add_column_name(t, rows[0][c]);
+    for (int r = 1; r < nrows; r++) {
+        char **row = dt_new_row(t);
+        for (int c = 0; c < ncols_hdr; c++) {
+            free(row[c]);
+            row[c] = xstrdup(rows[r][c]);
+        }
+    }
+    for (int r = 0; r < nrows; r++) {
+        for (int c = 0; c < widths[r]; c++) free(rows[r][c]);
+        free(rows[r]);
+    }
+    free(rows);
+    free(widths);
+    return t;
+}
+
+static char *dt_json_cell_text(JsonVal *j) {
+    if (!j) return xstrdup("");
+    switch (j->kind) {
+        case 0: return xstrdup("");
+        case 1: return xstrdup(j->b ? "true" : "false");
+        case 2: {
+            char buf[40];
+            if (j->unsig) snprintf(buf, sizeof buf, "%llu", (unsigned long long)j->i);
+            else snprintf(buf, sizeof buf, "%lld", (long long)j->i);
+            return xstrdup(buf);
+        }
+        case 3: return dt_fmt_num(j->f);
+        case 4: return xstrdup(j->s ? j->s : "");
+        default: return json_serialize(j, 0);
+    }
+}
+static DataTable *dt_table_from_json_rows(JsonVal **objs, int nobjs, const char *path) {
+    for (int i = 0; i < nobjs; i++)
+        if (!objs[i] || objs[i]->kind != 6)
+            data_fail("parse", "could not load table from \"%s\": JSON rows must be objects", path);
+    DataTable *t = dt_new_table(dt_base_name(path));
+    for (int i = 0; i < nobjs; i++)
+        for (int k = 0; k < objs[i]->count; k++)
+            if (dt_find_col(t, objs[i]->keys[k]) < 0)
+                dt_add_column_name(t, objs[i]->keys[k]);
+    for (int i = 0; i < nobjs; i++) {
+        char **row = dt_new_row(t);
+        for (int c = 0; c < t->ncols; c++) {
+            JsonVal *v = json_find_key(objs[i], t->cols[c]);
+            char *txt = dt_json_cell_text(v);
+            free(row[c]);
+            row[c] = txt;
+        }
+    }
+    return t;
+}
+static DataTable *dt_load_json_text(const char *text, const char *path) {
+    const char *p = text;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    if (*p == '[') {
+        JsonVal *root = json_parse_text(text);
+        if (!root || root->kind != 5) {
+            if (root) json_release(root);
+            data_fail("parse", "could not load table from \"%s\": expected a JSON array of objects", path);
+        }
+        DataTable *t = dt_table_from_json_rows(root->items, root->count, path);
+        json_release(root);
+        return t;
+    }
+    if (*p == '{') {
+        /* JSON Lines: one object per non-empty line (a single object
+         * without newlines is just a one-row table). */
+        JsonVal **objs = NULL;
+        int n = 0, cap = 0;
+        const char *line = text;
+        while (*line) {
+            const char *nl = strchr(line, '\n');
+            size_t len = nl ? (size_t)(nl - line) : strlen(line);
+            while (len > 0 && (line[len - 1] == '\r' || line[len - 1] == ' ' || line[len - 1] == '\t')) len--;
+            size_t off = 0;
+            while (off < len && (line[off] == ' ' || line[off] == '\t')) off++;
+            if (off < len) {
+                char *segment = xstrndup(line + off, len - off);
+                JsonVal *j = json_parse_text(segment);
+                free(segment);
+                if (n >= cap) {
+                    cap = cap ? cap * 2 : 8;
+                    objs = xrealloc(objs, sizeof(JsonVal *) * (size_t)cap);
+                }
+                objs[n++] = j;
+            }
+            if (!nl) break;
+            line = nl + 1;
+        }
+        if (n == 0)
+            data_fail("parse", "could not load table from \"%s\": file is empty", path);
+        DataTable *t = dt_table_from_json_rows(objs, n, path);
+        for (int i = 0; i < n; i++) json_release(objs[i]);
+        free(objs);
+        return t;
+    }
+    data_fail("parse", "could not load table from \"%s\": expected a JSON array of objects", path);
+    return NULL;
+}
+enum { DATA_FMT_CSV = 0, DATA_FMT_TSV, DATA_FMT_JSON, DATA_FMT_AUTO };
+static DataTable *dt_load_table_file(const char *path, int fmt) {
+    char *text = fs_read_all(path);
+    DataTable *t = NULL;
+    if (fmt == DATA_FMT_CSV) t = dt_parse_delim(text, ',', path);
+    else if (fmt == DATA_FMT_TSV) t = dt_parse_delim(text, '\t', path);
+    else if (fmt == DATA_FMT_JSON) t = dt_load_json_text(text, path);
+    else {
+        if (dt_ext_is(path, "csv")) t = dt_parse_delim(text, ',', path);
+        else if (dt_ext_is(path, "tsv")) t = dt_parse_delim(text, '\t', path);
+        else if (dt_ext_is(path, "json") || dt_ext_is(path, "jsonl")) t = dt_load_json_text(text, path);
+        else {
+            const char *nl = strchr(text, '\n');
+            size_t first_len = nl ? (size_t)(nl - text) : strlen(text);
+            int has_tab = 0;
+            for (size_t i = 0; i < first_len; i++)
+                if (text[i] == '\t') { has_tab = 1; break; }
+            t = dt_parse_delim(text, has_tab ? '\t' : ',', path);
+        }
+    }
+    free(text);
+    return t;
+}
+static void dt_json_escape_into(StrBuf *sb, const char *s) {
+    sb_putc(sb, '"');
+    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
+        switch (*p) {
+            case '"': sb_puts(sb, "\\\""); break;
+            case '\\': sb_puts(sb, "\\\\"); break;
+            case '\n': sb_puts(sb, "\\n"); break;
+            case '\r': sb_puts(sb, "\\r"); break;
+            case '\t': sb_puts(sb, "\\t"); break;
+            default:
+                if (*p < 0x20) {
+                    char ub[8];
+                    snprintf(ub, sizeof ub, "\\u%04x", *p);
+                    sb_puts(sb, ub);
+                }
+                else sb_putc(sb, (char)*p);
+        }
+    }
+    sb_putc(sb, '"');
+}
+static void dt_write_csv_field(StrBuf *sb, const char *text, char delim) {
+    const char *s = text ? text : "";
+    int need = strchr(s, delim) || strchr(s, '"') || strchr(s, '\n') || strchr(s, '\r');
+    if (!need) { sb_puts(sb, s); return; }
+    sb_putc(sb, '"');
+    for (const char *p = s; *p; p++) {
+        if (*p == '"') sb_puts(sb, "\"\"");
+        else sb_putc(sb, *p);
+    }
+    sb_putc(sb, '"');
+}
+static void dt_save_table(const DataTable *t, const char *path) {
+    StrBuf sb = {0};
+    if (dt_ext_is(path, "csv") || dt_ext_is(path, "tsv")) {
+        char delim = dt_ext_is(path, "tsv") ? '\t' : ',';
+        for (int c = 0; c < t->ncols; c++) {
+            if (c) sb_putc(&sb, delim);
+            dt_write_csv_field(&sb, t->cols[c], delim);
+        }
+        sb_putc(&sb, '\n');
+        for (int r = 0; r < t->nrows; r++) {
+            for (int c = 0; c < t->ncols; c++) {
+                if (c) sb_putc(&sb, delim);
+                dt_write_csv_field(&sb, t->cells[r][c], delim);
+            }
+            sb_putc(&sb, '\n');
+        }
+    } else if (dt_ext_is(path, "json")) {
+        if (t->nrows == 0) {
+            sb_puts(&sb, "[]\n");
+        } else {
+            sb_puts(&sb, "[\n");
+            for (int r = 0; r < t->nrows; r++) {
+                sb_puts(&sb, "  {");
+                for (int c = 0; c < t->ncols; c++) {
+                    if (c) sb_puts(&sb, ", ");
+                    dt_json_escape_into(&sb, t->cols[c]);
+                    sb_puts(&sb, ": ");
+                    double v;
+                    if (dt_is_num(t->cells[r][c], &v)) {
+                        char *nt = dt_fmt_num(v);
+                        sb_puts(&sb, nt);
+                        free(nt);
+                    } else {
+                        dt_json_escape_into(&sb, t->cells[r][c]);
+                    }
+                }
+                sb_puts(&sb, "}");
+                if (r + 1 < t->nrows) sb_putc(&sb, ',');
+                sb_putc(&sb, '\n');
+            }
+            sb_puts(&sb, "]\n");
+        }
+    } else {
+        data_fail("state", "could not save table to \"%s\": unknown extension (use .csv, .tsv or .json)", path);
+    }
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        data_fail("file", "could not write file \"%s\": %s", path, strerror(errno));
+    if (sb.buf) fwrite(sb.buf, 1, sb.len, f);
+    if (fclose(f) != 0)
+        data_fail("file", "could not write file \"%s\": %s", path, strerror(errno));
+    free(sb.buf);
+}
+static void dt_show_table(const DataTable *t) {
+    if (t->ncols == 0) {
+        printf("(empty table)\n");
+        return;
+    }
+    int shown = t->nrows < 10 ? t->nrows : 10;
+    int *widths = xmalloc(sizeof(int) * (size_t)t->ncols);
+    for (int c = 0; c < t->ncols; c++) widths[c] = (int)strlen(t->cols[c]);
+    for (int r = 0; r < shown; r++)
+        for (int c = 0; c < t->ncols; c++) {
+            int w = (int)strlen(t->cells[r][c]);
+            if (w > widths[c]) widths[c] = w;
+        }
+    for (int pass = 0; pass < 2; pass++) {
+        int rows_here = pass == 0 ? 1 : shown;
+        for (int r = 0; r < rows_here; r++) {
+            StrBuf sb = {0};
+            for (int c = 0; c < t->ncols; c++) {
+                if (c) sb_puts(&sb, "  ");
+                const char *cell = pass == 0 ? t->cols[c] : t->cells[r][c];
+                sb_puts(&sb, cell);
+                for (int k = (int)strlen(cell); k < widths[c]; k++) sb_putc(&sb, ' ');
+            }
+            while (sb.len > 0 && sb.buf[sb.len - 1] == ' ') sb.buf[--sb.len] = '\0';
+            printf("%s\n", sb.buf ? sb.buf : "");
+            free(sb.buf);
+        }
+    }
+    free(widths);
+    if (t->nrows > shown)
+        printf("... %lld more rows\n", (long long)(t->nrows - shown));
+}
+static int dt_col_is_numeric(const DataTable *t, int col) {
+    int any = 0;
+    for (int r = 0; r < t->nrows; r++) {
+        const char *cell = t->cells[r][col];
+        if (!cell[0]) continue;
+        double v;
+        if (!dt_is_num(cell, &v)) return 0;
+        any = 1;
+    }
+    return any;
+}
+static double dt_agg_value(const double *vals, int n, int agg) {
+    if (agg == DAGG_TOTAL) {
+        double s = 0;
+        for (int i = 0; i < n; i++) s += vals[i];
+        return s;
+    }
+    if (agg == DAGG_AVERAGE) return dt_mean_of(vals, n);
+    if (agg == DAGG_MINIMUM) {
+        double m = vals[0];
+        for (int i = 1; i < n; i++) if (vals[i] < m) m = vals[i];
+        return m;
+    }
+    if (agg == DAGG_MAXIMUM) {
+        double m = vals[0];
+        for (int i = 1; i < n; i++) if (vals[i] > m) m = vals[i];
+        return m;
+    }
+    double *sorted = xmalloc(sizeof(double) * (size_t)(n > 0 ? n : 1));
+    memcpy(sorted, vals, sizeof(double) * (size_t)n);
+    qsort(sorted, (size_t)n, sizeof(double), dt_cmp_double);
+    double out = agg == DAGG_MEDIAN ? dt_quantile_of(sorted, n, 0.5) : 0;
+    free(sorted);
+    return out;
+}
+static DataTable *dt_describe_table(const DataTable *t) {
+    DataTable *out = dt_new_table("");
+    const char *cols[7] = { "column", "count", "mean", "std", "min", "max", "median" };
+    for (int i = 0; i < 7; i++) dt_add_column_name(out, cols[i]);
+    for (int c = 0; c < t->ncols; c++) {
+        if (!dt_col_is_numeric(t, c)) continue;
+        int n = 0;
+        double *vals = dt_collect_nums(t, c, &n);
+        double *sorted = xmalloc(sizeof(double) * (size_t)(n > 0 ? n : 1));
+        memcpy(sorted, vals, sizeof(double) * (size_t)n);
+        qsort(sorted, (size_t)n, sizeof(double), dt_cmp_double);
+        double mean = dt_mean_of(vals, n);
+        double std = dt_std_of(vals, n, mean);
+        char **row = dt_new_row(out);
+        char buf[64];
+        snprintf(buf, sizeof buf, "%d", n);
+        dt_set_cell(out, out->nrows - 1, 0, t->cols[c]);
+        dt_set_cell(out, out->nrows - 1, 1, buf);
+        char *txt;
+        txt = dt_fmt_num(mean); dt_set_cell(out, out->nrows - 1, 2, txt); free(txt);
+        txt = dt_fmt_num(std); dt_set_cell(out, out->nrows - 1, 3, txt); free(txt);
+        txt = dt_fmt_num(sorted[0]); dt_set_cell(out, out->nrows - 1, 4, txt); free(txt);
+        txt = dt_fmt_num(sorted[n - 1]); dt_set_cell(out, out->nrows - 1, 5, txt); free(txt);
+        txt = dt_fmt_num(dt_quantile_of(sorted, n, 0.5)); dt_set_cell(out, out->nrows - 1, 6, txt); free(txt);
+        (void)row;
+        free(vals);
+        free(sorted);
+    }
+    return out;
+}
+static DataTable *dt_describe_col(const DataTable *t, const char *colname) {
+    int col = dt_col_or_die(t, colname);
+    int n = 0;
+    double *vals = dt_collect_nums(t, col, &n);
+    if (n == 0)
+        data_fail("state", "column \"%s\" has no numeric values", colname);
+    double *sorted = xmalloc(sizeof(double) * (size_t)n);
+    memcpy(sorted, vals, sizeof(double) * (size_t)n);
+    qsort(sorted, (size_t)n, sizeof(double), dt_cmp_double);
+    double mean = dt_mean_of(vals, n);
+    double std = dt_std_of(vals, n, mean);
+    DataTable *out = dt_new_table("");
+    dt_add_column_name(out, "metric");
+    dt_add_column_name(out, "value");
+    struct { const char *metric; double v; int is_count; int count; } items[8] = {
+        { "count", 0, 1, n },
+        { "mean", mean, 0, 0 },
+        { "std", std, 0, 0 },
+        { "min", sorted[0], 0, 0 },
+        { "max", sorted[n - 1], 0, 0 },
+        { "median", dt_quantile_of(sorted, n, 0.5), 0, 0 },
+        { "q1", dt_quantile_of(sorted, n, 0.25), 0, 0 },
+        { "q3", dt_quantile_of(sorted, n, 0.75), 0, 0 },
+    };
+    for (int i = 0; i < 8; i++) {
+        dt_new_row(out);
+        int r = out->nrows - 1;
+        dt_set_cell(out, r, 0, items[i].metric);
+        if (items[i].is_count) {
+            char buf[40];
+            snprintf(buf, sizeof buf, "%d", items[i].count);
+            dt_set_cell(out, r, 1, buf);
+        } else {
+            char *txt = dt_fmt_num(items[i].v);
+            dt_set_cell(out, r, 1, txt);
+            free(txt);
+        }
+    }
+    free(vals);
+    free(sorted);
+    return out;
+}
+static int dt_cell_cmp(const char *a, const char *b) {
+    double x, y;
+    int na = dt_is_num(a, &x), nb = dt_is_num(b, &y);
+    if (na && nb) return (x > y) - (x < y);
+    if (na) return -1;
+    if (nb) return 1;
+    return strcmp(a ? a : "", b ? b : "");
+}
+static void dt_msort(char ***rows, char ***tmp, int lo, int hi, int col, int desc) {
+    if (hi - lo < 2) return;
+    int mid = lo + (hi - lo) / 2;
+    dt_msort(rows, tmp, lo, mid, col, desc);
+    dt_msort(rows, tmp, mid, hi, col, desc);
+    int i = lo, j = mid, k = lo;
+    while (i < mid && j < hi) {
+        int cmp = dt_cell_cmp(rows[i][col], rows[j][col]);
+        if (desc) cmp = -cmp;
+        if (cmp <= 0) tmp[k++] = rows[i++];
+        else tmp[k++] = rows[j++];
+    }
+    while (i < mid) tmp[k++] = rows[i++];
+    while (j < hi) tmp[k++] = rows[j++];
+    for (int t = lo; t < hi; t++) rows[t] = tmp[t];
+}
+static void dt_sort_table(DataTable *t, int col, int desc) {
+    if (t->nrows < 2) return;
+    char ***tmp = xmalloc(sizeof(char **) * (size_t)t->nrows);
+    dt_msort(t->cells, tmp, 0, t->nrows, col, desc);
+    free(tmp);
+}
+static int dt_rows_equal(char **a, char **b, int ncols) {
+    for (int c = 0; c < ncols; c++)
+        if (strcmp(a[c], b[c]) != 0) return 0;
+    return 1;
+}
+static unsigned long dt_row_hash(char **row, int ncols) {
+    unsigned long h = 1469598103934665603UL;
+    for (int c = 0; c < ncols; c++)
+        for (const unsigned char *p = (const unsigned char *)row[c]; *p; p++) {
+            h ^= *p;
+            h *= 1099511628211UL;
+        }
+    return h;
+}
+static DataTable *dt_dedup_table(const DataTable *src) {
+    DataTable *out = dt_new_table(src->name);
+    for (int c = 0; c < src->ncols; c++) dt_add_column_name(out, src->cols[c]);
+    int cap = 16;
+    while (cap < src->nrows * 2 + 16) cap *= 2;
+    int *slots = xmalloc(sizeof(int) * (size_t)cap);
+    for (int i = 0; i < cap; i++) slots[i] = -1;
+    unsigned long mask = (unsigned long)(cap - 1);
+    for (int r = 0; r < src->nrows; r++) {
+        unsigned long h = dt_row_hash(src->cells[r], src->ncols) & mask;
+        int dup = 0;
+        while (slots[h] >= 0) {
+            if (dt_rows_equal(src->cells[slots[h]], src->cells[r], src->ncols)) { dup = 1; break; }
+            h = (h + 1) & mask;
+        }
+        if (dup) continue;
+        slots[h] = r;
+        char **row = dt_new_row(out);
+        for (int c = 0; c < src->ncols; c++) {
+            free(row[c]);
+            row[c] = xstrdup(src->cells[r][c]);
+        }
+    }
+    free(slots);
+    return out;
+}
+static DataTable *dt_summarize(const DataTable *t, const char *group_col,
+                               char **agg_cols, int *agg_kinds, int naggs) {
+    int gcol = dt_col_or_die(t, group_col);
+    int *agg_idx = xmalloc(sizeof(int) * (size_t)(naggs > 0 ? naggs : 1));
+    for (int i = 0; i < naggs; i++) agg_idx[i] = dt_col_or_die(t, agg_cols[i]);
+    char **keys = NULL;
+    int nkeys = 0, keys_cap = 0;
+    for (int r = 0; r < t->nrows; r++) {
+        const char *key = t->cells[r][gcol];
+        int found = 0;
+        for (int k = 0; k < nkeys; k++)
+            if (strcmp(keys[k], key) == 0) { found = 1; break; }
+        if (!found) {
+            if (nkeys >= keys_cap) {
+                keys_cap = keys_cap ? keys_cap * 2 : 8;
+                keys = xrealloc(keys, sizeof(char *) * (size_t)keys_cap);
+            }
+            keys[nkeys++] = xstrdup(key);
+        }
+    }
+    DataTable *out = dt_new_table("");
+    dt_add_column_name(out, group_col);
+    for (int i = 0; i < naggs; i++) {
+        char namebuf[256];
+        snprintf(namebuf, sizeof namebuf, "%s_%s", agg_cols[i], data_agg_name(agg_kinds[i]));
+        dt_add_column_name(out, namebuf);
+    }
+    for (int k = 0; k < nkeys; k++) {
+        dt_new_row(out);
+        int orow = out->nrows - 1;
+        dt_set_cell(out, orow, 0, keys[k]);
+        int count = 0;
+        for (int r = 0; r < t->nrows; r++)
+            if (strcmp(t->cells[r][gcol], keys[k]) == 0) count++;
+        for (int i = 0; i < naggs; i++) {
+            int outcol = i + 1;
+            if (agg_kinds[i] == DAGG_COUNT) {
+                char buf[40];
+                snprintf(buf, sizeof buf, "%d", count);
+                dt_set_cell(out, orow, outcol, buf);
+                continue;
+            }
+            double *vals = xmalloc(sizeof(double) * (size_t)(count > 0 ? count : 1));
+            int n = 0;
+            for (int r = 0; r < t->nrows; r++) {
+                if (strcmp(t->cells[r][gcol], keys[k]) != 0) continue;
+                double v;
+                if (dt_is_num(t->cells[r][agg_idx[i]], &v)) vals[n++] = v;
+            }
+            if (n > 0) {
+                char *txt = dt_fmt_num(dt_agg_value(vals, n, agg_kinds[i]));
+                dt_set_cell(out, orow, outcol, txt);
+                free(txt);
+            }
+            free(vals);
+        }
+    }
+    for (int k = 0; k < nkeys; k++) free(keys[k]);
+    free(keys);
+    free(agg_idx);
+    return out;
+}
+static double dt_correlation(const DataTable *t, int ca, int cb, const char *name_a, const char *name_b) {
+    double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+    int n = 0;
+    for (int r = 0; r < t->nrows; r++) {
+        double x, y;
+        if (!dt_is_num(t->cells[r][ca], &x) || !dt_is_num(t->cells[r][cb], &y)) continue;
+        sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+        n++;
+    }
+    if (n < 2)
+        data_fail("state", "correlation between \"%s\" and \"%s\" needs at least 2 numeric rows, got %d",
+                  name_a, name_b, n);
+    double mx = sx / n, my = sy / n;
+    double cov = sxy / n - mx * my;
+    double vx = sxx / n - mx * mx, vy = syy / n - my * my;
+    if (vx <= 0 || vy <= 0)
+        data_fail("state", "correlation between \"%s\" and \"%s\" is undefined (a column has no variance)",
+                  name_a, name_b);
+    return cov / sqrt(vx * vy);
+}
+static DataBox *dt_fit_line(const DataTable *t, const char *xname, const char *yname) {
+    int cx = dt_col_or_die(t, xname);
+    int cy = dt_col_or_die(t, yname);
+    double sx = 0, sy = 0, sxx = 0, sxy = 0;
+    int n = 0;
+    for (int r = 0; r < t->nrows; r++) {
+        double x, y;
+        if (!dt_is_num(t->cells[r][cx], &x) || !dt_is_num(t->cells[r][cy], &y)) continue;
+        sx += x; sy += y; sxx += x * x; sxy += x * y;
+        n++;
+    }
+    if (n < 2)
+        data_fail("state", "fit line needs at least 2 numeric rows, got %d", n);
+    double mx = sx / n, my = sy / n;
+    double varx = sxx / n - mx * mx;
+    if (varx <= 0)
+        data_fail("state", "fit line x column \"%s\" has no variance", xname);
+    double slope = (sxy / n - mx * my) / varx;
+    double intercept = my - slope * mx;
+    double ss_res = 0, ss_tot = 0;
+    for (int r = 0; r < t->nrows; r++) {
+        double x, y;
+        if (!dt_is_num(t->cells[r][cx], &x) || !dt_is_num(t->cells[r][cy], &y)) continue;
+        double pred = slope * x + intercept;
+        ss_res += (y - pred) * (y - pred);
+        ss_tot += (y - my) * (y - my);
+    }
+    double score = ss_tot == 0 ? (ss_res == 0 ? 1.0 : 0.0) : 1.0 - ss_res / ss_tot;
+    DataBox *b = dt_box_new(NULL);
+    b->kind = DATA_BOX_REGRESSION;
+    b->slope = slope;
+    b->intercept = intercept;
+    b->score = score;
+    return b;
+}
+static DataBox *dt_teach_classifier(const DataTable *t, char **feat_names, int nfeat,
+                                    const char *label_name) {
+    int *fidx = xmalloc(sizeof(int) * (size_t)(nfeat > 0 ? nfeat : 1));
+    for (int i = 0; i < nfeat; i++) fidx[i] = dt_col_or_die(t, feat_names[i]);
+    int lidx = dt_col_or_die(t, label_name);
+    DataBox *b = dt_box_new(NULL);
+    b->kind = DATA_BOX_CLASSIFIER;
+    b->nfeat = nfeat;
+    b->feat_cols = xmalloc(sizeof(char *) * (size_t)(nfeat > 0 ? nfeat : 1));
+    for (int i = 0; i < nfeat; i++) b->feat_cols[i] = xstrdup(t->cols[fidx[i]]);
+    int *counts = NULL;
+    for (int r = 0; r < t->nrows; r++) {
+        const char *label = t->cells[r][lidx];
+        if (!label[0]) continue;
+        double *pt = xmalloc(sizeof(double) * (size_t)(nfeat > 0 ? nfeat : 1));
+        int ok = 1;
+        for (int f = 0; f < nfeat; f++)
+            if (!dt_is_num(t->cells[r][fidx[f]], &pt[f])) { ok = 0; break; }
+        if (!ok) { free(pt); continue; }
+        int li = -1;
+        for (int k = 0; k < b->nlabels; k++)
+            if (strcmp(b->labels[k], label) == 0) { li = k; break; }
+        if (li < 0) {
+            if (b->nlabels >= b->labels_cap) {
+                b->labels_cap = b->labels_cap ? b->labels_cap * 2 : 8;
+                b->labels = xrealloc(b->labels, sizeof(char *) * (size_t)b->labels_cap);
+                b->centroids = xrealloc(b->centroids, sizeof(double) * (size_t)b->labels_cap * (size_t)(nfeat > 0 ? nfeat : 1));
+                counts = xrealloc(counts, sizeof(int) * (size_t)b->labels_cap);
+            }
+            li = b->nlabels++;
+            b->labels[li] = xstrdup(label);
+            counts[li] = 0;
+            for (int f = 0; f < nfeat; f++) b->centroids[li * nfeat + f] = 0;
+        }
+        counts[li]++;
+        for (int f = 0; f < nfeat; f++) b->centroids[li * nfeat + f] += pt[f];
+        free(pt);
+    }
+    free(fidx);
+    if (b->nlabels == 0) {
+        free(counts);
+        data_die("state", "teach classifier found no usable labeled numeric rows");
+    }
+    for (int k = 0; k < b->nlabels; k++)
+        for (int f = 0; f < nfeat; f++)
+            b->centroids[k * nfeat + f] /= (double)counts[k];
+    free(counts);
+    return b;
+}
+static char *dt_classify(const DataBox *b, const double *vals) {
+    double best = 0;
+    int bi = 0;
+    for (int k = 0; k < b->nlabels; k++) {
+        double d = 0;
+        for (int f = 0; f < b->nfeat; f++) {
+            double diff = vals[f] - b->centroids[k * b->nfeat + f];
+            d += diff * diff;
+        }
+        if (k == 0 || d < best) { best = d; bi = k; }
+    }
+    return xstrdup(b->labels[bi]);
+}
+static DataTable *dt_kmeans(const DataTable *src, char **feat_names, int nfeat, int k) {
+    if (k < 1)
+        data_fail("state", "clusters needs a cluster count of at least 1, got %d", k);
+    int *fidx = xmalloc(sizeof(int) * (size_t)(nfeat > 0 ? nfeat : 1));
+    for (int i = 0; i < nfeat; i++) fidx[i] = dt_col_or_die(src, feat_names[i]);
+    double **pts = xmalloc(sizeof(double *) * (size_t)(src->nrows > 0 ? src->nrows : 1));
+    int *row_pt = xmalloc(sizeof(int) * (size_t)(src->nrows > 0 ? src->nrows : 1));
+    int npts = 0;
+    for (int r = 0; r < src->nrows; r++) {
+        double *pt = xmalloc(sizeof(double) * (size_t)(nfeat > 0 ? nfeat : 1));
+        int ok = 1;
+        for (int f = 0; f < nfeat; f++)
+            if (!dt_is_num(src->cells[r][fidx[f]], &pt[f])) { ok = 0; break; }
+        if (!ok) { free(pt); row_pt[r] = -1; continue; }
+        row_pt[r] = npts;
+        pts[npts++] = pt;
+    }
+    free(fidx);
+    if (npts < k)
+        data_fail("state", "clusters needs at least %d numeric rows, got %d", k, npts);
+    double **cent = xmalloc(sizeof(double *) * (size_t)k);
+    for (int c = 0; c < k; c++) {
+        cent[c] = xmalloc(sizeof(double) * (size_t)(nfeat > 0 ? nfeat : 1));
+        memcpy(cent[c], pts[c], sizeof(double) * (size_t)nfeat);
+    }
+    int *assign = xmalloc(sizeof(int) * (size_t)npts);
+    for (int i = 0; i < npts; i++) assign[i] = -1;
+    for (int iter = 0; iter < 100; iter++) {
+        int changed = 0;
+        for (int i = 0; i < npts; i++) {
+            double best = 0;
+            int bi = 0;
+            for (int c = 0; c < k; c++) {
+                double d = 0;
+                for (int f = 0; f < nfeat; f++) {
+                    double diff = pts[i][f] - cent[c][f];
+                    d += diff * diff;
+                }
+                if (c == 0 || d < best) { best = d; bi = c; }
+            }
+            if (assign[i] != bi) { assign[i] = bi; changed = 1; }
+        }
+        double **sums = xmalloc(sizeof(double *) * (size_t)k);
+        int *counts = xmalloc(sizeof(int) * (size_t)k);
+        for (int c = 0; c < k; c++) {
+            sums[c] = xmalloc(sizeof(double) * (size_t)(nfeat > 0 ? nfeat : 1));
+            memset(sums[c], 0, sizeof(double) * (size_t)(nfeat > 0 ? nfeat : 1));
+            counts[c] = 0;
+        }
+        for (int i = 0; i < npts; i++) {
+            counts[assign[i]]++;
+            for (int f = 0; f < nfeat; f++) sums[assign[i]][f] += pts[i][f];
+        }
+        for (int c = 0; c < k; c++)
+            if (counts[c] > 0)
+                for (int f = 0; f < nfeat; f++) cent[c][f] = sums[c][f] / (double)counts[c];
+        for (int c = 0; c < k; c++) free(sums[c]);
+        free(sums);
+        free(counts);
+        if (!changed) break;
+    }
+    DataTable *out = dt_clone_table(src);
+    int ccol = dt_find_col(out, "cluster");
+    if (ccol < 0) {
+        dt_add_column_name(out, "cluster");
+        ccol = out->ncols - 1;
+    }
+    for (int r = 0; r < out->nrows; r++) {
+        if (row_pt[r] < 0) {
+            dt_set_cell(out, r, ccol, "");
+        } else {
+            char buf[40];
+            snprintf(buf, sizeof buf, "%d", assign[row_pt[r]]);
+            dt_set_cell(out, r, ccol, buf);
+        }
+    }
+    for (int i = 0; i < npts; i++) free(pts[i]);
+    free(pts);
+    free(row_pt);
+    free(assign);
+    for (int c = 0; c < k; c++) free(cent[c]);
+    free(cent);
+    return out;
+}
+static ArrObj *dt_data_files(const char *folder) {
+    DIR *d = opendir(folder);
+    if (!d)
+        data_fail("file", "could not list folder \"%s\": %s", folder, strerror(errno));
+    char **names = NULL;
+    int n = 0, cap = 0;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+        char full[1024];
+        snprintf(full, sizeof full, "%s/%s", folder, de->d_name);
+        struct stat st;
+        if (stat(full, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (n >= cap) { cap = cap ? cap ? cap * 2 : 16 : 16; names = xrealloc(names, sizeof(char *) * (size_t)cap); }
+        names[n++] = xstrdup(de->d_name);
+    }
+    closedir(d);
+    qsort(names, (size_t)n, sizeof(char *), fs_name_cmp);
+    ArrObj *arr = arr_new_string_list();
+    for (int i = 0; i < n; i++) arr_push_string(arr, names[i]);
+    free(names);
+    return arr;
+}
+
+/* ---- Data charts + dashboard (SPEC 10.34) ---------------------- */
+static const char *DT_PALETTE[10] = {
+    "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
+    "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf"
+};
+static void dt_xml_escape_into(StrBuf *sb, const char *text) {
+    for (const char *p = text ? text : ""; *p; p++) {
+        switch (*p) {
+            case '&': sb_puts(sb, "&amp;"); break;
+            case '<': sb_puts(sb, "&lt;"); break;
+            case '>': sb_puts(sb, "&gt;"); break;
+            case '"': sb_puts(sb, "&quot;"); break;
+            case '\'': sb_puts(sb, "&#39;"); break;
+            default: sb_putc(sb, *p);
+        }
+    }
+}
+static void dt_write_text_file(const char *path, const char *buf, size_t len) {
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        data_fail("file", "could not write file \"%s\": %s", path, strerror(errno));
+    if (len) fwrite(buf, 1, len, f);
+    if (fclose(f) != 0)
+        data_fail("file", "could not write file \"%s\": %s", path, strerror(errno));
+}
+typedef struct { char *label; double value; } DtPair;
+typedef struct { double x, y; } DtPoint;
+static int dt_point_cmp(const void *a, const void *b) {
+    double x = ((const DtPoint *)a)->x, y = ((const DtPoint *)b)->x;
+    return (x > y) - (x < y);
+}
+static void dt_agg_pairs(const DataTable *t, int label_col, int value_col,
+                         char ***out_labels, double **out_vals, int *out_n) {
+    char **labels = NULL;
+    double *vals = NULL;
+    int n = 0, cap = 0;
+    double v;
+    for (int r = 0; r < t->nrows; r++) {
+        if (!dt_is_num(t->cells[r][value_col], &v)) continue;
+        const char *label = t->cells[r][label_col];
+        int idx = -1;
+        for (int i = 0; i < n; i++)
+            if (strcmp(labels[i], label) == 0) { idx = i; break; }
+        if (idx < 0) {
+            if (n >= cap) {
+                cap = cap ? cap * 2 : 8;
+                labels = xrealloc(labels, sizeof(char *) * (size_t)cap);
+                vals = xrealloc(vals, sizeof(double) * (size_t)cap);
+            }
+            idx = n++;
+            labels[idx] = xstrdup(label);
+            vals[idx] = 0;
+        }
+        vals[idx] += v;
+    }
+    *out_labels = labels;
+    *out_vals = vals;
+    *out_n = n;
+}
+static void dt_svg_open(StrBuf *sb, const char *title, const char *plot_title) {
+    sb_puts(sb, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"460\" viewBox=\"0 0 720 460\" font-family=\"sans-serif\">\n");
+    sb_puts(sb, "<rect x=\"0\" y=\"0\" width=\"720\" height=\"460\" fill=\"#ffffff\"/>\n");
+    sb_puts(sb, "<text x=\"360\" y=\"26\" text-anchor=\"middle\" font-size=\"16\" fill=\"#111111\">");
+    dt_xml_escape_into(sb, plot_title);
+    sb_puts(sb, "</text>\n");
+    (void)title;
+}
+static void dt_svg_ticks(StrBuf *sb, double ymin, double ymax, int y0, int plot_h, int left, int right) {
+    for (int i = 0; i <= 4; i++) {
+        double v = ymin + (ymax - ymin) * (double)i / 4.0;
+        int y = y0 - (int)((v - ymin) / (ymax - ymin) * (double)plot_h + 0.5);
+        if (i == 0) y = y0;
+        char buf[512];
+        snprintf(buf, sizeof buf, "<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#dddddd\"/>\n", left, y, right, y);
+        sb_puts(sb, buf);
+        char *lab = dt_fmt_axis(v);
+        snprintf(buf, sizeof buf, "<text x=\"%d\" y=\"%d\" text-anchor=\"end\" font-size=\"11\" fill=\"#333333\">%s</text>\n", left - 6, y + 4, lab);
+        free(lab);
+        sb_puts(sb, buf);
+    }
+}
+static void dt_svg_axes(StrBuf *sb, int left, int y0, int right) {
+    char buf[256];
+    snprintf(buf, sizeof buf, "<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#333333\"/>\n", left, y0, right, y0);
+    sb_puts(sb, buf);
+    snprintf(buf, sizeof buf, "<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#333333\"/>\n", left, y0, left, y0 - 360);
+    sb_puts(sb, buf);
+}
+static void dt_svg_tip_open(StrBuf *sb, int interactive, const char *tip) {
+    if (!interactive || !tip) return;
+    sb_puts(sb, " class=\"tip\" data-tip=\"");
+    dt_xml_escape_into(sb, tip);
+    sb_putc(sb, '"');
+}
+static StrBuf dt_chart_svg(const DataTable *t, int kind, const char *col, const char *col2,
+                           char **cols, int ncols, int bins, const char *title,
+                           int interactive, const char *path) {
+    StrBuf sb = {0};
+    const int W = 720, H = 460, L = 70, R = 20, T = 44, B = 56;
+    const int pw = W - L - R, ph = H - T - B, y0 = T + ph, right = L + pw;
+    char def_title[256];
+    const char *plot_title = title;
+    if (!plot_title || !plot_title[0]) {
+        switch (kind) {
+            case DATA_CHART_BAR: case DATA_CHART_PIE:
+                snprintf(def_title, sizeof def_title, "%s by %s", col2 ? col2 : "", col ? col : "");
+                break;
+            case DATA_CHART_LINE: case DATA_CHART_SCATTER:
+                snprintf(def_title, sizeof def_title, "%s vs %s", col2 ? col2 : "", col ? col : "");
+                break;
+            case DATA_CHART_HIST:
+                snprintf(def_title, sizeof def_title, "Distribution of %s", col ? col : "");
+                break;
+            case DATA_CHART_BOX:
+                snprintf(def_title, sizeof def_title, "%s by %s", col ? col : "", col2 ? col2 : "");
+                break;
+            case DATA_CHART_HEAT:
+                snprintf(def_title, sizeof def_title, "Correlation");
+                break;
+            default:
+                snprintf(def_title, sizeof def_title, "Chart");
+                break;
+        }
+        plot_title = def_title;
+    }
+    dt_svg_open(&sb, title, plot_title);
+    if (kind == DATA_CHART_BAR || kind == DATA_CHART_PIE) {
+        int lc = dt_col_or_die(t, col);
+        int vc = dt_col_or_die(t, col2);
+        char **labels = NULL;
+        double *vals = NULL;
+        int n = 0;
+        dt_agg_pairs(t, lc, vc, &labels, &vals, &n);
+        if (n == 0)
+            data_fail("state", "chart has no numeric values in column \"%s\"", col2);
+        if (kind == DATA_CHART_BAR) {
+            double ymax = 0;
+            for (int i = 0; i < n; i++) if (vals[i] > ymax) ymax = vals[i];
+            if (ymax == 0) ymax = 1;
+            dt_svg_ticks(&sb, 0, ymax, y0, ph, L, right);
+            dt_svg_axes(&sb, L, y0, right);
+            double slot = (double)pw / (double)n;
+            for (int i = 0; i < n; i++) {
+                double bw = slot * 0.7;
+                int x = L + (int)(slot * i + (slot - bw) / 2.0 + 0.5);
+                double bh = (vals[i] / ymax) * (double)ph;
+                int y = y0 - (int)(bh + 0.5);
+                int hh = y0 - y;
+                if (vals[i] < 0) { y = y0; hh = (int)((-vals[i] / ymax) * (double)ph + 0.5); }
+                char *vs = dt_fmt_num(vals[i]);
+                char tip[512];
+                snprintf(tip, sizeof tip, "%s: %s", labels[i], vs);
+                free(vs);
+                char buf[256];
+                snprintf(buf, sizeof buf, "<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" fill=\"%s\"",
+                         x, y, (int)(bw + 0.5), hh, DT_PALETTE[i % 10]);
+                sb_puts(&sb, buf);
+                dt_svg_tip_open(&sb, interactive, tip);
+                sb_puts(&sb, "/>\n");
+                const char *lab = labels[i];
+                if (n > 8) {
+                    double cxp = (double)x + bw / 2.0;
+                    snprintf(buf, sizeof buf, "<text x=\"%.1f\" y=\"%d\" text-anchor=\"end\" font-size=\"11\" fill=\"#333333\" transform=\"rotate(-30 %.1f %d)\">", cxp, y0 + 16, cxp, y0 + 16);
+                } else {
+                    snprintf(buf, sizeof buf, "<text x=\"%d\" y=\"%d\" text-anchor=\"middle\" font-size=\"11\" fill=\"#333333\">", x + (int)(bw / 2.0 + 0.5), y0 + 16);
+                }
+                sb_puts(&sb, buf);
+                dt_xml_escape_into(&sb, lab);
+                sb_puts(&sb, "</text>\n");
+            }
+        } else {
+            double total = 0;
+            for (int i = 0; i < n; i++) if (vals[i] > 0) total += vals[i];
+            if (total <= 0)
+                data_fail("state", "pie chart needs positive values in column \"%s\"", col2);
+            int cx = L + 180, cy = T + ph / 2, rad = ph / 2 - 10;
+            if (rad > 150) rad = 150;
+            double acc = 0;
+            int drawn = 0;
+            for (int i = 0; i < n; i++) {
+                if (vals[i] <= 0) continue;
+                double a0 = acc / total * 6.283185307179586;
+                acc += vals[i];
+                double a1 = acc / total * 6.283185307179586;
+                char *vs = dt_fmt_num(vals[i]);
+                char tip[512];
+                snprintf(tip, sizeof tip, "%s: %s", labels[i], vs);
+                char buf[768];
+                if (drawn > 0 && a1 - a0 >= 6.283185307179586 - 1e-9) {
+                    snprintf(buf, sizeof buf, "<circle cx=\"%d\" cy=\"%d\" r=\"%d\" fill=\"%s\"", cx, cy, rad, DT_PALETTE[i % 10]);
+                } else {
+                    double x1 = cx + rad * cos(a0 - 1.5707963267948966), y1 = cy + rad * sin(a0 - 1.5707963267948966);
+                    double x2 = cx + rad * cos(a1 - 1.5707963267948966), y2 = cy + rad * sin(a1 - 1.5707963267948966);
+                    int large = (a1 - a0) > 3.141592653589793 ? 1 : 0;
+                    snprintf(buf, sizeof buf, "<path d=\"M %d %d L %.1f %.1f A %d %d 0 %d 1 %.1f %.1f Z\" fill=\"%s\"",
+                             cx, cy, x1, y1, rad, rad, large, x2, y2, DT_PALETTE[i % 10]);
+                }
+                sb_puts(&sb, buf);
+                dt_svg_tip_open(&sb, interactive, tip);
+                sb_puts(&sb, "/>\n");
+                free(vs);
+                drawn++;
+            }
+            int ly = cy - (drawn * 20) / 2;
+            for (int i = 0; i < n; i++) {
+                if (vals[i] <= 0) continue;
+                char *vs = dt_fmt_num(vals[i]);
+                char buf[256];
+                snprintf(buf, sizeof buf, "<rect x=\"%d\" y=\"%d\" width=\"12\" height=\"12\" fill=\"%s\"/>",
+                         cx + rad + 24, ly, DT_PALETTE[i % 10]);
+                sb_puts(&sb, buf);
+                snprintf(buf, sizeof buf, "<text x=\"%d\" y=\"%d\" font-size=\"12\" fill=\"#111111\">", cx + rad + 42, ly + 11);
+                sb_puts(&sb, buf);
+                sb_puts(&sb, labels[i][0] ? "" : "");
+                dt_xml_escape_into(&sb, labels[i]);
+                sb_puts(&sb, ": ");
+                sb_puts(&sb, vs);
+                sb_puts(&sb, "</text>\n");
+                free(vs);
+                ly += 20;
+            }
+        }
+        for (int i = 0; i < n; i++) free(labels[i]);
+        free(labels);
+        free(vals);
+    } else if (kind == DATA_CHART_LINE || kind == DATA_CHART_SCATTER) {
+        int xc = dt_col_or_die(t, col);
+        int yc = dt_col_or_die(t, col2);
+        DtPoint *pts = xmalloc(sizeof(DtPoint) * (size_t)(t->nrows > 0 ? t->nrows : 1));
+        int n = 0;
+        for (int r = 0; r < t->nrows; r++) {
+            double x, y;
+            if (!dt_is_num(t->cells[r][xc], &x) || !dt_is_num(t->cells[r][yc], &y)) continue;
+            pts[n].x = x;
+            pts[n].y = y;
+            n++;
+        }
+        if (n == 0)
+            data_fail("state", "chart has no numeric values in columns \"%s\" and \"%s\"", col, col2);
+        if (kind == DATA_CHART_LINE) qsort(pts, (size_t)n, sizeof(DtPoint), dt_point_cmp);
+        double xmin = pts[0].x, xmax = pts[0].x, ymin = pts[0].y, ymax = pts[0].y;
+        for (int i = 0; i < n; i++) {
+            if (pts[i].x < xmin) xmin = pts[i].x;
+            if (pts[i].x > xmax) xmax = pts[i].x;
+            if (pts[i].y < ymin) ymin = pts[i].y;
+            if (pts[i].y > ymax) ymax = pts[i].y;
+        }
+        if (xmax == xmin) { xmax += 0.5; xmin -= 0.5; }
+        if (ymax == ymin) { ymax += 0.5; ymin -= 0.5; }
+        double xpad = (xmax - xmin) * 0.05, ypad = (ymax - ymin) * 0.05;
+        xmin -= xpad; xmax += xpad; ymin -= ypad; ymax += ypad;
+        dt_svg_ticks(&sb, ymin, ymax, y0, ph, L, right);
+        dt_svg_axes(&sb, L, y0, right);
+        if (kind == DATA_CHART_LINE) {
+            sb_puts(&sb, "<polyline points=\"");
+            for (int i = 0; i < n; i++) {
+                int px = L + (int)((pts[i].x - xmin) / (xmax - xmin) * (double)pw + 0.5);
+                int py = y0 - (int)((pts[i].y - ymin) / (ymax - ymin) * (double)ph + 0.5);
+                char buf[64];
+                snprintf(buf, sizeof buf, "%s%d,%d", i ? " " : "", px, py);
+                sb_puts(&sb, buf);
+            }
+            sb_puts(&sb, "\" fill=\"none\" stroke=\"#1f77b4\" stroke-width=\"2\"/>\n");
+        }
+        for (int i = 0; i < n; i++) {
+            int px = L + (int)((pts[i].x - xmin) / (xmax - xmin) * (double)pw + 0.5);
+            int py = y0 - (int)((pts[i].y - ymin) / (ymax - ymin) * (double)ph + 0.5);
+            char *xs = dt_fmt_num(pts[i].x), *ys = dt_fmt_num(pts[i].y);
+            char tip[256];
+            snprintf(tip, sizeof tip, "(%s, %s)", xs, ys);
+            free(xs); free(ys);
+            char buf[256];
+            snprintf(buf, sizeof buf, "<circle cx=\"%d\" cy=\"%d\" r=\"%d\" fill=\"#1f77b4\"",
+                     px, py, kind == DATA_CHART_LINE ? 3 : 4);
+            sb_puts(&sb, buf);
+            dt_svg_tip_open(&sb, interactive, tip);
+            sb_puts(&sb, "/>\n");
+        }
+        /* x axis end labels */
+        char *xlo = dt_fmt_axis(xmin), *xhi = dt_fmt_axis(xmax);
+        char buf[512];
+        snprintf(buf, sizeof buf, "<text x=\"%d\" y=\"%d\" font-size=\"11\" fill=\"#333333\">%s</text>\n", L, y0 + 16, xlo);
+        sb_puts(&sb, buf);
+        snprintf(buf, sizeof buf, "<text x=\"%d\" y=\"%d\" text-anchor=\"end\" font-size=\"11\" fill=\"#333333\">%s</text>\n", right, y0 + 16, xhi);
+        sb_puts(&sb, buf);
+        free(xlo); free(xhi);
+        free(pts);
+    } else if (kind == DATA_CHART_HIST) {
+        int vc = dt_col_or_die(t, col);
+        int n = 0;
+        double *vals = dt_collect_nums(t, vc, &n);
+        if (n == 0) {
+            free(vals);
+            data_fail("state", "histogram of \"%s\" has no numeric values", col);
+        }
+        int nb = bins > 0 ? bins : 10;
+        double mn = vals[0], mx = vals[0];
+        for (int i = 0; i < n; i++) {
+            if (vals[i] < mn) mn = vals[i];
+            if (vals[i] > mx) mx = vals[i];
+        }
+        if (mx == mn) mx = mn + 1;
+        double width = (mx - mn) / (double)nb;
+        int *counts = xmalloc(sizeof(int) * (size_t)nb);
+        memset(counts, 0, sizeof(int) * (size_t)nb);
+        for (int i = 0; i < n; i++) {
+            int bi = (int)((vals[i] - mn) / width);
+            if (bi >= nb) bi = nb - 1;
+            if (bi < 0) bi = 0;
+            counts[bi]++;
+        }
+        int cmax = 0;
+        for (int i = 0; i < nb; i++) if (counts[i] > cmax) cmax = counts[i];
+        if (cmax == 0) cmax = 1;
+        dt_svg_ticks(&sb, 0, cmax, y0, ph, L, right);
+        dt_svg_axes(&sb, L, y0, right);
+        double slot = (double)pw / (double)nb;
+        for (int i = 0; i < nb; i++) {
+            int x = L + (int)(slot * i + 0.5);
+            int bw = (int)(slot * 0.9 + 0.5);
+            int hh = (int)((double)counts[i] / (double)cmax * (double)ph + 0.5);
+            char *los = dt_fmt_axis(mn + width * i), *his = dt_fmt_axis(mn + width * (i + 1));
+            char tip[256];
+            snprintf(tip, sizeof tip, "%s-%s: %d", los, his, counts[i]);
+            free(los); free(his);
+            char buf[256];
+            snprintf(buf, sizeof buf, "<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" fill=\"#1f77b4\"",
+                     x, y0 - hh, bw, hh);
+            sb_puts(&sb, buf);
+            dt_svg_tip_open(&sb, interactive, tip);
+            sb_puts(&sb, "/>\n");
+        }
+        free(counts);
+        free(vals);
+    } else if (kind == DATA_CHART_BOX) {
+        int vc = dt_col_or_die(t, col);
+        int gc = dt_col_or_die(t, col2);
+        char **labels = NULL;
+        int n = 0, cap = 0;
+        double gmin = 0, gmax = 0;
+        int have = 0;
+        for (int r = 0; r < t->nrows; r++) {
+            const char *lab = t->cells[r][gc];
+            int found = 0;
+            for (int i = 0; i < n; i++)
+                if (strcmp(labels[i], lab) == 0) { found = 1; break; }
+            if (!found) {
+                if (n >= cap) {
+                    cap = cap ? cap * 2 : 8;
+                    labels = xrealloc(labels, sizeof(char *) * (size_t)cap);
+                }
+                labels[n++] = xstrdup(lab);
+            }
+            double v;
+            if (dt_is_num(t->cells[r][vc], &v)) {
+                if (!have) { gmin = gmax = v; have = 1; }
+                else {
+                    if (v < gmin) gmin = v;
+                    if (v > gmax) gmax = v;
+                }
+            }
+        }
+        if (!have)
+            data_fail("state", "box chart of \"%s\" has no numeric values", col);
+        if (gmax == gmin) { gmax += 0.5; gmin -= 0.5; }
+        double pad = (gmax - gmin) * 0.05;
+        gmin -= pad; gmax += pad;
+        dt_svg_ticks(&sb, gmin, gmax, y0, ph, L, right);
+        dt_svg_axes(&sb, L, y0, right);
+        double slot = (double)pw / (double)(n > 0 ? n : 1);
+        for (int gi = 0; gi < n; gi++) {
+            double *vals = xmalloc(sizeof(double) * (size_t)(t->nrows > 0 ? t->nrows : 1));
+            int nv = 0;
+            double v;
+            for (int r = 0; r < t->nrows; r++)
+                if (strcmp(t->cells[r][gc], labels[gi]) == 0 && dt_is_num(t->cells[r][vc], &v))
+                    vals[nv++] = v;
+            if (nv == 0) { free(vals); continue; }
+            qsort(vals, (size_t)nv, sizeof(double), dt_cmp_double);
+            double q1 = dt_quantile_of(vals, nv, 0.25);
+            double med = dt_quantile_of(vals, nv, 0.5);
+            double q3 = dt_quantile_of(vals, nv, 0.75);
+            double iqr = q3 - q1;
+            double flo = q1 - 1.5 * iqr, fhi = q3 + 1.5 * iqr;
+            double wlo = vals[nv - 1], whi = vals[0];
+            for (int i = 0; i < nv; i++) {
+                if (vals[i] >= flo) { wlo = vals[i]; break; }
+            }
+            for (int i = nv - 1; i >= 0; i--) {
+                if (vals[i] <= fhi) { whi = vals[i]; break; }
+            }
+            double bw = slot * 0.5;
+            int cxp = L + (int)(slot * gi + slot / 2.0 + 0.5);
+            int x = cxp - (int)(bw / 2.0 + 0.5);
+            int yq1 = y0 - (int)((q1 - gmin) / (gmax - gmin) * (double)ph + 0.5);
+            int yq3 = y0 - (int)((q3 - gmin) / (gmax - gmin) * (double)ph + 0.5);
+            int ymed = y0 - (int)((med - gmin) / (gmax - gmin) * (double)ph + 0.5);
+            int ywlo = y0 - (int)((wlo - gmin) / (gmax - gmin) * (double)ph + 0.5);
+            int ywhi = y0 - (int)((whi - gmin) / (gmax - gmin) * (double)ph + 0.5);
+            char buf[512];
+            char *meds = dt_fmt_num(med);
+            char tip[512];
+            snprintf(tip, sizeof tip, "%s: median %s", labels[gi], meds);
+            free(meds);
+            snprintf(buf, sizeof buf, "<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#333333\"/>\n", cxp, ywhi, cxp, yq3);
+            sb_puts(&sb, buf);
+            snprintf(buf, sizeof buf, "<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#333333\"/>\n", cxp, yq1, cxp, ywlo);
+            sb_puts(&sb, buf);
+            snprintf(buf, sizeof buf, "<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" fill=\"#cfe3f5\" stroke=\"#333333\"",
+                     x, yq3, (int)(bw + 0.5), yq1 - yq3);
+            sb_puts(&sb, buf);
+            dt_svg_tip_open(&sb, interactive, tip);
+            sb_puts(&sb, "/>\n");
+            snprintf(buf, sizeof buf, "<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#d62728\" stroke-width=\"2\"/>\n",
+                     x, ymed, x + (int)(bw + 0.5), ymed);
+            sb_puts(&sb, buf);
+            for (int i = 0; i < nv; i++) {
+                if (vals[i] >= flo && vals[i] <= fhi) continue;
+                int py = y0 - (int)((vals[i] - gmin) / (gmax - gmin) * (double)ph + 0.5);
+                snprintf(buf, sizeof buf, "<circle cx=\"%d\" cy=\"%d\" r=\"3\" fill=\"#333333\"/>\n", cxp, py);
+                sb_puts(&sb, buf);
+            }
+            snprintf(buf, sizeof buf, "<text x=\"%d\" y=\"%d\" text-anchor=\"middle\" font-size=\"11\" fill=\"#333333\">", cxp, y0 + 16);
+            sb_puts(&sb, buf);
+            dt_xml_escape_into(&sb, labels[gi]);
+            sb_puts(&sb, "</text>\n");
+            free(vals);
+        }
+        for (int i = 0; i < n; i++) free(labels[i]);
+        free(labels);
+    } else if (kind == DATA_CHART_HEAT) {
+        int *idx = xmalloc(sizeof(int) * (size_t)(ncols > 0 ? ncols : 1));
+        for (int i = 0; i < ncols; i++) idx[i] = dt_col_or_die(t, cols[i]);
+        double cell = (double)(pw - 130) / (double)(ncols > 0 ? ncols : 1);
+        double cellh = (double)(ph - 30) / (double)(ncols > 0 ? ncols : 1);
+        if (cellh < cell) cell = cellh;
+        if (cell < 8) cell = 8;
+        int gx = L + 110, gy = T + 10;
+        for (int i = 0; i < ncols; i++) {
+            char buf[256];
+            snprintf(buf, sizeof buf, "<text x=\"%d\" y=\"%d\" text-anchor=\"end\" font-size=\"11\" fill=\"#333333\">",
+                     gx - 6, gy + (int)(cell * i + cell / 2.0 + 4));
+            sb_puts(&sb, buf);
+            dt_xml_escape_into(&sb, cols[i]);
+            sb_puts(&sb, "</text>\n");
+            snprintf(buf, sizeof buf, "<text x=\"%.1f\" y=\"%d\" text-anchor=\"end\" font-size=\"11\" fill=\"#333333\" transform=\"rotate(-30 %.1f %d)\">",
+                     gx + cell * i + cell / 2.0, gy - 6, gx + cell * i + cell / 2.0, gy - 6);
+            sb_puts(&sb, buf);
+            dt_xml_escape_into(&sb, cols[i]);
+            sb_puts(&sb, "</text>\n");
+        }
+        for (int i = 0; i < ncols; i++) {
+            for (int j = 0; j < ncols; j++) {
+                double r;
+                if (i == j) r = 1.0;
+                else {
+                    /* Pearson on the fly (same math as dt_correlation) */
+                    double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+                    int nn = 0;
+                    for (int rr = 0; rr < t->nrows; rr++) {
+                        double x, y;
+                        if (!dt_is_num(t->cells[rr][idx[i]], &x) || !dt_is_num(t->cells[rr][idx[j]], &y)) continue;
+                        sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+                        nn++;
+                    }
+                    if (nn < 2) r = 0;
+                    else {
+                        double mx = sx / nn, my = sy / nn;
+                        double vx = sxx / nn - mx * mx, vy = syy / nn - my * my;
+                        r = (vx <= 0 || vy <= 0) ? 0 : (sxy / nn - mx * my) / sqrt(vx * vy);
+                    }
+                }
+                int cr, cg, cb;
+                if (r < 0) {
+                    double f = r + 1.0;
+                    cr = (int)(33 + (247 - 33) * f + 0.5);
+                    cg = (int)(102 + (247 - 102) * f + 0.5);
+                    cb = (int)(172 + (247 - 172) * f + 0.5);
+                } else {
+                    cr = (int)(247 + (178 - 247) * r + 0.5);
+                    cg = (int)(247 + (24 - 247) * r + 0.5);
+                    cb = (int)(247 + (43 - 247) * r + 0.5);
+                }
+                int x = gx + (int)(cell * j + 0.5);
+                int y = gy + (int)(cell * i + 0.5);
+                int wdt = (int)(cell + 0.5) - 1;
+                char buf[512];
+                snprintf(buf, sizeof buf, "<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" fill=\"#%02x%02x%02x\"",
+                         x, y, wdt, wdt, cr, cg, cb);
+                sb_puts(&sb, buf);
+                char tip[512];
+                snprintf(tip, sizeof tip, "%s vs %s: %.2f", cols[i], cols[j], r > 1 ? 1 : r < -1 ? -1 : r);
+                dt_svg_tip_open(&sb, interactive, tip);
+                sb_puts(&sb, "/>\n");
+                char *vs = dt_fmt_axis(r);
+                snprintf(buf, sizeof buf, "<text x=\"%d\" y=\"%d\" text-anchor=\"middle\" font-size=\"11\" fill=\"#111111\">%.2f</text>\n",
+                         x + wdt / 2, y + wdt / 2 + 4, r > 1 ? 1.0 : r < -1 ? -1.0 : r);
+                free(vs);
+                sb_puts(&sb, buf);
+            }
+        }
+        free(idx);
+    } else {
+        data_fail("state", "unknown chart kind %d for \"%s\"", kind, path);
+    }
+    sb_puts(&sb, "</svg>\n");
+    return sb;
+}
+static const char *DT_TIP_CSS =
+    "#tip{position:fixed;pointer-events:none;background:#111111;color:#ffffff;padding:4px 8px;border-radius:4px;font-size:12px;display:none;z-index:10}\n";
+static const char *DT_TIP_JS =
+    "<script>const tip=document.getElementById('tip');"
+    "document.querySelectorAll('.tip').forEach(el=>{"
+    "el.addEventListener('mouseenter',e=>{tip.textContent=el.getAttribute('data-tip');tip.style.display='block';});"
+    "el.addEventListener('mousemove',e=>{tip.style.left=(e.clientX+12)+'px';tip.style.top=(e.clientY+12)+'px';});"
+    "el.addEventListener('mouseleave',()=>{tip.style.display='none';});});</script>\n";
+static void dt_write_chart(const DataTable *t, int kind, const char *col, const char *col2,
+                           char **cols, int ncols, int bins, const char *title, const char *path) {
+    int interactive;
+    if (dt_ext_is(path, "svg")) interactive = 0;
+    else if (dt_ext_is(path, "html") || dt_ext_is(path, "htm")) interactive = 1;
+    else data_fail("state", "could not write chart to \"%s\": use a .svg or .html file path", path);
+    StrBuf svg = dt_chart_svg(t, kind, col, col2, cols, ncols, bins, title, interactive, path);
+    if (!interactive) {
+        dt_write_text_file(path, svg.buf ? svg.buf : "", svg.len);
+        free(svg.buf);
+        return;
+    }
+    const char *ptitle = title && title[0] ? title : "Chart";
+    StrBuf html = {0};
+    sb_puts(&html, "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>");
+    dt_xml_escape_into(&html, ptitle);
+    sb_puts(&html, "</title>\n<style>body{font-family:sans-serif;margin:24px;color:#111111}svg{max-width:100%;height:auto}");
+    sb_puts(&html, DT_TIP_CSS);
+    sb_puts(&html, "</style>\n</head>\n<body>\n");
+    if (svg.buf) sb_puts(&html, svg.buf);
+    sb_puts(&html, "<div id=\"tip\"></div>\n");
+    sb_puts(&html, DT_TIP_JS);
+    sb_puts(&html, "</body>\n</html>\n");
+    dt_write_text_file(path, html.buf ? html.buf : "", html.len);
+    free(svg.buf);
+    free(html.buf);
+}
+static void dt_dashboard(const DataTable *t, const char *title, const char *path) {
+    if (!dt_ext_is(path, "html") && !dt_ext_is(path, "htm"))
+        data_fail("state", "could not write dashboard to \"%s\": use an .html file path", path);
+    const char *ptitle = title && title[0] ? title : (t->name && t->name[0] ? t->name : "Data dashboard");
+    StrBuf sb = {0};
+    sb_puts(&sb, "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>");
+    dt_xml_escape_into(&sb, ptitle);
+    sb_puts(&sb, "</title>\n<style>"
+                 "body{font-family:sans-serif;margin:24px;color:#111111;background:#fafafa}"
+                 "h1{font-size:26px}h2{font-size:19px;margin-top:32px}"
+                 ".cards{display:flex;gap:12px;flex-wrap:wrap}"
+                 ".card{background:#ffffff;border:1px solid #dddddd;border-radius:8px;padding:12px 16px;min-width:140px}"
+                 ".card .k{font-size:12px;color:#666666;text-transform:uppercase}"
+                 ".card .v{font-size:22px;font-weight:bold}"
+                 "table{border-collapse:collapse;background:#ffffff}"
+                 "th,td{border:1px solid #dddddd;padding:5px 9px;font-size:13px}"
+                 "th{background:#f0f0f0}td.num{text-align:right}"
+                 ".scroll{overflow:auto;max-height:420px;border:1px solid #dddddd}"
+                 "svg{max-width:100%;height:auto;background:#ffffff;border:1px solid #dddddd;border-radius:8px}");
+    sb_puts(&sb, DT_TIP_CSS);
+    sb_puts(&sb, "</style>\n</head>\n<body>\n<h1>");
+    dt_xml_escape_into(&sb, ptitle);
+    sb_puts(&sb, "</h1>\n<div class=\"cards\">\n");
+    /* KPI cards */
+    char buf[256];
+    int nnumeric = 0, first_num = -1, second_num = -1, first_text = -1;
+    for (int c = 0; c < t->ncols; c++) {
+        if (dt_col_is_numeric(t, c)) {
+            nnumeric++;
+            if (first_num < 0) first_num = c;
+            else if (second_num < 0) second_num = c;
+        } else if (first_text < 0) first_text = c;
+    }
+    snprintf(buf, sizeof buf, "<div class=\"card\"><div class=\"k\">Rows</div><div class=\"v\">%d</div></div>\n", t->nrows);
+    sb_puts(&sb, buf);
+    snprintf(buf, sizeof buf, "<div class=\"card\"><div class=\"k\">Columns</div><div class=\"v\">%d</div></div>\n", t->ncols);
+    sb_puts(&sb, buf);
+    snprintf(buf, sizeof buf, "<div class=\"card\"><div class=\"k\">Numeric columns</div><div class=\"v\">%d</div></div>\n", nnumeric);
+    sb_puts(&sb, buf);
+    if (first_num >= 0) {
+        int n = 0;
+        double *vals = dt_collect_nums(t, first_num, &n);
+        double tot = dt_agg_value(vals, n, DAGG_TOTAL);
+        double avg = dt_agg_value(vals, n, DAGG_AVERAGE);
+        char *ts = dt_fmt_num(tot), *as = dt_fmt_num(avg);
+        snprintf(buf, sizeof buf, "<div class=\"card\"><div class=\"k\">%s total</div><div class=\"v\">%s</div></div>\n", t->cols[first_num], ts);
+        sb_puts(&sb, buf);
+        snprintf(buf, sizeof buf, "<div class=\"card\"><div class=\"k\">%s average</div><div class=\"v\">%s</div></div>\n", t->cols[first_num], as);
+        sb_puts(&sb, buf);
+        free(ts); free(as);
+        free(vals);
+    }
+    sb_puts(&sb, "</div>\n<h2>Data</h2>\n<div class=\"scroll\"><table>\n<thead><tr>");
+    for (int c = 0; c < t->ncols; c++) {
+        sb_puts(&sb, "<th>");
+        dt_xml_escape_into(&sb, t->cols[c]);
+        sb_puts(&sb, "</th>");
+    }
+    sb_puts(&sb, "</tr></thead>\n<tbody>\n");
+    int show_rows = t->nrows < 200 ? t->nrows : 200;
+    for (int r = 0; r < show_rows; r++) {
+        sb_puts(&sb, "<tr>");
+        for (int c = 0; c < t->ncols; c++) {
+            double v;
+            sb_puts(&sb, dt_is_num(t->cells[r][c], &v) ? "<td class=\"num\">" : "<td>");
+            dt_xml_escape_into(&sb, t->cells[r][c]);
+            sb_puts(&sb, "</td>");
+        }
+        sb_puts(&sb, "</tr>\n");
+    }
+    sb_puts(&sb, "</tbody></table></div>\n");
+    if (t->nrows > show_rows) {
+        snprintf(buf, sizeof buf, "<p>... %lld more rows not shown</p>\n", (long long)(t->nrows - show_rows));
+        sb_puts(&sb, buf);
+    }
+    if (first_text >= 0 && first_num >= 0) {
+        sb_puts(&sb, "<h2>");
+        dt_xml_escape_into(&sb, t->cols[first_num]);
+        sb_puts(&sb, " by ");
+        dt_xml_escape_into(&sb, t->cols[first_text]);
+        sb_puts(&sb, "</h2>\n");
+        StrBuf svg = dt_chart_svg(t, DATA_CHART_BAR, t->cols[first_text], t->cols[first_num],
+                                  NULL, 0, 0, NULL, 1, path);
+        if (svg.buf) sb_puts(&sb, svg.buf);
+        free(svg.buf);
+    }
+    if (first_num >= 0 && second_num >= 0) {
+        sb_puts(&sb, "<h2>");
+        dt_xml_escape_into(&sb, t->cols[first_num]);
+        sb_puts(&sb, " vs ");
+        dt_xml_escape_into(&sb, t->cols[second_num]);
+        sb_puts(&sb, "</h2>\n");
+        StrBuf svg = dt_chart_svg(t, DATA_CHART_SCATTER, t->cols[second_num], t->cols[first_num],
+                                  NULL, 0, 0, NULL, 1, path);
+        if (svg.buf) sb_puts(&sb, svg.buf);
+        free(svg.buf);
+        sb_puts(&sb, "<h2>Correlation</h2>\n");
+        char *numcols[8];
+        int nn2 = 0;
+        for (int c = 0; c < t->ncols && nn2 < 8; c++)
+            if (dt_col_is_numeric(t, c)) numcols[nn2++] = t->cols[c];
+        StrBuf heat = dt_chart_svg(t, DATA_CHART_HEAT, NULL, NULL, numcols, nn2, 0, NULL, 1, path);
+        if (heat.buf) sb_puts(&sb, heat.buf);
+        free(heat.buf);
+    }
+    sb_puts(&sb, "<div id=\"tip\"></div>\n");
+    sb_puts(&sb, DT_TIP_JS);
+    sb_puts(&sb, "</body>\n</html>\n");
+    dt_write_text_file(path, sb.buf ? sb.buf : "", sb.len);
+    free(sb.buf);
+}
+
+/* ---- Data statement execution helpers -------------------------- */
+static DataBox *data_box_of(Frame *fr, const char *name, int line) {
+    Binding *b = lookup_binding(fr, name);
+    if (!b) fail_at(line, "undefined variable '%s'", name);
+    if (b->val.type != VT_TABLE || !b->val.data)
+        data_fail("type", "'%s' is not a data table", name);
+    return b->val.data;
+}
+static DataTable *data_table_of(Frame *fr, const char *name, int line) {
+    DataBox *b = data_box_of(fr, name, line);
+    if (b->kind != DATA_BOX_TABLE || !b->tab)
+        data_fail("type", "'%s' is not a data table (it is a fitted model)", name);
+    return b->tab;
+}
+static void data_declare_box(Frame *fr, const char *name, DataBox *box) {
+    Value v = {0};
+    v.type = VT_TABLE;
+    v.data = box;
+    esp_declare(fr, name, &v, "table");
+    val_free(&v);
+}
+static Value data_eval_row(Frame *fr, DataTable *t, int row, Expr *e, int line) {
+    (void)line;
+    Scope *saved = fr->scope;
+    Scope *row_scope = scope_new(saved);
+    fr->scope = row_scope;
+    for (int c = 0; c < t->ncols; c++) {
+        const char *cell = t->cells[row][c];
+        double v;
+        Value cv;
+        const char *decl;
+        if (dt_is_num(cell, &v)) {
+            cv = val_float(v);
+            decl = "f64";
+        } else {
+            cv = val_string_take(xstrdup(cell ? cell : ""));
+            decl = "string";
+        }
+        scope_declare(row_scope, t->cols[c], &cv, 0, decl);
+        val_free(&cv);
+    }
+    Value r = eval_expr(e, fr);
+    fr->scope = saved;
+    scope_free(row_scope);
+    return r;
+}
+static char *data_cell_text(Value *v, int line) {
+    (void)line;
+    char buf[64];
+    switch (v->type) {
+        case VT_INT:
+            snprintf(buf, sizeof buf, "%lld", (long long)v->i);
+            return xstrdup(buf);
+        case VT_CHAR: {
+            StrBuf sb = {0};
+            int64_t cp = v->i;
+            if (cp < 0x80) sb_putc(&sb, (char)cp);
+            else if (cp < 0x800) {
+                sb_putc(&sb, (char)(0xC0 | (cp >> 6)));
+                sb_putc(&sb, (char)(0x80 | (cp & 0x3F)));
+            } else if (cp < 0x10000) {
+                sb_putc(&sb, (char)(0xE0 | (cp >> 12)));
+                sb_putc(&sb, (char)(0x80 | ((cp >> 6) & 0x3F)));
+                sb_putc(&sb, (char)(0x80 | (cp & 0x3F)));
+            } else {
+                sb_putc(&sb, (char)(0xF0 | (cp >> 18)));
+                sb_putc(&sb, (char)(0x80 | ((cp >> 12) & 0x3F)));
+                sb_putc(&sb, (char)(0x80 | ((cp >> 6) & 0x3F)));
+                sb_putc(&sb, (char)(0x80 | (cp & 0x3F)));
+            }
+            return sb.buf ? sb.buf : xstrdup("");
+        }
+        case VT_FLOAT: return dt_fmt_num(v->f);
+        case VT_BOOL: return xstrdup(v->b ? "true" : "false");
+        case VT_STRING: return xstrdup(v->s ? v->s : "");
+        default:
+            data_fail("type", "cannot store a %s value in a data table (use text or numbers)", val_type_name(v->type));
+            return NULL;
+    }
+}
+static double data_number_value(Value *v) {
+    if (v->type == VT_INT || v->type == VT_CHAR) return (double)v->i;
+    if (v->type == VT_FLOAT) return v->f;
+    data_fail("type", "expected a number, got %s", val_type_name(v->type));
+    return 0;
+}
+static void data_push_double(ArrObj *a, double x) {
+    if (a->count >= a->cap) {
+        a->cap = a->cap ? a->cap * 2 : 8;
+        a->elems = xrealloc(a->elems, sizeof(Value) * (size_t)a->cap);
+    }
+    a->elems[a->count++] = val_float(x);
 }
 
 /* ---- AI (ai import; mirrors the generated-C runtime in emit.c) -- */
@@ -18125,6 +21103,35 @@ static Value eval_expr(Expr *e, Frame *fr) {
                 }
                 fail_at(e->line, "Result has no field '%s' (fields: ok, kind, message, value)", e->name);
             }
+            if (base.type == VT_RESPONSE && base.resp) {
+                RespBox *r = base.resp;
+                if (strcmp(e->name, "status_code") == 0) {
+                    int64_t c = r->status_code;
+                    val_free(&base);
+                    return val_int(c);
+                }
+                if (strcmp(e->name, "ok") == 0) {
+                    int ok = r->status_code < 400;   /* Python requests: ok = status < 400 */
+                    val_free(&base);
+                    return val_bool(ok);
+                }
+                if (strcmp(e->name, "text") == 0) {
+                    Value rr = val_string_take(xstrdup(r->text ? r->text : ""));
+                    val_free(&base);
+                    return rr;
+                }
+                if (strcmp(e->name, "url") == 0) {
+                    Value rr = val_string_take(xstrdup(r->url ? r->url : ""));
+                    val_free(&base);
+                    return rr;
+                }
+                if (strcmp(e->name, "content_length") == 0) {
+                    int64_t n = (int64_t)strlen(r->text ? r->text : "");
+                    val_free(&base);
+                    return val_int(n);
+                }
+                fail_at(e->line, "response has no field '%s' (fields: status_code, ok, text, url, content_length; methods: json(), header(name), header_or(name, fallback), has_header(name))", e->name);
+            }
             if (base.type == VT_MAP && base.map) {
                 if (strcmp(e->name, "output") == 0) {
                     if (!g_prog->imported_nmap)
@@ -18166,6 +21173,26 @@ static Value eval_expr(Expr *e, Frame *fr) {
                 fail_at(e->line, "array has no field '%s' (use xs[i] to index, or xs.len)", e->name);
             if (base.type == VT_STRING)
                 fail_at(e->line, "string has no field '%s' (strings support .len and [index])", e->name);
+            if (base.type == VT_TABLE && base.data) {
+                DataBox *box = base.data;
+                if (strcmp(e->name, "rows") == 0 || strcmp(e->name, "cols") == 0) {
+                    if (box->kind != DATA_BOX_TABLE)
+                        fail_at(e->line, "model has no field '%s' (model fields: slope, intercept, score)", e->name);
+                    int64_t n = strcmp(e->name, "rows") == 0 ? box->tab->nrows : box->tab->ncols;
+                    val_free(&base);
+                    return val_int(n);
+                }
+                if (strcmp(e->name, "slope") == 0 || strcmp(e->name, "intercept") == 0 ||
+                    strcmp(e->name, "score") == 0) {
+                    if (box->kind != DATA_BOX_REGRESSION)
+                        fail_at(e->line, "table has no field '%s' (table fields: rows, cols; fitted-model fields: slope, intercept, score)", e->name);
+                    double v = strcmp(e->name, "slope") == 0 ? box->slope :
+                               strcmp(e->name, "intercept") == 0 ? box->intercept : box->score;
+                    val_free(&base);
+                    return val_float(v);
+                }
+                fail_at(e->line, "table has no field '%s' (fields: rows, cols; fitted-model fields: slope, intercept, score)", e->name);
+            }
             if (base.type != VT_OBJECT || !base.obj)
                 fail_at(e->line, "cannot read field '%s' of a %s value (fields belong to class objects)",
                         e->name, val_type_name(base.type));
@@ -18697,6 +21724,48 @@ static Value eval_expr(Expr *e, Frame *fr) {
                                  "trim_start, trim_end, to_upper, to_lower, contains, "
                                  "starts_with, ends_with, replace, split, byte_len, byte_at, find_byte, byte_slice)", e->name);
             }
+            if (base.type == VT_RESPONSE && base.resp) {
+                RespBox *r = base.resp;
+                if (strcmp(e->name, "json") == 0) {
+                    if (e->argc != 0)
+                        fail_at(e->line, "function 'json' takes 0 argument(s) but %d were given", e->argc);
+                    char *txt = xstrdup(r->text ? r->text : "");
+                    val_free(&base);
+                    JsonVal *j = json_parse_text(txt);
+                    free(txt);
+                    Value v = val_void();
+                    v.type = VT_JSON;
+                    v.json = j;
+                    return v;
+                }
+                if (strcmp(e->name, "header") == 0 || strcmp(e->name, "header_or") == 0 ||
+                    strcmp(e->name, "has_header") == 0) {
+                    int want = strcmp(e->name, "header_or") == 0 ? 2 : 1;
+                    if (e->argc != want)
+                        fail_at(e->line, "function '%s' takes %d argument(s) but %d were given",
+                                e->name, want, e->argc);
+                    char *hn = req_string_arg(e->args[0], fr, e->name, e->line);
+                    char *hv = req_response_header(r->headers, hn);
+                    if (strcmp(e->name, "has_header") == 0) {
+                        int has = hv != NULL;
+                        free(hv);
+                        free(hn);
+                        val_free(&base);
+                        return val_bool(has);
+                    }
+                    if (!hv && strcmp(e->name, "header") == 0) {
+                        char msg[640];
+                        snprintf(msg, sizeof msg, "response has no header '%s'", hn);
+                        req_die("range", msg);
+                    }
+                    if (!hv)
+                        hv = req_string_arg(e->args[1], fr, e->name, e->line);
+                    free(hn);
+                    val_free(&base);
+                    return val_string_take(hv);
+                }
+                fail_at(e->line, "response has no method '%s' (methods: json(), header(name), header_or(name, fallback), has_header(name))", e->name);
+            }
             if (base.type != VT_OBJECT || !base.obj)
                 fail_at(e->line, "cannot call method '%s' on a %s value (methods belong to class objects)",
                         e->name, val_type_name(base.type));
@@ -19122,6 +22191,7 @@ static Value eval_expr(Expr *e, Frame *fr) {
             if (is_map_builtin(e->name)) return eval_map_call(e, fr);
             if (is_compress_builtin(e->name)) return eval_compress_call(e, fr);
             if (is_http_builtin(e->name)) return eval_http_call(e, fr);
+            if (is_request_builtin(e->name)) return eval_request_call(e, fr);
             if (is_backend_builtin(e->name)) return eval_backend_call(e, fr);
             if (strcmp(e->name, "ex_cmd") == 0 || strcmp(e->name, "ex_lang") == 0 ||
                 strcmp(e->name, "ex_cmd_&_lang") == 0)
@@ -19353,6 +22423,26 @@ static char *format_default(const Value *v, int line) {
             if (v->json && v->json->kind == 4)
                 return xstrdup(v->json->s ? v->json->s : "");
             return json_serialize(v->json, 0);
+        case VT_RESPONSE: {
+            char buf[64];
+            snprintf(buf, sizeof buf, "<response %lld>",
+                     (long long)(v->resp ? v->resp->status_code : 0));
+            return xstrdup(buf);
+        }
+        case VT_TABLE: {
+            char buf[96];
+            if (v->data && v->data->kind == DATA_BOX_REGRESSION)
+                snprintf(buf, sizeof buf, "<model regression slope=%.15g intercept=%.15g>",
+                         v->data->slope, v->data->intercept);
+            else if (v->data && v->data->kind == DATA_BOX_CLASSIFIER)
+                snprintf(buf, sizeof buf, "<model classifier labels=%d>", v->data->nlabels);
+            else if (v->data && v->data->tab)
+                snprintf(buf, sizeof buf, "<table %lld rows x %lld cols>",
+                         (long long)v->data->tab->nrows, (long long)v->data->tab->ncols);
+            else
+                snprintf(buf, sizeof buf, "<table empty>");
+            return xstrdup(buf);
+        }
         case VT_JOB: {
             const char *kn = !v->job ? "?" : v->job->kind == CONC_K_PROCESS ? "process" :
                              v->job->kind == CONC_K_TASK ? "task" :
@@ -21745,6 +24835,73 @@ static int exec_stmt(Stmt *s, Frame *fr) {
             }
             return FLOW_NORMAL;
         }
+        case ST_REQUEST_OP: {
+            char *url = esp_eval_string(s->expr, fr, s->line);
+            ReqKV *hdrs = NULL, *pars = NULL;
+            int nhdr = 0, hdr_cap = 0, npar = 0, par_cap = 0;
+            for (int i = 0; i < s->req_hdr_count; i++) {
+                char *hn = esp_eval_string(s->req_hdr_names[i], fr, s->line);
+                char *hv = esp_eval_string(s->req_hdr_vals[i], fr, s->line);
+                req_kv_add(&hdrs, &nhdr, &hdr_cap, hn, hv);
+                free(hn);
+                free(hv);
+            }
+            for (int i = 0; i < s->req_par_count; i++) {
+                char *pn = esp_eval_string(s->req_par_names[i], fr, s->line);
+                char *pv = esp_eval_string(s->req_par_vals[i], fr, s->line);
+                req_kv_add(&pars, &npar, &par_cap, pn, pv);
+                free(pn);
+                free(pv);
+            }
+            char *body = NULL;
+            if (s->req_body && s->req_body_kind == 2) {
+                Value bv = eval_expr(s->req_body, fr);
+                if (bv.type == VT_STRING) {
+                    body = xstrdup(bv.s ? bv.s : "");
+                } else {
+                    JsonVal *j = value_to_json(&bv, s->line);
+                    body = json_serialize(j, 0);
+                    json_release(j);
+                }
+                val_free(&bv);
+                int has_ct = 0;
+                for (int i = 0; i < nhdr; i++)
+                    if (strcasecmp(hdrs[i].name, "Content-Type") == 0) has_ct = 1;
+                if (!has_ct)
+                    req_kv_add(&hdrs, &nhdr, &hdr_cap, "Content-Type", "application/json");
+            } else if (s->req_body) {
+                body = esp_eval_string(s->req_body, fr, s->line);
+            }
+            int64_t timeout = 0;
+            if (s->req_timeout) {
+                Value tv = eval_expr(s->req_timeout, fr);
+                if (tv.type == VT_JSON) {
+                    Value cv = json_convert_to(&tv, "i64", s->line);
+                    val_free(&tv);
+                    tv = cv;
+                }
+                if (tv.type != VT_INT && tv.type != VT_CHAR && tv.type != VT_FLOAT)
+                    fail_at_code(4, s->line, "error[type]: request timeout expects an integer number of seconds, got %s",
+                                 val_type_name(tv.type));
+                timeout = tv.type == VT_FLOAT ? (int64_t)tv.f : tv.i;
+                val_free(&tv);
+                if (timeout < 0)
+                    req_die("range", "request timeout must not be negative");
+            }
+            RespBox *rb = request_perform(s->req_method, url, body, hdrs, nhdr, pars, npar, NULL, timeout);
+            free(url);
+            free(body);
+            for (int i = 0; i < nhdr; i++) { free(hdrs[i].name); free(hdrs[i].value); }
+            for (int i = 0; i < npar; i++) { free(pars[i].name); free(pars[i].value); }
+            free(hdrs);
+            free(pars);
+            Value r = val_void();
+            r.type = VT_RESPONSE;
+            r.resp = rb;
+            esp_declare(fr, s->name, &r, "response");
+            val_free(&r);
+            return FLOW_NORMAL;
+        }
         case ST_JSON_OP: {
             switch (s->json_op) {
                 case JSON_TO: case JSON_TO_PRETTY: {
@@ -22004,6 +25161,411 @@ static int exec_stmt(Stmt *s, Frame *fr) {
                 }
                 default:
                     break;
+            }
+            return FLOW_NORMAL;
+        }
+        case ST_DATA_OP: {
+            switch (s->data_op) {
+                case DATA_LOAD_CSV: case DATA_LOAD_TSV: case DATA_LOAD_JSON: case DATA_LOAD_TABLE: {
+                    int fmt = s->data_op == DATA_LOAD_CSV ? DATA_FMT_CSV :
+                              s->data_op == DATA_LOAD_TSV ? DATA_FMT_TSV :
+                              s->data_op == DATA_LOAD_JSON ? DATA_FMT_JSON : DATA_FMT_AUTO;
+                    DataTable *t = dt_load_table_file(s->data_path, fmt);
+                    data_declare_box(fr, s->name, dt_box_new(t));
+                    break;
+                }
+                case DATA_MAKE_TABLE: {
+                    DataTable *t = dt_new_table(s->data_title);
+                    for (int i = 0; i < s->data_str_count; i++) {
+                        if (dt_find_col(t, s->data_strs[i]) >= 0)
+                            data_fail("state", "duplicate column name \"%s\" in make table", s->data_strs[i]);
+                        dt_add_column_name(t, s->data_strs[i]);
+                    }
+                    data_declare_box(fr, s->name, dt_box_new(t));
+                    break;
+                }
+                case DATA_ADD_ROW: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    if (s->data_expr_count != t->ncols)
+                        data_fail("state", "add row to \"%s\": expected %d values, got %d",
+                                  s->data_table, t->ncols, s->data_expr_count);
+                    char **cells = xmalloc(sizeof(char *) * (size_t)(t->ncols > 0 ? t->ncols : 1));
+                    for (int i = 0; i < s->data_expr_count; i++) {
+                        Value v = eval_expr(s->data_exprs[i], fr);
+                        cells[i] = data_cell_text(&v, s->line);
+                        val_free(&v);
+                    }
+                    char **row = dt_new_row(t);
+                    for (int c = 0; c < t->ncols; c++) {
+                        free(row[c]);
+                        row[c] = cells[c];
+                    }
+                    free(cells);
+                    break;
+                }
+                case DATA_ADD_COLUMN: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    if (s->data_expr_count != t->nrows)
+                        data_fail("state", "add column \"%s\" to \"%s\": expected %d values, got %d",
+                                  s->data_col, s->data_table, t->nrows, s->data_expr_count);
+                    if (dt_find_col(t, s->data_col) >= 0)
+                        data_fail("state", "column \"%s\" already exists in table \"%s\" (use change column to replace it)",
+                                  s->data_col, s->data_table);
+                    dt_add_column_name(t, s->data_col);
+                    int c = t->ncols - 1;
+                    for (int r = 0; r < t->nrows; r++) {
+                        Value v = eval_expr(s->data_exprs[r], fr);
+                        char *txt = data_cell_text(&v, s->line);
+                        val_free(&v);
+                        dt_set_cell(t, r, c, txt);
+                        free(txt);
+                    }
+                    break;
+                }
+                case DATA_MAKE_COLUMN: case DATA_CHANGE_COLUMN: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    int c = dt_find_col(t, s->data_col);
+                    if (c < 0) {
+                        if (s->data_op == DATA_CHANGE_COLUMN)
+                            dt_col_or_die(t, s->data_col);
+                        dt_add_column_name(t, s->data_col);
+                        c = t->ncols - 1;
+                    }
+                    for (int r = 0; r < t->nrows; r++) {
+                        Value v = data_eval_row(fr, t, r, s->expr, s->line);
+                        char *txt = data_cell_text(&v, s->line);
+                        val_free(&v);
+                        dt_set_cell(t, r, c, txt);
+                        free(txt);
+                    }
+                    break;
+                }
+                case DATA_RENAME_COLUMN: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    int c = dt_col_or_die(t, s->data_col);
+                    if (dt_find_col(t, s->data_col2) >= 0)
+                        data_fail("state", "column \"%s\" already exists in table \"%s\"",
+                                  s->data_col2, s->data_table);
+                    free(t->cols[c]);
+                    t->cols[c] = xstrdup(s->data_col2);
+                    break;
+                }
+                case DATA_DROP_COLUMN: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    int c = dt_col_or_die(t, s->data_col);
+                    free(t->cols[c]);
+                    for (int i = c + 1; i < t->ncols; i++) t->cols[i - 1] = t->cols[i];
+                    t->ncols--;
+                    for (int r = 0; r < t->nrows; r++) {
+                        free(t->cells[r][c]);
+                        for (int i = c + 1; i < t->ncols + 1; i++) t->cells[r][i - 1] = t->cells[r][i];
+                    }
+                    break;
+                }
+                case DATA_KEEP_WHERE: {
+                    DataTable *src = data_table_of(fr, s->data_table, s->line);
+                    DataTable *out = dt_new_table(src->name);
+                    for (int c = 0; c < src->ncols; c++) dt_add_column_name(out, src->cols[c]);
+                    for (int r = 0; r < src->nrows; r++) {
+                        Value v = data_eval_row(fr, src, r, s->expr, s->line);
+                        int keep = truthy(&v, s->line);
+                        val_free(&v);
+                        if (!keep) continue;
+                        char **row = dt_new_row(out);
+                        for (int c = 0; c < src->ncols; c++) {
+                            free(row[c]);
+                            row[c] = xstrdup(src->cells[r][c]);
+                        }
+                    }
+                    data_declare_box(fr, s->name, dt_box_new(out));
+                    break;
+                }
+                case DATA_SORT_BY: {
+                    DataTable *src = data_table_of(fr, s->data_table, s->line);
+                    int c = dt_col_or_die(src, s->data_col);
+                    DataTable *out = dt_clone_table(src);
+                    dt_sort_table(out, c, s->esp_arg == 1);
+                    data_declare_box(fr, s->name, dt_box_new(out));
+                    break;
+                }
+                case DATA_PICK_COLUMNS: {
+                    DataTable *src = data_table_of(fr, s->data_table, s->line);
+                    DataTable *out = dt_new_table("");
+                    int *idx = xmalloc(sizeof(int) * (size_t)(s->data_str_count > 0 ? s->data_str_count : 1));
+                    for (int i = 0; i < s->data_str_count; i++) {
+                        idx[i] = dt_col_or_die(src, s->data_strs[i]);
+                        dt_add_column_name(out, src->cols[idx[i]]);
+                    }
+                    for (int r = 0; r < src->nrows; r++) {
+                        char **row = dt_new_row(out);
+                        for (int i = 0; i < s->data_str_count; i++) {
+                            free(row[i]);
+                            row[i] = xstrdup(src->cells[r][idx[i]]);
+                        }
+                    }
+                    free(idx);
+                    data_declare_box(fr, s->name, dt_box_new(out));
+                    break;
+                }
+                case DATA_FIRST_ROWS: case DATA_HEAD_ROWS: {
+                    DataTable *src = data_table_of(fr, s->data_table, s->line);
+                    int want = s->data_op == DATA_HEAD_ROWS ? 5 : s->esp_arg;
+                    DataTable *out = dt_new_table(src->name);
+                    for (int c = 0; c < src->ncols; c++) dt_add_column_name(out, src->cols[c]);
+                    int take = want < src->nrows ? want : src->nrows;
+                    for (int r = 0; r < take; r++) {
+                        char **row = dt_new_row(out);
+                        for (int c = 0; c < src->ncols; c++) {
+                            free(row[c]);
+                            row[c] = xstrdup(src->cells[r][c]);
+                        }
+                    }
+                    data_declare_box(fr, s->name, dt_box_new(out));
+                    break;
+                }
+                case DATA_REMOVE_DUPLICATES: {
+                    DataTable *src = data_table_of(fr, s->data_table, s->line);
+                    DataTable *out = dt_dedup_table(src);
+                    data_declare_box(fr, s->name, dt_box_new(out));
+                    break;
+                }
+                case DATA_SUMMARIZE: {
+                    DataTable *src = data_table_of(fr, s->data_table, s->line);
+                    DataTable *out = dt_summarize(src, s->data_col, s->data_strs, s->data_ints, s->data_int_count);
+                    data_declare_box(fr, s->name, dt_box_new(out));
+                    break;
+                }
+                case DATA_AGG_AVERAGE: case DATA_AGG_TOTAL: case DATA_AGG_MINIMUM:
+                case DATA_AGG_MAXIMUM: case DATA_AGG_MEDIAN: case DATA_AGG_STDDEV: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    int c = dt_col_or_die(t, s->data_col);
+                    int n = 0;
+                    double *vals = dt_collect_nums(t, c, &n);
+                    if (n == 0) {
+                        free(vals);
+                        data_fail("state", "column \"%s\" has no numeric values", s->data_col);
+                    }
+                    double result;
+                    if (s->data_op == DATA_AGG_STDDEV) {
+                        double mean = dt_mean_of(vals, n);
+                        result = dt_std_of(vals, n, mean);
+                    } else {
+                        int agg = s->data_op == DATA_AGG_AVERAGE ? DAGG_AVERAGE :
+                                  s->data_op == DATA_AGG_TOTAL ? DAGG_TOTAL :
+                                  s->data_op == DATA_AGG_MINIMUM ? DAGG_MINIMUM :
+                                  s->data_op == DATA_AGG_MAXIMUM ? DAGG_MAXIMUM : DAGG_MEDIAN;
+                        result = dt_agg_value(vals, n, agg);
+                    }
+                    free(vals);
+                    Value v = val_float(result);
+                    esp_declare(fr, s->name, &v, "f64");
+                    val_free(&v);
+                    break;
+                }
+                case DATA_QUANTILE: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    int c = dt_col_or_die(t, s->data_col);
+                    Value qv = eval_expr(s->expr, fr);
+                    double q = data_number_value(&qv);
+                    val_free(&qv);
+                    if (q < 0 || q > 1)
+                        data_fail("range", "quantile must be between 0 and 1, got %.15g", q);
+                    int n = 0;
+                    double *sorted = dt_sorted_nums(t, c, &n);
+                    if (n == 0) {
+                        free(sorted);
+                        data_fail("state", "column \"%s\" has no numeric values", s->data_col);
+                    }
+                    double result = dt_quantile_of(sorted, n, q);
+                    free(sorted);
+                    Value v = val_float(result);
+                    esp_declare(fr, s->name, &v, "f64");
+                    val_free(&v);
+                    break;
+                }
+                case DATA_COUNT_ROWS: case DATA_COUNT_COLS: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    Value v = val_int(s->data_op == DATA_COUNT_ROWS ? t->nrows : t->ncols);
+                    esp_declare(fr, s->name, &v, "i64");
+                    val_free(&v);
+                    break;
+                }
+                case DATA_COLUMNS_OF: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    ArrObj *arr = arr_new_string_list();
+                    for (int c = 0; c < t->ncols; c++) arr_push_string(arr, xstrdup(t->cols[c]));
+                    Value v = {0};
+                    v.type = VT_ARRAY;
+                    v.arr = arr;
+                    esp_declare(fr, s->name, &v, "[string]");
+                    val_free(&v);
+                    break;
+                }
+                case DATA_COLUMN_VALUES: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    int c = dt_col_or_die(t, s->data_col);
+                    ArrObj *arr = arr_new_string_list();
+                    for (int r = 0; r < t->nrows; r++) arr_push_string(arr, xstrdup(t->cells[r][c]));
+                    Value v = {0};
+                    v.type = VT_ARRAY;
+                    v.arr = arr;
+                    esp_declare(fr, s->name, &v, "[string]");
+                    val_free(&v);
+                    break;
+                }
+                case DATA_NUMBERS_OF: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    int c = dt_col_or_die(t, s->data_col);
+                    ArrObj *arr = arr_new_string_list();
+                    double val;
+                    for (int r = 0; r < t->nrows; r++) {
+                        if (!dt_is_num(t->cells[r][c], &val))
+                            data_fail("state", "column \"%s\" is not numeric (row %d has \"%s\")",
+                                      s->data_col, r, t->cells[r][c]);
+                        data_push_double(arr, val);
+                    }
+                    Value v = {0};
+                    v.type = VT_ARRAY;
+                    v.arr = arr;
+                    esp_declare(fr, s->name, &v, "[f64]");
+                    val_free(&v);
+                    break;
+                }
+                case DATA_VALUE_AT: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    int c = dt_col_or_die(t, s->data_col);
+                    Value iv = eval_expr(s->expr, fr);
+                    if (iv.type != VT_INT && iv.type != VT_CHAR) {
+                        int64_t bad = iv.i;
+                        val_free(&iv);
+                        (void)bad;
+                        data_fail("type", "row index must be an integer");
+                    }
+                    int64_t r = iv.i;
+                    val_free(&iv);
+                    if (r < 0 || r >= t->nrows)
+                        data_fail("range", "row %lld out of range (table \"%s\" has %d rows)",
+                                  (long long)r, s->data_table, t->nrows);
+                    const char *cell = t->cells[r][c];
+                    Value v = val_string_take(xstrdup(cell));
+                    esp_declare(fr, s->name, &v, "string");
+                    val_free(&v);
+                    break;
+                }
+                case DATA_CORRELATION: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    int ca = dt_col_or_die(t, s->data_col);
+                    int cb = dt_col_or_die(t, s->data_col2);
+                    double r = dt_correlation(t, ca, cb, s->data_col, s->data_col2);
+                    Value v = val_float(r);
+                    esp_declare(fr, s->name, &v, "f64");
+                    val_free(&v);
+                    break;
+                }
+                case DATA_DESCRIBE_COL: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    DataTable *out = dt_describe_col(t, s->data_col);
+                    data_declare_box(fr, s->name, dt_box_new(out));
+                    break;
+                }
+                case DATA_DESCRIBE_TABLE: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    DataTable *out = dt_describe_table(t);
+                    data_declare_box(fr, s->name, dt_box_new(out));
+                    break;
+                }
+                case DATA_SHOW_TABLE: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    dt_show_table(t);
+                    break;
+                }
+                case DATA_SHOW_SUMMARY: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    DataTable *out = dt_describe_table(t);
+                    dt_show_table(out);
+                    dt_free_table(out);
+                    break;
+                }
+                case DATA_SAVE_TABLE: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    dt_save_table(t, s->data_path);
+                    break;
+                }
+                case DATA_CHART_BAR: case DATA_CHART_LINE: case DATA_CHART_SCATTER:
+                case DATA_CHART_PIE: case DATA_CHART_HIST: case DATA_CHART_BOX:
+                case DATA_CHART_HEAT: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    dt_write_chart(t, s->data_op, s->data_col, s->data_col2,
+                                   s->data_strs, s->data_str_count, s->esp_arg,
+                                   s->data_title, s->data_path);
+                    break;
+                }
+                case DATA_DASHBOARD: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    dt_dashboard(t, s->data_title, s->data_path);
+                    break;
+                }
+                case DATA_FIT_LINE: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    DataBox *m = dt_fit_line(t, s->data_col, s->data_col2);
+                    data_declare_box(fr, s->name, m);
+                    break;
+                }
+                case DATA_PREDICT: {
+                    DataBox *m = data_box_of(fr, s->data_table, s->line);
+                    if (m->kind != DATA_BOX_REGRESSION)
+                        data_die("type", "'predict' needs a regression model (fit it first with fit line ...)");
+                    Value xv = eval_expr(s->expr, fr);
+                    double x = data_number_value(&xv);
+                    val_free(&xv);
+                    Value v = val_float(m->slope * x + m->intercept);
+                    esp_declare(fr, s->name, &v, "f64");
+                    val_free(&v);
+                    break;
+                }
+                case DATA_TEACH_CLASSIFIER: {
+                    DataTable *t = data_table_of(fr, s->data_table, s->line);
+                    DataBox *m = dt_teach_classifier(t, s->data_strs, s->data_str_count, s->data_col);
+                    data_declare_box(fr, s->name, m);
+                    break;
+                }
+                case DATA_CLASSIFY: {
+                    DataBox *m = data_box_of(fr, s->data_table, s->line);
+                    if (m->kind != DATA_BOX_CLASSIFIER)
+                        data_die("type", "'classify' needs a classifier model (teach it first with teach classifier ...)");
+                    if (s->data_expr_count != m->nfeat)
+                        data_fail("state", "classify: model \"%s\" expects %d feature values, got %d",
+                                  s->data_table, m->nfeat, s->data_expr_count);
+                    double *vals = xmalloc(sizeof(double) * (size_t)(m->nfeat > 0 ? m->nfeat : 1));
+                    for (int i = 0; i < s->data_expr_count; i++) {
+                        Value v = eval_expr(s->data_exprs[i], fr);
+                        vals[i] = data_number_value(&v);
+                        val_free(&v);
+                    }
+                    char *label = dt_classify(m, vals);
+                    free(vals);
+                    Value v = val_string_take(label);
+                    esp_declare(fr, s->name, &v, "string");
+                    val_free(&v);
+                    break;
+                }
+                case DATA_CLUSTERS: {
+                    DataTable *src = data_table_of(fr, s->data_table, s->line);
+                    DataTable *out = dt_kmeans(src, s->data_strs, s->data_str_count, s->esp_arg);
+                    data_declare_box(fr, s->name, dt_box_new(out));
+                    break;
+                }
+                case DATA_DATA_FILES: {
+                    ArrObj *arr = dt_data_files(s->data_path);
+                    Value v = {0};
+                    v.type = VT_ARRAY;
+                    v.arr = arr;
+                    esp_declare(fr, s->name, &v, "[string]");
+                    val_free(&v);
+                    break;
+                }
+                default:
+                    data_fail("state", "unknown data_file_system operation %d", s->data_op);
             }
             return FLOW_NORMAL;
         }
@@ -23027,6 +26589,9 @@ static void validate_expr(Expr *e) {
     if (e->kind == EX_CALL && is_http_builtin(e->name) && !g_prog->imported_http)
         fail_at(e->line, "'%s' needs the http import; add this line at the top of the file:\n"
                          "    rolang::import::<http>", e->name);
+    if (e->kind == EX_CALL && is_request_builtin(e->name) && !g_prog->imported_request)
+        fail_at(e->line, "'%s' needs the request import; add this line at the top of the file:\n"
+                         "    rolang::import::<request>", e->name);
     if (e->kind == EX_CALL && is_uuid_builtin(e->name) && !g_prog->imported_uuid)
         fail_at(e->line, "'%s' needs the uuid import; add this line at the top of the file:\n"
                          "    rolang::import::<uuid>", e->name);
@@ -23081,6 +26646,18 @@ static void validate_stmt(Stmt *s) {
     validate_stmt(s->body);
     validate_stmt(s->init_stmt);
     validate_stmt(s->post_stmt);
+    if (s->kind == ST_REQUEST_OP) {
+        validate_expr(s->req_body);
+        validate_expr(s->req_timeout);
+        for (int i = 0; i < s->req_hdr_count; i++) {
+            validate_expr(s->req_hdr_names[i]);
+            validate_expr(s->req_hdr_vals[i]);
+        }
+        for (int i = 0; i < s->req_par_count; i++) {
+            validate_expr(s->req_par_names[i]);
+            validate_expr(s->req_par_vals[i]);
+        }
+    }
     for (int i = 0; i < s->arm_count; i++) validate_stmt(s->arm_bodies[i]);
     for (int i = 0; i < s->count; i++) validate_stmt(s->stmts[i]);
     for (int i = 0; i < s->cli_cmd_count; i++) validate_stmt(s->cli_cmds[i].body);
@@ -23441,15 +27018,17 @@ static char *ct_binary_type(TokType op, const char *lt, const char *rt, int line
                               "(check .ok, use .value/.unwrap(), or propagate with ?)");
     if (ct_is_object(lt) || ct_is_object(rt) || lt[0] == '[' || rt[0] == '[' ||
         ct_is_enum(lt) || ct_is_enum(rt) ||
+        strcmp(lt, "response") == 0 || strcmp(rt, "response") == 0 ||
         strncmp(lt, "fn(", 3) == 0 || strncmp(rt, "fn(", 3) == 0) {
         int eq = (op == T_EQEQ || op == T_NEQ);
         int same_obj = ct_is_object(lt) && ct_is_object(rt) && strcmp(lt, rt) == 0;
         int same_arr = lt[0] == '[' && rt[0] == '[' &&
                        (ct_assignable(lt, rt) || ct_assignable(rt, lt));
         int same_enum = ct_is_enum(lt) && ct_is_enum(rt) && strcmp(lt, rt) == 0;
+        int same_resp = strcmp(lt, "response") == 0 && strcmp(rt, "response") == 0;
         int same_fn = strncmp(lt, "fn(", 3) == 0 && strncmp(rt, "fn(", 3) == 0 &&
                       strcmp(lt, rt) == 0;
-        if (eq && (same_obj || same_arr || same_enum || same_fn)) return xstrdup("bool");
+        if (eq && (same_obj || same_arr || same_enum || same_resp || same_fn)) return xstrdup("bool");
         fail_at_code(4, line, "error[type]: operator cannot be used on object/array values "
                               "(they support == and != by identity; use obj.field, "
                               "obj.method(...), xs[i] and .len to work with them)");
@@ -24626,6 +28205,45 @@ static char *ct_check_expr(Expr *e) {
                     ct_check_assignable_c(at[i], "string", e->line, e->col, "argument");
                 return xstrdup(strcmp(e->name, "http_status") == 0 ? "i64" : "string");
             }
+            if (is_request_builtin(e->name)) {
+                const char *nm = e->name;
+                int is_sess = strncmp(nm, "session_", 8) == 0;
+                int is_send = strcmp(nm, "request_send") == 0 || strcmp(nm, "session_send") == 0;
+                int has_body = 0;
+                if (!is_send) {
+                    const char *v = nm + 8;   /* both prefixes are 8 chars */
+                    has_body = strcmp(v, "post") == 0 || strcmp(v, "put") == 0 || strcmp(v, "patch") == 0;
+                }
+                if (strcmp(nm, "make_session") == 0) {
+                    if (e->argc != 0)
+                        fail_at(e->line, "function 'make_session' takes 0 argument(s) but %d were given", e->argc);
+                    return xstrdup("i64");
+                }
+                if (strcmp(nm, "session_header") == 0 || strcmp(nm, "session_timeout") == 0) {
+                    int want = strcmp(nm, "session_header") == 0 ? 3 : 2;
+                    if (e->argc != want)
+                        fail_at(e->line, "function '%s' takes %d argument(s) but %d were given", nm, want, e->argc);
+                    char **at = ct_check_args(e);
+                    ct_check_assignable_c(at[0], "i64", e->line, e->col, "session");
+                    if (want == 3) {
+                        ct_check_assignable_c(at[1], "string", e->line, e->col, "argument");
+                        ct_check_assignable_c(at[2], "string", e->line, e->col, "argument");
+                    } else {
+                        ct_check_assignable_c(at[1], "i64", e->line, e->col, "argument");
+                    }
+                    return xstrdup("void");
+                }
+                int base = is_sess ? 1 : 0;
+                int want = is_send ? base + 3 : base + 1 + has_body;
+                if (e->argc != want)
+                    fail_at(e->line, "function '%s' takes %d argument(s) but %d were given", nm, want, e->argc);
+                char **at = ct_check_args(e);
+                if (is_sess)
+                    ct_check_assignable_c(at[0], "i64", e->line, e->col, "session");
+                for (int i = base; i < e->argc; i++)
+                    ct_check_assignable_c(at[i], "string", e->line, e->col, "argument");
+                return xstrdup("response");
+            }
             if (is_uuid_builtin(e->name)) {
                 if (e->argc != 0)
                     fail_at(e->line, "function 'make_uuid' takes 0 argument(s) but %d were given", e->argc);
@@ -25048,6 +28666,25 @@ static char *ct_check_expr(Expr *e) {
                 }
                 fail_at(e->line, "map has no field '%s' (use map_get(m, \"%s\") to read a key)", e->name, e->name);
             }
+            if (strcmp(bt, "response") == 0) {
+                if (!g_prog->imported_request)
+                    fail_at(e->line, "response values need the request import; add this line at the top of the file:\n"
+                                     "    rolang::import::<request>");
+                if (strcmp(e->name, "status_code") == 0 || strcmp(e->name, "content_length") == 0)
+                    return xstrdup("i64");
+                if (strcmp(e->name, "ok") == 0) return xstrdup("bool");
+                if (strcmp(e->name, "text") == 0 || strcmp(e->name, "url") == 0)
+                    return xstrdup("string");
+                fail_at(e->line, "response has no field '%s' (fields: status_code, ok, text, url, content_length; methods: json(), header(name), header_or(name, fallback), has_header(name))", e->name);
+            }
+            if (strcmp(bt, "table") == 0) {
+                if (strcmp(e->name, "rows") == 0 || strcmp(e->name, "cols") == 0)
+                    return xstrdup("i64");
+                if (strcmp(e->name, "slope") == 0 || strcmp(e->name, "intercept") == 0 ||
+                    strcmp(e->name, "score") == 0)
+                    return xstrdup("f64");
+                fail_at(e->line, "table has no field '%s' (fields: rows, cols; fitted-model fields: slope, intercept, score)", e->name);
+            }
             const FieldDef *fd = ct_field_of(e, bt, e->line, 0);
             return xstrdup(fd->decl_type);
         }
@@ -25087,6 +28724,27 @@ static char *ct_check_expr(Expr *e) {
                     return xstrdup("i64");
                 }
                 fail_at(e->line, "json has no method '%s' (use .len, data[\"key\"] or data.field)", e->name);
+            }
+            if (strcmp(bt, "response") == 0) {
+                if (!g_prog->imported_request)
+                    fail_at(e->line, "response values need the request import; add this line at the top of the file:\n"
+                                     "    rolang::import::<request>");
+                if (strcmp(e->name, "json") == 0) {
+                    if (e->argc != 0)
+                        fail_at(e->line, "function 'json' takes 0 argument(s) but %d were given", e->argc);
+                    return xstrdup("json");
+                }
+                if (strcmp(e->name, "header") == 0 || strcmp(e->name, "has_header") == 0 ||
+                    strcmp(e->name, "header_or") == 0) {
+                    int want = strcmp(e->name, "header_or") == 0 ? 2 : 1;
+                    if (e->argc != want)
+                        fail_at(e->line, "function '%s' takes %d argument(s) but %d were given",
+                                e->name, want, e->argc);
+                    for (int i = 0; i < e->argc; i++)
+                        ct_check_assignable_c(argtypes[i], "string", e->line, e->col, "argument");
+                    return xstrdup(strcmp(e->name, "has_header") == 0 ? "bool" : "string");
+                }
+                fail_at(e->line, "response has no method '%s' (methods: json(), header(name), header_or(name, fallback), has_header(name))", e->name);
             }
             if (ct_is_unknown(bt)) return xstrdup("unknown");
             if (strcmp(bt, "string") == 0 || strcmp(bt, "code") == 0 || bt[0] == '[') {
@@ -25957,6 +29615,51 @@ static void ct_check_stmt(Stmt *s) {
             }
             return;
         }
+        case ST_REQUEST_OP: {
+            if (!g_prog->imported_request)
+                fail_at(s->line, "request statements need the request import; add this line at the top of the file:\n"
+                                 "    rolang::import::<request>");
+            char *tt = ct_check_expr(s->expr);
+            ct_check_assignable_c(tt, "string", s->line, s->col, "request url");
+            free(tt);
+            if (s->req_body) {
+                tt = ct_check_expr(s->req_body);
+                if (s->req_body_kind == 2) {
+                    /* with json: text is sent as-is; anything else is
+                     * serialized to JSON text (like `to json`). */
+                    if (!ct_assignable(tt, "string") && !ct_json_serializable(tt))
+                        fail_atc_code(4, s->line, s->col,
+                            "error[type]: with json cannot send %s values "
+                            "(use 'with json \"{...}\"' text, a json value, or 'with text \"...\"')", tt);
+                } else {
+                    ct_check_assignable_c(tt, "string", s->line, s->col, "request body");
+                }
+                free(tt);
+            }
+            for (int i = 0; i < s->req_hdr_count; i++) {
+                tt = ct_check_expr(s->req_hdr_names[i]);
+                ct_check_assignable_c(tt, "string", s->line, s->col, "header name");
+                free(tt);
+                tt = ct_check_expr(s->req_hdr_vals[i]);
+                ct_check_assignable_c(tt, "string", s->line, s->col, "header value");
+                free(tt);
+            }
+            for (int i = 0; i < s->req_par_count; i++) {
+                tt = ct_check_expr(s->req_par_names[i]);
+                ct_check_assignable_c(tt, "string", s->line, s->col, "param name");
+                free(tt);
+                tt = ct_check_expr(s->req_par_vals[i]);
+                ct_check_assignable_c(tt, "string", s->line, s->col, "param value");
+                free(tt);
+            }
+            if (s->req_timeout) {
+                tt = ct_check_expr(s->req_timeout);
+                ct_check_assignable_c(tt, "i64", s->line, s->col, "timeout");
+                free(tt);
+            }
+            cdeclare(s->name, "response", 1);
+            return;
+        }
         case ST_JSON_OP: {
             if (!g_prog->imported_json)
                 fail_at(s->line, "json statements need the json import; add this line at the top of the file:\n"
@@ -26063,6 +29766,72 @@ static void ct_check_stmt(Stmt *s) {
                 default:
                     break;
             }
+            return;
+        }
+        case ST_DATA_OP: {
+            if (!g_prog->imported_data_file_system)
+                fail_at(s->line, "data_file_system statements need the data_file_system import; add this line at the top of the file:\n"
+                                 "    rolang::import::<data_file_system>");
+            /* The source table/model name must already be a declared
+             * table (loads and make table bind it instead). */
+            int binds_table = s->data_op == DATA_LOAD_CSV || s->data_op == DATA_LOAD_TSV ||
+                              s->data_op == DATA_LOAD_JSON || s->data_op == DATA_LOAD_TABLE ||
+                              s->data_op == DATA_MAKE_TABLE;
+            if (s->data_table && !binds_table) {
+                const CBinding *b = clookup(s->data_table);
+                if (!b)
+                    fail_at(s->line, "undefined table '%s' (load or make it first, e.g. load csv \"f.csv\" as %s)",
+                            s->data_table, s->data_table);
+                if (!ct_is_unknown(b->type) && strcmp(b->type, "table") != 0)
+                    fail_atc_code(4, s->line, s->col,
+                                  "error[type]: '%s' is a %s, not a data table (data statements need a table from load/make table)",
+                                  s->data_table, b->type);
+            }
+            /* Value expressions (add row / classify) are ordinary
+             * expressions in the current scope. The filter/column
+             * expression (keep where / make column from) references
+             * column names that only exist at runtime, so it is not
+             * type-checked here by design. */
+            for (int i = 0; i < s->data_expr_count; i++) {
+                char *tt = ct_check_expr(s->data_exprs[i]);
+                free(tt);
+            }
+            if (s->data_op == DATA_PREDICT || s->data_op == DATA_QUANTILE) {
+                char *tt = ct_check_expr(s->expr);
+                ct_check_assignable_c(tt, "f64", s->line, s->col, "data_file_system argument");
+                free(tt);
+            } else if (s->data_op == DATA_VALUE_AT) {
+                char *tt = ct_check_expr(s->expr);
+                ct_check_assignable_c(tt, "i64", s->line, s->col, "data_file_system argument");
+                free(tt);
+            }
+            const char *read_type = NULL;
+            switch (s->data_op) {
+                case DATA_LOAD_CSV: case DATA_LOAD_TSV: case DATA_LOAD_JSON:
+                case DATA_LOAD_TABLE: case DATA_MAKE_TABLE:
+                case DATA_KEEP_WHERE: case DATA_SORT_BY: case DATA_PICK_COLUMNS:
+                case DATA_FIRST_ROWS: case DATA_HEAD_ROWS: case DATA_REMOVE_DUPLICATES:
+                case DATA_SUMMARIZE: case DATA_DESCRIBE_COL: case DATA_DESCRIBE_TABLE:
+                case DATA_CLUSTERS:
+                case DATA_FIT_LINE: case DATA_TEACH_CLASSIFIER:
+                    read_type = "table"; break;
+                case DATA_AGG_AVERAGE: case DATA_AGG_TOTAL: case DATA_AGG_MINIMUM:
+                case DATA_AGG_MAXIMUM: case DATA_AGG_MEDIAN: case DATA_AGG_STDDEV:
+                case DATA_QUANTILE: case DATA_CORRELATION: case DATA_PREDICT:
+                    read_type = "f64"; break;
+                case DATA_COUNT_ROWS: case DATA_COUNT_COLS:
+                    read_type = "i64"; break;
+                case DATA_COLUMNS_OF: case DATA_COLUMN_VALUES: case DATA_DATA_FILES:
+                    read_type = "[string]"; break;
+                case DATA_NUMBERS_OF:
+                    read_type = "[f64]"; break;
+                case DATA_VALUE_AT:
+                    read_type = "string"; break;
+                case DATA_CLASSIFY:
+                    read_type = "unknown"; break;
+                default: break;
+            }
+            if (read_type && s->name) cdeclare(s->name, read_type, 1);
             return;
         }
         case ST_AI_OP: {
@@ -27702,6 +31471,7 @@ static Program load_recursive(const char *path, const char *provenance, LoadSet 
         prog.imported_regex |= sub.imported_regex;
         prog.imported_compress |= sub.imported_compress;
         prog.imported_http |= sub.imported_http;
+        prog.imported_request |= sub.imported_request;
         prog.imported_uuid |= sub.imported_uuid;
         prog.imported_map |= sub.imported_map;
         prog.imported_backend |= sub.imported_backend;
@@ -27710,6 +31480,7 @@ static Program load_recursive(const char *path, const char *provenance, LoadSet 
         prog.imported_nmap |= sub.imported_nmap;
         prog.imported_flipper |= sub.imported_flipper;
         prog.imported_web_dev |= sub.imported_web_dev;
+        prog.imported_data_file_system |= sub.imported_data_file_system;
         free(candidate);
     }
 
@@ -28767,7 +32538,7 @@ static int do_fmt(const char *path, int check_only, int to_stdout) {
 
 typedef struct {
     int funcs, classes, enums, ifaces, tops;
-    int qk, er, io, lx, ci, gu, so, esp, ard, rpi, fs, ai, sq, sy, co, ha, js, cc, tm, wf, bl, fl, rx, cz, ht, uu, mp, ce, cg, bk, wd, nm;
+    int qk, er, io, lx, ci, gu, so, esp, ard, rpi, fs, ai, sq, sy, co, ha, js, cc, tm, wf, bl, fl, rx, cz, ht, uu, mp, ce, cg, bk, wd, nm, rq, df;
 } ReplSnap;
 
 static ReplSnap g_repl_snap;
@@ -28802,6 +32573,7 @@ static void repl_snapshot(Program *p) {
     g_repl_snap.rx = p->imported_regex;
     g_repl_snap.cz = p->imported_compress;
     g_repl_snap.ht = p->imported_http;
+    g_repl_snap.rq = p->imported_request;
     g_repl_snap.uu = p->imported_uuid;
     g_repl_snap.mp = p->imported_map;
     g_repl_snap.bk = p->imported_backend;
@@ -28811,6 +32583,7 @@ static void repl_snapshot(Program *p) {
     g_repl_snap.nm = p->imported_nmap;
     g_repl_snap.nm = p->imported_nmap;
     g_repl_snap.wd = p->imported_web_dev;
+    g_repl_snap.df = p->imported_data_file_system;
 }
 
 static void repl_rollback(Program *p) {
@@ -28843,6 +32616,7 @@ static void repl_rollback(Program *p) {
     p->imported_regex = g_repl_snap.rx;
     p->imported_compress = g_repl_snap.cz;
     p->imported_http = g_repl_snap.ht;
+    p->imported_request = g_repl_snap.rq;
     p->imported_uuid = g_repl_snap.uu;
     p->imported_map = g_repl_snap.mp;
     p->imported_backend = g_repl_snap.bk;
@@ -28851,6 +32625,7 @@ static void repl_rollback(Program *p) {
     p->imported_nmap = g_repl_snap.nm;
     p->imported_nmap = g_repl_snap.nm;
     p->imported_web_dev = g_repl_snap.wd;
+    p->imported_data_file_system = g_repl_snap.df;
     p->imported_flipper = g_repl_snap.fl;
 }
 
@@ -29000,6 +32775,37 @@ static void repl_merge_chunk(Program *dst, Program *srcp) {
     dst->imported_quickprt |= srcp->imported_quickprt;
     dst->imported_errors |= srcp->imported_errors;
     dst->imported_io |= srcp->imported_io;
+    dst->imported_linux |= srcp->imported_linux;
+    dst->imported_cli |= srcp->imported_cli;
+    dst->imported_gui |= srcp->imported_gui;
+    dst->imported_socket |= srcp->imported_socket;
+    dst->imported_esp32 |= srcp->imported_esp32;
+    dst->imported_arduino |= srcp->imported_arduino;
+    dst->imported_raspberrypi |= srcp->imported_raspberrypi;
+    dst->imported_filesys |= srcp->imported_filesys;
+    dst->imported_ai |= srcp->imported_ai;
+    dst->imported_sql |= srcp->imported_sql;
+    dst->imported_systemproc |= srcp->imported_systemproc;
+    dst->imported_code |= srcp->imported_code;
+    dst->imported_hashit |= srcp->imported_hashit;
+    dst->imported_json |= srcp->imported_json;
+    dst->imported_concurrency |= srcp->imported_concurrency;
+    dst->imported_time |= srcp->imported_time;
+    dst->imported_wifi |= srcp->imported_wifi;
+    dst->imported_blues |= srcp->imported_blues;
+    dst->imported_regex |= srcp->imported_regex;
+    dst->imported_compress |= srcp->imported_compress;
+    dst->imported_http |= srcp->imported_http;
+    dst->imported_request |= srcp->imported_request;
+    dst->imported_uuid |= srcp->imported_uuid;
+    dst->imported_map |= srcp->imported_map;
+    dst->imported_backend |= srcp->imported_backend;
+    dst->imported_catch_error |= srcp->imported_catch_error;
+    dst->imported_colorgirl |= srcp->imported_colorgirl;
+    dst->imported_nmap |= srcp->imported_nmap;
+    dst->imported_flipper |= srcp->imported_flipper;
+    dst->imported_web_dev |= srcp->imported_web_dev;
+    dst->imported_data_file_system |= srcp->imported_data_file_system;
 }
 
 /* REPL history (interactive only): lines loaded from
@@ -30301,7 +34107,7 @@ static void lsp_emit_completions(StrBuf *sb, const char *txt, int *first_io) {
     static const char *types[] = {
         "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize",
         "int", "f32", "f64", "float", "bool", "string", "str", "char",
-        "void", "unit", "Result",
+        "void", "unit", "Result", "response", "json", "map",
     };
     for (size_t i = 0; i < sizeof(keywords) / sizeof(keywords[0]); i++)
         lsp_emit_completion(sb, keywords[i], 14, "keyword", first_io);
@@ -30334,6 +34140,14 @@ static void lsp_emit_completions(StrBuf *sb, const char *txt, int *first_io) {
         {"regex", 3, {"regex_match", "regex_find", "regex_groups", NULL}},
         {"compress", 3, {"compressed", "decompressed", NULL}},
         {"http", 3, {"http_get", "http_post", "http_status", NULL}},
+        {"request", 3, {"request_get", "request_post", "request_put", "request_patch",
+                        "request_delete", "request_head", "request_send",
+                        "make_session", "session_header", "session_timeout",
+                        "session_get", "session_post", "session_put", "session_patch",
+                        "session_delete", "session_head", "session_send", NULL}},
+        {"request", 14, {"request get", "request post", "request put", "request patch",
+                         "request delete", "request head",
+                         "with json", "with text", "with header", "with param", "with timeout", NULL}},
         {"uuid", 3, {"make_uuid", NULL}},
         {"map", 3, {"make_map", "map_put", "map_get", "map_get_or", "map_has", "map_delete", "map_len", "map_keys", NULL}},
         {"backend", 3, {"create_backend", "on_get", "on_post", "on_put", "on_delete", "on_patch",
@@ -30346,6 +34160,15 @@ static void lsp_emit_completions(StrBuf *sb, const char *txt, int *first_io) {
                         "reply_redirect", "backend_get", "backend_post", "backend_status", NULL}},
         {"catch_error", 3, {"catch_error", "end_catch", NULL}},
         {"nmap", 3, {"map_string", NULL}},
+        {"data_file_system", 14, {"load csv", "load tsv", "load json", "load table", "save table", "show", "show summary of",
+                                  "keep rows of", "sort", "pick columns", "summarize", "average of", "total of", "minimum of",
+                                  "maximum of", "median of", "standard deviation of", "quantile of", "correlation between",
+                                  "describe", "count of", "columns of", "column", "numbers of", "value of",
+                                  "make table", "make column", "change column", "add row to", "add column", "rename column",
+                                  "drop column", "first", "head", "remove duplicate rows from",
+                                  "bar chart", "line chart", "scatter chart", "pie chart", "histogram of", "box chart",
+                                  "heat chart of", "make dashboard from", "fit line to", "predict", "teach classifier",
+                                  "classify", "clusters in", "data files in", NULL}},
         {"colorgirl", 3, {"color_black", "color_red", "color_green", "color_yellow", "color_blue", "color_magenta", "color_cyan", "color_white", "color_bright_black", "color_bright_red", "color_bright_green", "color_bright_yellow", "color_bright_blue", "color_bright_magenta", "color_bright_cyan", "color_bright_white", NULL}},
         {"colorgirl", 3, {"color_bg_black", "color_bg_red", "color_bg_green", "color_bg_yellow", "color_bg_blue", "color_bg_magenta", "color_bg_cyan", "color_bg_white", "color_bg_bright_black", "color_bg_bright_red", "color_bg_bright_green", "color_bg_bright_yellow", "color_bg_bright_blue", "color_bg_bright_magenta", "color_bg_bright_cyan", "color_bg_bright_white", NULL}},
         {"colorgirl", 3, {"color_reset", "style_bold", "style_dim", "style_italic", "style_underline", "style_blink", "style_blink_rapid", "style_reverse", "style_hidden", "style_strikethrough", "style_double_underline", "style_normal_intensity", "style_no_italic", "style_no_underline", "style_no_blink", "style_no_reverse", "style_no_hidden", "style_no_strikethrough", NULL}},
@@ -30573,6 +34396,23 @@ static void lsp_emit_signature_help(StrBuf *sb, const char *txt, size_t cursor) 
         {"http_get", "http_get(url: str) -> string", {"url: str", NULL}},
         {"http_post", "http_post(url: str, data: str) -> string", {"url: str", "data: str", NULL}},
         {"http_status", "http_status(url: str) -> i64", {"url: str", NULL}},
+        {"request_get", "request_get(url: str) -> response", {"url: str", NULL}},
+        {"request_post", "request_post(url: str, body: str) -> response", {"url: str", "body: str", NULL}},
+        {"request_put", "request_put(url: str, body: str) -> response", {"url: str", "body: str", NULL}},
+        {"request_patch", "request_patch(url: str, body: str) -> response", {"url: str", "body: str", NULL}},
+        {"request_delete", "request_delete(url: str) -> response", {"url: str", NULL}},
+        {"request_head", "request_head(url: str) -> response", {"url: str", NULL}},
+        {"request_send", "request_send(method: str, url: str, body: str) -> response", {"method: str", "url: str", "body: str", NULL}},
+        {"make_session", "make_session() -> i64", {NULL}},
+        {"session_header", "session_header(s: i64, name: str, value: str)", {"s: i64", "name: str", "value: str", NULL}},
+        {"session_timeout", "session_timeout(s: i64, seconds: i64)", {"s: i64", "seconds: i64", NULL}},
+        {"session_get", "session_get(s: i64, url: str) -> response", {"s: i64", "url: str", NULL}},
+        {"session_post", "session_post(s: i64, url: str, body: str) -> response", {"s: i64", "url: str", "body: str", NULL}},
+        {"session_put", "session_put(s: i64, url: str, body: str) -> response", {"s: i64", "url: str", "body: str", NULL}},
+        {"session_patch", "session_patch(s: i64, url: str, body: str) -> response", {"s: i64", "url: str", "body: str", NULL}},
+        {"session_delete", "session_delete(s: i64, url: str) -> response", {"s: i64", "url: str", NULL}},
+        {"session_head", "session_head(s: i64, url: str) -> response", {"s: i64", "url: str", NULL}},
+        {"session_send", "session_send(s: i64, method: str, url: str, body: str) -> response", {"s: i64", "method: str", "url: str", "body: str", NULL}},
         {"make_uuid", "make_uuid() -> string", {NULL}},
         {"make_map", "make_map() -> map", {NULL}},
         {"map_put", "map_put(m: map, key: str, value) -> bool", {"m: map", "key: str", "value", NULL}},
@@ -32812,11 +36652,13 @@ static void print_usage(FILE *out) {
         "    rolang::import::<regex>      enables regex_match/regex_find/regex_groups (PCRE2 patterns)\n"
         "    rolang::import::<compress>   enables compressed/decompressed (zlib, base64 text)\n"
         "    rolang::import::<http>       enables http_get/http_post/http_status (libcurl)\n"
+        "    rolang::import::<request>    enables request get/post/... statements, request_get/make_session and response values (Python requests, libcurl)\n"
         "    rolang::import::<uuid>       enables make_uuid()\n"
         "    rolang::import::<map>        enables make_map/map_put/map_get/map_has/map_delete/map_len/map_keys\n"
         "    rolang::import::<backend>    enables REST servers and microservice clients: create_backend/on_get/on_post/listen_on/request_*/reply_*\n"
         "    rolang::import::<catch_error> enables catch_error(main); ... end_catch(main); (report every error before anything runs)\n"
-        "    rolang::import::<nmap>       enables map_string{\"nmap\", ...} command maps (nmap.output runs the scan)\n",
+        "    rolang::import::<nmap>       enables map_string{\"nmap\", ...} command maps (nmap.output runs the scan)\n"
+        "    rolang::import::<data_file_system> enables load csv/table in English: keep/sort/pick/summarize rows, average/total/correlation of columns, bar/line/scatter/pie/histogram/box/heat charts, fit line/teach classifier/clusters, save table and make dashboard (Pandas+NumPy+charts+stats+simple ML+dashboards, SPEC 10.34)\n",
         ROLANG_VERSION);
 }
 
@@ -33193,7 +37035,7 @@ int main(int argc, char **argv) {
         sh_quote(qcpath, sizeof qcpath, cpath);
         snprintf(cmdline, sizeof cmdline, "%s -std=c11 %s %s %s -w -o %s %s %s -lm %s",
                  cc, opt, gen_g ? "-g" : "", cflags ? cflags : "", qout,
-                 (prog.imported_gui || prog.imported_socket || prog.imported_sql || prog.imported_hashit || prog.imported_compress || prog.imported_http || prog.imported_backend || prog.imported_regex) ? "-ldl" : "", qcpath,
+                 (prog.imported_gui || prog.imported_socket || prog.imported_sql || prog.imported_hashit || prog.imported_compress || prog.imported_http || prog.imported_request || prog.imported_backend || prog.imported_regex) ? "-ldl" : "", qcpath,
                  (prog.imported_concurrency || prog.imported_time || prog.imported_backend) ? "-pthread" : "");
         fflush(stdout);
         int rc = system(cmdline);

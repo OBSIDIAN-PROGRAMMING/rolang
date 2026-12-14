@@ -1,0 +1,60 @@
+// request.ro -- Python's requests library, in plain RoLang English.
+//
+// Run it with: rolang run examples/request.ro
+// It starts its own tiny backend on 127.0.0.1:18131 (the backend
+// import), serves exactly 3 requests, makes them with the request
+// import, and exits. For a forever server, swap serve_requests for
+// listen_on and point the calls at your own URLs.
+rolang::import::<backend>
+rolang::import::<json>
+rolang::import::<quickprt>
+rolang::import::<request>
+rolang::import::<socket>
+rolang::import::<thread/multiproc/asyncio>
+rolang::import::<time>
+
+build-> echo() -> void {
+    reply_header("X-Demo", "request-demo");
+    reply_json(201, json { "method": request_method(), "path": request_path(), "you sent": request_body() });
+  }
+}
+build-> serve(app: i64, port: i64) -> i64 {
+    serve_requests(app, port, 3);
+    return 0;
+  }
+}
+
+stack->main() {
+    let app = create_backend();
+    on_post(app, "/echo", echo);
+    add_health_check(app);  // GET /health -> {"status":"ok"}
+    start thread serve(app, 18131) as server;
+    probe "127.0.0.1:18131" as up;  // wait until the backend is listening
+    let mut tries: i64 = 0;
+    for tries < 50 && !up {
+        sleep for 100 milliseconds;
+        probe "127.0.0.1:18131" as up_now;
+        up = up_now;
+        tries++;
+      }
+    }
+
+    // 1. The Python way: request_get(url) -> response, then fields.
+    let health := request_get("http://127.0.0.1:18131/health");
+    prt_("health: status={} ok={} text={}", health.status_code, health.ok, health.text);
+
+    // 2. The English way: request post ... with json ... as reply;
+    request post "http://127.0.0.1:18131/echo" with json "{\"hello\": \"from request\"}" as reply;
+    prt_("echo: status={} demo={}", reply.status_code, reply.header("X-Demo"));
+    let data := reply.json();
+    let sent: string = data["you sent"];
+    prt_("echo body: {}", sent);
+
+    // 3. HTTP errors are values, not crashes: check .ok / .status_code.
+    request get "http://127.0.0.1:18131/missing" as missing;
+    prt_("missing: status={} ok={} has_location={}", missing.status_code, missing.ok, missing.has_header("Location"));
+
+    wait for server;
+    prt_("request demo done");
+  }
+}

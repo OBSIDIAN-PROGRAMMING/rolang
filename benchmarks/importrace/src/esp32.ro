@@ -1,0 +1,22 @@
+rolang::import::<quickprt>
+rolang::mod::<esp32>
+stack->main() {
+    let mut s: i64 = 0;
+    esp32 {
+        set analog pin 34 to 3000;
+      }
+    }
+    for i in 0..2000000 {
+        esp32 {
+            set analog pin 34 to 3000;
+            led on pin 2;
+            read analog pin 34 as raw;
+            s += raw;
+            led off pin 2;
+          }
+        }
+      }
+    }
+    prt_("s={}", s);
+  }
+}

@@ -1,0 +1,29 @@
+rolang::mod::<arduino>
+rolang::import::<quickprt>
+let mut n: i64 = 0;
+let mut s: i64 = 0;
+stack->main() {
+    arduino {
+        setup {
+            pin 13 as output;
+            serial begin 9600;
+          }
+        }
+        loop {
+            led on pin 13;
+            led off pin 13;
+            set analog A1 to 777 + (n % 251);
+            read analog A1 as raw;
+            s += raw;
+            n += 1;
+            if n >= 20000000 {
+                deep sleep;
+              }
+            }
+          }
+        }
+      }
+    }
+    prt_("s={} n={}", s, n);
+  }
+}

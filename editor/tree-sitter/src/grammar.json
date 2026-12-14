@@ -131,6 +131,10 @@
           "value": "io"
         },
         {
+          "type": "STRING",
+          "value": "request"
+        },
+        {
           "type": "TOKEN",
           "content": {
             "type": "PREC",
@@ -1408,11 +1412,19 @@
         },
         {
           "type": "SYMBOL",
+          "name": "request_op"
+        },
+        {
+          "type": "SYMBOL",
           "name": "conc_op"
         },
         {
           "type": "SYMBOL",
           "name": "time_op"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "data_op"
         },
         {
           "type": "SYMBOL",
@@ -4400,6 +4412,156 @@
         }
       ]
     },
+    "request_op": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "request"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "get"
+            },
+            {
+              "type": "STRING",
+              "value": "post"
+            },
+            {
+              "type": "STRING",
+              "value": "put"
+            },
+            {
+              "type": "STRING",
+              "value": "patch"
+            },
+            {
+              "type": "STRING",
+              "value": "delete"
+            },
+            {
+              "type": "STRING",
+              "value": "head"
+            }
+          ]
+        },
+        {
+          "type": "REPEAT1",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "identifier"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "string_literal"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "number_literal"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "float_literal"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "char_literal"
+              },
+              {
+                "type": "STRING",
+                "value": "("
+              },
+              {
+                "type": "STRING",
+                "value": ")"
+              },
+              {
+                "type": "STRING",
+                "value": "["
+              },
+              {
+                "type": "STRING",
+                "value": "]"
+              },
+              {
+                "type": "STRING",
+                "value": "{"
+              },
+              {
+                "type": "STRING",
+                "value": "}"
+              },
+              {
+                "type": "STRING",
+                "value": "+"
+              },
+              {
+                "type": "STRING",
+                "value": "-"
+              },
+              {
+                "type": "STRING",
+                "value": "*"
+              },
+              {
+                "type": "STRING",
+                "value": "/"
+              },
+              {
+                "type": "STRING",
+                "value": "%"
+              },
+              {
+                "type": "STRING",
+                "value": "."
+              },
+              {
+                "type": "STRING",
+                "value": ":"
+              },
+              {
+                "type": "STRING",
+                "value": "!"
+              },
+              {
+                "type": "STRING",
+                "value": "&"
+              },
+              {
+                "type": "STRING",
+                "value": "|"
+              },
+              {
+                "type": "STRING",
+                "value": ".."
+              },
+              {
+                "type": "STRING",
+                "value": "->"
+              },
+              {
+                "type": "STRING",
+                "value": ","
+              },
+              {
+                "type": "STRING",
+                "value": "="
+              }
+            ]
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ";"
+        }
+      ]
+    },
     "conc_op": {
       "type": "SEQ",
       "members": [
@@ -4826,6 +4988,336 @@
               {
                 "type": "STRING",
                 "value": "="
+              }
+            ]
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ";"
+        }
+      ]
+    },
+    "data_op": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "load"
+            },
+            {
+              "type": "STRING",
+              "value": "save"
+            },
+            {
+              "type": "STRING",
+              "value": "show"
+            },
+            {
+              "type": "STRING",
+              "value": "keep"
+            },
+            {
+              "type": "STRING",
+              "value": "sort"
+            },
+            {
+              "type": "STRING",
+              "value": "pick"
+            },
+            {
+              "type": "STRING",
+              "value": "summarize"
+            },
+            {
+              "type": "STRING",
+              "value": "average"
+            },
+            {
+              "type": "STRING",
+              "value": "total"
+            },
+            {
+              "type": "STRING",
+              "value": "minimum"
+            },
+            {
+              "type": "STRING",
+              "value": "maximum"
+            },
+            {
+              "type": "STRING",
+              "value": "median"
+            },
+            {
+              "type": "STRING",
+              "value": "standard"
+            },
+            {
+              "type": "STRING",
+              "value": "quantile"
+            },
+            {
+              "type": "STRING",
+              "value": "count"
+            },
+            {
+              "type": "STRING",
+              "value": "row"
+            },
+            {
+              "type": "STRING",
+              "value": "column"
+            },
+            {
+              "type": "STRING",
+              "value": "columns"
+            },
+            {
+              "type": "STRING",
+              "value": "numbers"
+            },
+            {
+              "type": "STRING",
+              "value": "value"
+            },
+            {
+              "type": "STRING",
+              "value": "correlation"
+            },
+            {
+              "type": "STRING",
+              "value": "describe"
+            },
+            {
+              "type": "STRING",
+              "value": "first"
+            },
+            {
+              "type": "STRING",
+              "value": "head"
+            },
+            {
+              "type": "STRING",
+              "value": "remove"
+            },
+            {
+              "type": "STRING",
+              "value": "make"
+            },
+            {
+              "type": "STRING",
+              "value": "add"
+            },
+            {
+              "type": "STRING",
+              "value": "change"
+            },
+            {
+              "type": "STRING",
+              "value": "rename"
+            },
+            {
+              "type": "STRING",
+              "value": "drop"
+            },
+            {
+              "type": "STRING",
+              "value": "bar"
+            },
+            {
+              "type": "STRING",
+              "value": "line"
+            },
+            {
+              "type": "STRING",
+              "value": "scatter"
+            },
+            {
+              "type": "STRING",
+              "value": "pie"
+            },
+            {
+              "type": "STRING",
+              "value": "histogram"
+            },
+            {
+              "type": "STRING",
+              "value": "box"
+            },
+            {
+              "type": "STRING",
+              "value": "heat"
+            },
+            {
+              "type": "STRING",
+              "value": "fit"
+            },
+            {
+              "type": "STRING",
+              "value": "predict"
+            },
+            {
+              "type": "STRING",
+              "value": "teach"
+            },
+            {
+              "type": "STRING",
+              "value": "classify"
+            },
+            {
+              "type": "STRING",
+              "value": "clusters"
+            },
+            {
+              "type": "STRING",
+              "value": "data"
+            }
+          ]
+        },
+        {
+          "type": "REPEAT1",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "identifier"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "string_literal"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "number_literal"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "float_literal"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "char_literal"
+              },
+              {
+                "type": "STRING",
+                "value": "("
+              },
+              {
+                "type": "STRING",
+                "value": ")"
+              },
+              {
+                "type": "STRING",
+                "value": "["
+              },
+              {
+                "type": "STRING",
+                "value": "]"
+              },
+              {
+                "type": "STRING",
+                "value": "{"
+              },
+              {
+                "type": "STRING",
+                "value": "}"
+              },
+              {
+                "type": "STRING",
+                "value": "+"
+              },
+              {
+                "type": "STRING",
+                "value": "-"
+              },
+              {
+                "type": "STRING",
+                "value": "*"
+              },
+              {
+                "type": "STRING",
+                "value": "/"
+              },
+              {
+                "type": "STRING",
+                "value": "%"
+              },
+              {
+                "type": "STRING",
+                "value": "."
+              },
+              {
+                "type": "STRING",
+                "value": ":"
+              },
+              {
+                "type": "STRING",
+                "value": "!"
+              },
+              {
+                "type": "STRING",
+                "value": "&"
+              },
+              {
+                "type": "STRING",
+                "value": "|"
+              },
+              {
+                "type": "STRING",
+                "value": ".."
+              },
+              {
+                "type": "STRING",
+                "value": "->"
+              },
+              {
+                "type": "STRING",
+                "value": ","
+              },
+              {
+                "type": "STRING",
+                "value": "="
+              },
+              {
+                "type": "STRING",
+                "value": "=="
+              },
+              {
+                "type": "STRING",
+                "value": "!="
+              },
+              {
+                "type": "STRING",
+                "value": "<"
+              },
+              {
+                "type": "STRING",
+                "value": ">"
+              },
+              {
+                "type": "STRING",
+                "value": "<="
+              },
+              {
+                "type": "STRING",
+                "value": ">="
+              },
+              {
+                "type": "STRING",
+                "value": "&&"
+              },
+              {
+                "type": "STRING",
+                "value": "||"
+              },
+              {
+                "type": "STRING",
+                "value": "?"
               }
             ]
           }
@@ -8556,6 +9048,36 @@
     [
       "colorgirl_def_statement",
       "assign_statement"
+    ],
+    [
+      "data_op",
+      "conc_op"
+    ],
+    [
+      "data_op",
+      "hash_op"
+    ],
+    [
+      "data_op",
+      "sys_op"
+    ],
+    [
+      "data_op",
+      "sql_op"
+    ],
+    [
+      "data_op",
+      "flipper_op"
+    ],
+    [
+      "hash_op",
+      "data_op",
+      "flipper_op"
+    ],
+    [
+      "conc_op",
+      "data_op",
+      "flipper_op"
     ]
   ],
   "precedences": [],

@@ -134,8 +134,8 @@ cat > "$TMP/badimport.ro" <<'EOF'
 rolang::import::<fmt>
 stack->main() {}}
 EOF
-expect_error "unknown import is rejected (only quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map, backend, catch_error and nmap exist)" "$TMP/badimport.ro" \
-    "twenty-five imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, uuid, map, backend, catch_error and nmap"
+expect_error "unknown import is rejected (only the twenty-seven documented imports exist)" "$TMP/badimport.ro" \
+    "twenty-seven imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, uuid, map, backend, catch_error, nmap and data_file_system"
 
 # --- wifi/blues imports: name and start this machine's radios -------
 # The fake-tool tests stub nmcli/bluetoothctl, i.e. the Linux backends;
@@ -760,7 +760,7 @@ else
 fi
 
 # --- native compilation (rolang compile) parity ------------------------------
-for ex in hello fib features showcase classes errors arrays modules everything linux cli gui esp32 arduino raspberrypi core strings control formats closures enums generics errors_io catch_error colorgirl filesys ai ai_cli ai_gui sql systemproc code hashit json concurrency time flipper_zero flipper_one web_dev; do
+for ex in hello fib features showcase classes errors arrays modules everything linux cli gui esp32 arduino raspberrypi core strings control formats closures enums generics errors_io catch_error colorgirl filesys ai ai_cli ai_gui sql systemproc code hashit json concurrency time flipper_zero flipper_one web_dev request; do
     ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 "$BIN" run "$ROOT/examples/$ex.ro" >"$TMP/$ex.interp.out" 2>"$TMP/$ex.interp.err"
     iexit=$?
     if ! "$BIN" compile "$ROOT/examples/$ex.ro" -o "$TMP/$ex.bin" >"$TMP/cc.log" 2>&1; then
@@ -2433,6 +2433,269 @@ stack->main() {
 EOF
 expect_error "http: http_get without import is rejected" "$TMP/http_noimport.ro" \
     "'http_get' needs the http import"
+# --- request import (Python requests in English, local server) -------
+cat > "$TMP/request_server.py" <<'PYEOF'
+import http.server, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def _send(self, code, body, ctype="text/plain"):
+        b = body if isinstance(body, bytes) else body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("X-Test", "yes")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        if self.command != "HEAD": self.wfile.write(b)
+    def _body(self):
+        n = int(self.headers.get("Content-Length", "0") or 0)
+        return self.rfile.read(n) if n else b""
+    def _hdr(self):
+        return "auth=%s ct=%s body=%s" % (self.headers.get("X-Auth", ""), self.headers.get("Content-Type", ""), self._body().decode())
+    def do_GET(self):
+        if self.path.startswith("/missing"): self._send(404, "missing")
+        elif self.path.startswith("/json"): self._send(200, '{"name": "Ada", "age": 36}', "application/json")
+        elif self.path.startswith("/hdr"): self._send(200, "auth=%s ct=%s" % (self.headers.get("X-Auth", ""), self.headers.get("Content-Type", "")))
+        elif self.path.startswith("/query"): self._send(200, self.path.split("?", 1)[1] if "?" in self.path else "")
+        else: self._send(200, "root")
+    def do_POST(self):
+        if self.path.startswith("/hdr"): self._send(200, self._hdr())
+        else: self._send(201, b"posted:" + self._body())
+    def do_PUT(self): self._send(200, b"put:" + self._body())
+    def do_PATCH(self): self._send(200, b"patch:" + self._body())
+    def do_DELETE(self): self._send(200, b"delete:" + self._body())
+    def do_HEAD(self): self._send(200, "head-body")
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+PYEOF
+python3 "$TMP/request_server.py" 18241 &
+REQ_SERVER_PID=$!
+for _ in $(seq 1 50); do
+    if (echo > /dev/tcp/127.0.0.1/18241) 2>/dev/null; then break; fi
+    sleep 0.1
+done
+cat > "$TMP/request_main.ro" <<'EOF'
+rolang::import::<request>
+rolang::import::<quickprt>
+stack->main() {
+    let base := "http://127.0.0.1:18241";
+    let r := request_get(base + "/missing");
+    prt_("miss {} {} {}", r.status_code, r.ok, r.text);
+    let j := request_get(base + "/json");
+    let d := j.json();
+    prt_("json {} {}", d.name, d.age);
+    let h := request_get(base + "/hdr");
+    prt_("hdr {} {} {}", h.header("X-Test"), h.has_header("x-absent"), h.header_or("X-Absent", "fb"));
+    let p := request_post(base + "/submit", "a=1");
+    prt_("post {} {}", p.status_code, p.text);
+    let s := make_session();
+    session_header(s, "X-Auth", "tok");
+    session_timeout(s, 5);
+    let sr := session_get(s, base + "/hdr");
+    prt_("sess auth={} st={}", sr.text.contains("auth=tok"), sr.status_code);
+    let hd := request_head(base + "/json");
+    prt_("head {} {} {}", hd.status_code, hd.content_length, hd.header("X-Test"));
+    let pu := request_put(base + "/verb", "v1");
+    prt_("put {}", pu.text);
+    let de := request_delete(base + "/verb");
+    prt_("delete {}", de.text);
+    let sm := request_send("PATCH", base + "/verb", "v2");
+    prt_("patch {}", sm.text);
+  }
+}
+EOF
+"$BIN" compile "$TMP/request_main.ro" -o "$TMP/request_main.bin" >/dev/null 2>&1
+if "$BIN" run "$TMP/request_main.ro" >"$TMP/rq_i.out" 2>&1 \
+   && timeout 20 "$TMP/request_main.bin" >"$TMP/rq_n.out" 2>&1 \
+   && diff -q "$TMP/rq_i.out" "$TMP/rq_n.out" >/dev/null \
+   && grep -qF "miss 404 false missing" "$TMP/rq_i.out" \
+   && grep -qF "json Ada 36" "$TMP/rq_i.out" \
+   && grep -qF "hdr yes false fb" "$TMP/rq_i.out" \
+   && grep -qF "post 201 posted:a=1" "$TMP/rq_i.out" \
+   && grep -qF "sess auth=true st=200" "$TMP/rq_i.out" \
+   && grep -qF "head 200 0 yes" "$TMP/rq_i.out" \
+   && grep -qF "put put:v1" "$TMP/rq_i.out" \
+   && grep -qF "patch patch:v2" "$TMP/rq_i.out"; then
+    pass "request: function forms (get/json/headers/post/session/head/put/delete/send) interp==native"
+else
+    bad "request: function forms interp==native"
+    cat "$TMP/rq_i.out" "$TMP/rq_n.out" 2>/dev/null
+fi
+cat > "$TMP/request_stmt.ro" <<'EOF'
+rolang::import::<request>
+rolang::import::<quickprt>
+stack->main() {
+    let base := "http://127.0.0.1:18241";
+    request get base + "/query" with param "q" "hello world" with timeout 5 as r;
+    prt_("query {} {}", r.status_code, r.text);
+    request post base + "/hdr" with header "X-Auth" "tok2" with json "{\"a\": 1}" as p;
+    prt_("jsonct {}", p.text.contains("ct=application/json"));
+    prt_("auth {}", p.text.contains("auth=tok2"));
+    request post base + "/submit" with text "plain" as t;
+    prt_("text {}", t.text);
+    request delete base + "/verb" as d;
+    prt_("delete {}", d.text);
+    request head base + "/json" as h;
+    prt_("head {} {}", h.status_code, h.header("X-Test"));
+  }
+}
+EOF
+"$BIN" compile "$TMP/request_stmt.ro" -o "$TMP/request_stmt.bin" >/dev/null 2>&1
+if "$BIN" run "$TMP/request_stmt.ro" >"$TMP/rqs_i.out" 2>&1 \
+   && timeout 20 "$TMP/request_stmt.bin" >"$TMP/rqs_n.out" 2>&1 \
+   && diff -q "$TMP/rqs_i.out" "$TMP/rqs_n.out" >/dev/null \
+   && grep -qF "query 200 q=hello+world" "$TMP/rqs_i.out" \
+   && grep -qF "jsonct true" "$TMP/rqs_i.out" \
+   && grep -qF "auth true" "$TMP/rqs_i.out" \
+   && grep -qF "text posted:plain" "$TMP/rqs_i.out" \
+   && grep -qF "delete delete:" "$TMP/rqs_i.out" \
+   && grep -qF "head 200 yes" "$TMP/rqs_i.out"; then
+    pass "request: English statements (param/header/timeout/json/text/delete/head) interp==native"
+else
+    bad "request: English statements interp==native"
+    cat "$TMP/rqs_i.out" "$TMP/rqs_n.out" 2>/dev/null
+fi
+request_err() {
+    "$BIN" run "$2" >"$TMP/rq_e_i.out" 2>"$TMP/rq_e_i.err"; local ic=$?
+    "$BIN" compile "$2" -o "$TMP/rq_e.bin" >/dev/null 2>&1 || { bad "request: $1 (compile failed)"; return; }
+    timeout 15 "$TMP/rq_e.bin" >"$TMP/rq_e_n.out" 2>"$TMP/rq_e_n.err"; local nc=$?
+    if [ "$ic" = "$3" ] && [ "$nc" = "$3" ] \
+       && diff -q "$TMP/rq_e_i.out" "$TMP/rq_e_n.out" >/dev/null \
+       && diff -q "$TMP/rq_e_i.err" "$TMP/rq_e_n.err" >/dev/null \
+       && grep -qF "$4" "$TMP/rq_e_i.err"; then
+        pass "request: $1 is identical in both engines (exit $3)"
+    else
+        bad "request: $1 identical in both engines (i=$ic n=$nc)"
+        echo "--- interp err"; cat "$TMP/rq_e_i.err" 2>/dev/null
+        echo "--- native err"; cat "$TMP/rq_e_n.err" 2>/dev/null
+    fi
+}
+cat > "$TMP/req_unreach.ro" <<'EOF'
+rolang::import::<request>
+rolang::import::<quickprt>
+stack->main() {
+    let r := request_get("http://127.0.0.1:29997/nope");
+    prt_("{}", r.status_code);
+  }
+}
+EOF
+request_err "unreachable URL" "$TMP/req_unreach.ro" 8 "error[network]: request to 'http://127.0.0.1:29997/nope' failed:"
+cat > "$TMP/req_nohdr.ro" <<'EOF'
+rolang::import::<request>
+rolang::import::<quickprt>
+stack->main() {
+    let r := request_get("http://127.0.0.1:18241/hdr");
+    prt_("{}", r.header("X-Absent"));
+  }
+}
+EOF
+request_err "missing header" "$TMP/req_nohdr.ro" 5 "error[range]: response has no header 'X-Absent'"
+cat > "$TMP/req_badjson.ro" <<'EOF'
+rolang::import::<request>
+rolang::import::<quickprt>
+stack->main() {
+    let r := request_get("http://127.0.0.1:18241/hdr");
+    let d := r.json();
+    prt_("{}", d);
+  }
+}
+EOF
+request_err "non-JSON body .json()" "$TMP/req_badjson.ro" 6 "error[parse]: invalid JSON"
+cat > "$TMP/req_badsess.ro" <<'EOF'
+rolang::import::<request>
+rolang::import::<quickprt>
+stack->main() {
+    session_header(9999, "X-A", "b");
+    prt_("unreached");
+  }
+}
+EOF
+request_err "bogus session handle" "$TMP/req_badsess.ro" 10 "session_header expects a session made by make_session()"
+cat > "$TMP/req_negtime.ro" <<'EOF'
+rolang::import::<request>
+rolang::import::<quickprt>
+stack->main() {
+    request get "http://127.0.0.1:18241/hdr" with timeout -1 as r;
+    prt_("{}", r.status_code);
+  }
+}
+EOF
+request_err "negative statement timeout" "$TMP/req_negtime.ro" 5 "error[range]: request timeout must not be negative"
+cat > "$TMP/req_badmethod.ro" <<'EOF'
+rolang::import::<request>
+rolang::import::<quickprt>
+stack->main() {
+    let r := request_send("GE T", "http://127.0.0.1:18241/hdr", "");
+    prt_("{}", r.status_code);
+  }
+}
+EOF
+request_err "invalid method" "$TMP/req_badmethod.ro" 10 "invalid request method"
+cat > "$TMP/request_edge.ro" <<'EOF'
+rolang::import::<request>
+rolang::import::<quickprt>
+build-> code_of(r: response) -> i64 {
+    return r.status_code;
+  }
+}
+build-> fetch(url: string) -> response {
+    return request_get(url);
+  }
+}
+stack->main() {
+    let base := "http://127.0.0.1:18241";
+    let typed: response = fetch(base + "/json");
+    prt_("typed {} {}", code_of(typed), typed.json().name);
+    let rs := [fetch(base + "/json"), fetch(base + "/missing")];
+    prt_("arr {} {} {}", rs[1].status_code, rs.len, rs[0] == typed);
+    let same := typed;
+    prt_("alias {} {}", same.status_code, same == typed);
+  }
+}
+EOF
+"$BIN" compile "$TMP/request_edge.ro" -o "$TMP/request_edge.bin" >/dev/null 2>&1
+if "$BIN" run "$TMP/request_edge.ro" >"$TMP/rqe_i.out" 2>&1 \
+   && timeout 20 "$TMP/request_edge.bin" >"$TMP/rqe_n.out" 2>&1 \
+   && diff -q "$TMP/rqe_i.out" "$TMP/rqe_n.out" >/dev/null \
+   && grep -qF "typed 200 Ada" "$TMP/rqe_i.out" \
+   && grep -qF "arr 404 2 false" "$TMP/rqe_i.out" \
+   && grep -qF "alias 200 true" "$TMP/rqe_i.out"; then
+    pass "request: response values through functions, arrays, equality and aliasing interp==native"
+else
+    bad "request: response values through functions/arrays/equality interp==native"
+    cat "$TMP/rqe_i.out" "$TMP/rqe_n.out" 2>/dev/null
+fi
+kill $REQ_SERVER_PID 2>/dev/null || true
+cat > "$TMP/req_noimport.ro" <<'EOF'
+rolang::import::<quickprt>
+stack->main() {
+    let r := request_get("http://127.0.0.1:18241/hdr");
+    prt_("{}", r.status_code);
+  }
+}
+EOF
+expect_error "request: request_get without import is rejected" "$TMP/req_noimport.ro" \
+    "'request_get' needs the request import"
+cat > "$TMP/req_noimport_stmt.ro" <<'EOF'
+rolang::import::<quickprt>
+stack->main() {
+    request get "http://127.0.0.1:18241/hdr" as r;
+    prt_("{}", r.status_code);
+  }
+}
+EOF
+expect_error "request: request statement without import is rejected" "$TMP/req_noimport_stmt.ro" \
+    "request statements need the request import"
+cat > "$TMP/req_bogusfield.ro" <<'EOF'
+rolang::import::<request>
+rolang::import::<quickprt>
+stack->main() {
+    let r := request_get("http://127.0.0.1:18241/hdr");
+    prt_("{}", r.bogus);
+  }
+}
+EOF
+expect_error "request: unknown response field is rejected" "$TMP/req_bogusfield.ro" \
+    "response has no field 'bogus'"
+
 # --- backend import (REST server, probe-driven, both engines) ----------------
 cat > "$TMP/backend_probe.py" <<'PYEOF'
 import socket, sys

@@ -1,0 +1,9 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    for i in 0..30000 {
+        prt_("i={} sq={}", i, i * i);
+      }
+    }
+}
+}

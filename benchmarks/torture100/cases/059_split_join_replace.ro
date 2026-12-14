@@ -1,0 +1,15 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let base := "alpha,beta,gamma,delta,".repeat(200);
+    let mut t: i64 = 0;
+    for i in 0..2000 {
+        let parts := base.split(',');
+        let j := parts.join(";");
+        let r := j.replace("beta", "B");
+        t += r.len;
+      }
+    }
+    prt_("t={}", t);
+}
+}

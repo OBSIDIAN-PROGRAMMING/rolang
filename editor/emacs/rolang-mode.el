@@ -29,7 +29,7 @@
     (regexp-opt
      '("i8" "i16" "i32" "i64" "u8" "u16" "u32" "u64" "isize" "usize"
        "int" "f32" "f64" "float" "bool" "string" "str" "char" "void"
-       "unit" "code" "Result")
+       "unit" "code" "Result" "response" "json" "map")
      'words)
     font-lock-type-face)
    ;; Builtins and mod words (highlighted when followed by a call).
@@ -37,7 +37,12 @@
     (regexp-opt
      '("prt_" "prt" "eprt_" "eprt" "sprint" "start_coding" "end_code"
        "build_web_page" "readln" "read_file" "write_file" "file_exists"
-       "parse_i64" "parse_f64" "chr" "ord")
+       "parse_i64" "parse_f64" "chr" "ord"
+       "request_get" "request_post" "request_put" "request_patch"
+       "request_delete" "request_head" "request_send" "make_session"
+       "session_header" "session_timeout" "session_get" "session_post"
+       "session_put" "session_patch" "session_delete" "session_head"
+       "session_send" "http_get" "http_post" "http_status")
      'words)
     font-lock-builtin-face))
   "Font-lock keywords for `rolang-mode'.")

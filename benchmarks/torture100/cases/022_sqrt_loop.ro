@@ -1,0 +1,11 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut s: f64 = 0.0;
+    for i in 1..1000001 {
+        s += sqrt(i * 1.0);
+      }
+    }
+    prt_("s={:.4}", s);
+}
+}

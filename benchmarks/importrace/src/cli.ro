@@ -1,0 +1,15 @@
+rolang::import::<quickprt>
+rolang::import::<CLI>
+stack->main() {
+    cli "deploy" about "ship things" {
+        command "push" about "push to prod" {
+            flag "force" about "skip checks"
+            option "env" about "target env" default "staging"
+            argument "target" about "what to push"
+            prt_("{} {} {}", target, env, force);
+          }
+        }
+      }
+    }
+  }
+}

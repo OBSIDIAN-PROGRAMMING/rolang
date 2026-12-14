@@ -1,0 +1,17 @@
+rolang::import::<quickprt>
+rolang::import::<time>
+stack->main() {
+    let mut parts: [string] = [];
+    for i in 0..800000 {
+        format time "%Y-%m-%d %H:%M:%S" from 1700000000.0 as d;
+        parts.push(d);
+      }
+    }
+    let mut t: i64 = 0;
+    for p in parts {
+        t += p.len;
+      }
+    }
+    prt_("t={}", t);
+  }
+}

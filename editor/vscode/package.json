@@ -2,7 +2,7 @@
   "name": "rolang",
   "displayName": "RoLang",
   "description": "RoLang language support: syntax highlighting, snippets, run/check/format commands, document formatting, tasks with problem matching, a DAP debugger (breakpoints, stepping, stack, variables, eval), and LSP (diagnostics, hover, definition, references, completion, rename).",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "publisher": "rolang-programmimg",
   "license": "MIT",
   "engines": {

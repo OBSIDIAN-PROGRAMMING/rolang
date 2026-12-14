@@ -1,0 +1,16 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut xs: [i64] = [];
+    for i in 0..1000000 {
+        xs.push(i * 2);
+      }
+    }
+    let mut s: i64 = 0;
+    for x in xs {
+        s += x;
+      }
+    }
+    prt_("s={}", s);
+}
+}

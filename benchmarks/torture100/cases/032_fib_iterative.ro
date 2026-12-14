@@ -1,0 +1,14 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut a: i64 = 0;
+    let mut b: i64 = 1;
+    for i in 0..3000000 {
+        let t: i64 = (a + b) % 1000000007;
+        a = b;
+        b = t;
+      }
+    }
+    prt_("fib={}", a);
+}
+}

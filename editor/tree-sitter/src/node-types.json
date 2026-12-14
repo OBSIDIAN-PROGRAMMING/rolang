@@ -567,6 +567,37 @@
     "fields": {}
   },
   {
+    "type": "data_op",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "char_literal",
+          "named": true
+        },
+        {
+          "type": "float_literal",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "number_literal",
+          "named": true
+        },
+        {
+          "type": "string_literal",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "defer_statement",
     "named": true,
     "fields": {
@@ -1948,6 +1979,37 @@
     }
   },
   {
+    "type": "request_op",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "char_literal",
+          "named": true
+        },
+        {
+          "type": "float_literal",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "number_literal",
+          "named": true
+        },
+        {
+          "type": "string_literal",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "result_type",
     "named": true,
     "fields": {},
@@ -2283,6 +2345,10 @@
           "named": true
         },
         {
+          "type": "data_op",
+          "named": true
+        },
+        {
           "type": "defer_statement",
           "named": true
         },
@@ -2360,6 +2426,10 @@
         },
         {
           "type": "match_statement",
+          "named": true
+        },
+        {
+          "type": "request_op",
           "named": true
         },
         {
@@ -2840,7 +2910,15 @@
     "named": false
   },
   {
+    "type": "average",
+    "named": false
+  },
+  {
     "type": "await",
+    "named": false
+  },
+  {
+    "type": "bar",
     "named": false
   },
   {
@@ -2849,6 +2927,10 @@
   },
   {
     "type": "bluetooth",
+    "named": false
+  },
+  {
+    "type": "box",
     "named": false
   },
   {
@@ -2904,6 +2986,10 @@
     "named": false
   },
   {
+    "type": "classify",
+    "named": false
+  },
+  {
     "type": "clear",
     "named": false
   },
@@ -2917,6 +3003,18 @@
   },
   {
     "type": "close_file",
+    "named": false
+  },
+  {
+    "type": "clusters",
+    "named": false
+  },
+  {
+    "type": "column",
+    "named": false
+  },
+  {
+    "type": "columns",
     "named": false
   },
   {
@@ -2969,6 +3067,10 @@
     "named": false
   },
   {
+    "type": "correlation",
+    "named": false
+  },
+  {
     "type": "count",
     "named": false
   },
@@ -2990,6 +3092,10 @@
   },
   {
     "type": "dac",
+    "named": false
+  },
+  {
+    "type": "data",
     "named": false
   },
   {
@@ -3026,6 +3132,10 @@
   },
   {
     "type": "derive",
+    "named": false
+  },
+  {
+    "type": "describe",
     "named": false
   },
   {
@@ -3129,6 +3239,14 @@
     "named": false
   },
   {
+    "type": "first",
+    "named": false
+  },
+  {
+    "type": "fit",
+    "named": false
+  },
+  {
     "type": "flag",
     "named": false
   },
@@ -3165,6 +3283,10 @@
     "named": false
   },
   {
+    "type": "get",
+    "named": false
+  },
+  {
     "type": "go",
     "named": false
   },
@@ -3177,7 +3299,19 @@
     "named": false
   },
   {
+    "type": "head",
+    "named": false
+  },
+  {
+    "type": "heat",
+    "named": false
+  },
+  {
     "type": "hex",
+    "named": false
+  },
+  {
+    "type": "histogram",
     "named": false
   },
   {
@@ -3245,6 +3379,10 @@
     "named": false
   },
   {
+    "type": "keep",
+    "named": false
+  },
+  {
     "type": "kernel",
     "named": false
   },
@@ -3258,6 +3396,10 @@
   },
   {
     "type": "let",
+    "named": false
+  },
+  {
+    "type": "line",
     "named": false
   },
   {
@@ -3309,11 +3451,23 @@
     "named": false
   },
   {
+    "type": "maximum",
+    "named": false
+  },
+  {
     "type": "measure",
     "named": false
   },
   {
+    "type": "median",
+    "named": false
+  },
+  {
     "type": "milliseconds",
+    "named": false
+  },
+  {
+    "type": "minimum",
     "named": false
   },
   {
@@ -3361,6 +3515,10 @@
     "named": true
   },
   {
+    "type": "numbers",
+    "named": false
+  },
+  {
     "type": "observes",
     "named": false
   },
@@ -3393,7 +3551,19 @@
     "named": false
   },
   {
+    "type": "patch",
+    "named": false
+  },
+  {
     "type": "performance",
+    "named": false
+  },
+  {
+    "type": "pick",
+    "named": false
+  },
+  {
+    "type": "pie",
     "named": false
   },
   {
@@ -3406,6 +3576,14 @@
   },
   {
     "type": "play",
+    "named": false
+  },
+  {
+    "type": "post",
+    "named": false
+  },
+  {
+    "type": "predict",
     "named": false
   },
   {
@@ -3446,6 +3624,10 @@
     "named": false
   },
   {
+    "type": "quantile",
+    "named": false
+  },
+  {
     "type": "quickprt",
     "named": false
   },
@@ -3478,7 +3660,15 @@
     "named": false
   },
   {
+    "type": "remove",
+    "named": false
+  },
+  {
     "type": "remove_folder",
+    "named": false
+  },
+  {
+    "type": "rename",
     "named": false
   },
   {
@@ -3487,6 +3677,10 @@
   },
   {
     "type": "replay",
+    "named": false
+  },
+  {
+    "type": "request",
     "named": false
   },
   {
@@ -3518,6 +3712,10 @@
     "named": false
   },
   {
+    "type": "row",
+    "named": false
+  },
+  {
     "type": "run",
     "named": false
   },
@@ -3527,6 +3725,10 @@
   },
   {
     "type": "scan",
+    "named": false
+  },
+  {
+    "type": "scatter",
     "named": false
   },
   {
@@ -3582,6 +3784,10 @@
     "named": false
   },
   {
+    "type": "show",
+    "named": false
+  },
+  {
     "type": "signal",
     "named": false
   },
@@ -3602,6 +3808,10 @@
     "named": false
   },
   {
+    "type": "sort",
+    "named": false
+  },
+  {
     "type": "spawn",
     "named": false
   },
@@ -3611,6 +3821,10 @@
   },
   {
     "type": "stack->",
+    "named": false
+  },
+  {
+    "type": "standard",
     "named": false
   },
   {
@@ -3634,6 +3848,10 @@
     "named": true
   },
   {
+    "type": "summarize",
+    "named": false
+  },
+  {
     "type": "super",
     "named": false
   },
@@ -3647,6 +3865,10 @@
   },
   {
     "type": "take",
+    "named": false
+  },
+  {
+    "type": "teach",
     "named": false
   },
   {
@@ -3675,6 +3897,10 @@
   },
   {
     "type": "to",
+    "named": false
+  },
+  {
+    "type": "total",
     "named": false
   },
   {
@@ -3707,6 +3933,10 @@
   },
   {
     "type": "utc",
+    "named": false
+  },
+  {
+    "type": "value",
     "named": false
   },
   {

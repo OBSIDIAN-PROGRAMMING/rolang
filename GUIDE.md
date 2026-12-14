@@ -1,6 +1,6 @@
 # ![RoLang icon](assets/rolang.svg) RoLang Crash Course
 
-Learn RoLang 1.8.0 by running tiny programs. Every snippet below is a
+Learn RoLang 1.9.0 by running tiny programs. Every snippet below is a
 complete file you can copy, check, and run as-is — one snippet in the
 mutability section (§3) is *intentionally* wrong and shows the real
 compiler error, and one in §9 exits at runtime on purpose, because seeing
@@ -29,7 +29,7 @@ RoLang mixes three languages you may know:
 | Rust | immutable `let`, `let mut`, `fn`-style typed signatures with `->`, ranges `0..10`, `{}` placeholders |
 | Go | `:=` short declarations, `defer`, `for init; cond; post`, the `string` type |
 | C | semicolons, `++`/`--`, `+=`, operator precedence, `main`'s return value as exit code |
-| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build->class` (Rust `impl`, renamed), exactly twenty-five imports |
+| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build->class` (Rust `impl`, renamed), exactly twenty-seven imports |
 
 ### Your first program
 
@@ -55,7 +55,7 @@ Rules baked into those 5 lines:
 
 ---
 
-## 1. Imports — there are only twenty-five
+## 1. Imports — there are only twenty-seven
 
 ```ro
 rolang::import::<quickprt>  // prt_, prt, eprt_, eprt
@@ -78,6 +78,8 @@ rolang::import::<blues>      // name_and_start_blues/set_bluetooth_discoverable/
 rolang::import::<regex>      // regex_match/regex_find/regex_groups (§10.24)
 rolang::import::<compress>   // compressed/decompressed (§10.25)
 rolang::import::<http>       // http_get/http_post/http_status (§10.26)
+rolang::import::<request>    // Python requests in English: request get/post/... statements, request_get/make_session, response values (§10.33)
+rolang::import::<data_file_system> // tables/charts/stats/models in English (§10.34)
 rolang::import::<uuid>       // make_uuid() (§10.27)
 rolang::import::<map>        // make_map/map_put/map_get/map_keys (§10.28)
 rolang::import::<backend>    // REST servers + microservice clients: create_backend/on_get/listen_on/request_*/reply_* (§10.31)
@@ -1508,6 +1510,73 @@ demo and SPEC §10.31 for the full reference.
 
 ---
 
+### Web requests (the `request` import)
+
+`rolang::import::<request>` is Python's `requests` library in
+English — one import to fetch the web the friendly way (the
+older `http` import's bare `http_get` still works too):
+
+```ro
+rolang::import::<request>
+rolang::import::<quickprt>
+
+stack->main() {
+    request get "https://api.example.com/users" with param "page" "2" with header "Accept" "application/json" with timeout 10 as reply;
+    prt_("status={} ok={}", reply.status_code, reply.ok);
+    let data := reply.json();
+    prt_("first user: {}", data[0].name);
+    request post "https://api.example.com/users" with json "{\"name\": \"Ada\"}" as created;
+    prt_("created status={}", created.status_code);
+  }
+}
+```
+
+Clauses go before `as`, in any order: `with json <expr>` /
+`with text <expr>` (one body; `with json` sends a string as-is,
+serializes anything else, and sets the JSON content type),
+`with header "<name>" <value>` and `with param "<key>" <value>`
+(repeatable — params are URL-encoded for you), and
+`with timeout <seconds>`. Verbs: `get`, `post`, `put`, `patch`,
+`delete`, `head`.
+
+Prefer function calls (they compose)? The Python shape works too,
+and a **session** keeps your headers and timeout on every call:
+
+```ro
+rolang::import::<request>
+rolang::import::<quickprt>
+
+stack->main() {
+    let s := make_session();
+    session_header(s, "Authorization", "Bearer token123");
+    session_timeout(s, 10);
+    let r := session_get(s, "https://api.example.com/me");
+    let p := request_post("https://api.example.com/echo", "hello");
+    prt_("me={} echo={}", r.status_code, p.text);
+  }
+}
+```
+
+Every call returns a **`response`** value (declare it
+`let r: response = ...` if you like):
+
+| Part | Meaning |
+|---|---|
+| `r.status_code` | HTTP status (`404` is a normal reply, not a crash) |
+| `r.ok` | `true` when status < 400 (Python's rule) |
+| `r.text` | the body as text |
+| `r.url` | the final URL after redirects |
+| `r.content_length` | body bytes received |
+| `r.json()` | the body parsed as JSON (bad JSON is `error[parse]`) |
+| `r.header("Name")` / `r.header_or("Name", "fallback")` / `r.has_header("Name")` | response headers, case-insensitive |
+
+Only real transport failures (no server, DNS, timeout) stop the
+program, as `error[network]` — identical in both engines.
+See [`examples/request.ro`](examples/request.ro) for a
+self-running demo (it serves its own backend) and SPEC §10.33.
+
+---
+
 ### Hashing (the `hashit` import)
 
 `rolang::import::<hashit>` is Python's `hashlib` in English —
@@ -1783,6 +1852,67 @@ vector directly. The capture is cached, so reading `.output`
 twice scans once. Needs the `nmap` binary on `PATH`; a missing
 binary is `error[state]`. See [`examples/nmap.ro`](examples/nmap.ro)
 and SPEC §10.32.
+
+---
+
+## Data file system — tables, charts, stats, models, dashboards (`rolang::import::<data_file_system>`)
+
+One English import for the everyday Python data stack: load a
+table, shape it, summarise it, chart it, fit a tiny model and
+ship a dashboard — no library-per-job imports. See
+[`examples/data_file_system.ro`](examples/data_file_system.ro)
+and SPEC §10.34 for the full statement list.
+
+```ro
+rolang::import::<data_file_system>
+rolang::import::<quickprt>
+
+stack->main() {
+    load csv "sales.csv" as sales;              // or: load table "data.json" as sales;
+    prt_("{} rows x {} cols", sales.rows, sales.cols);
+    show sales;                                  // first 10 rows, padded
+
+    average of "revenue" in sales as avg;        // total/minimum/maximum/median also work
+    keep rows of sales where revenue > 60 and region == "north" as big;
+    summarize sales by "region" with total "revenue", average "units" as by_region;
+    show by_region;
+
+    make column "gross" in sales from revenue * 1.1;
+    correlation between "units" and "revenue" in sales as r;
+
+    fit line to sales with x "units" and y "revenue" as model;
+    predict model with x 10 as yhat;
+
+    bar chart sales by "region" and "revenue" to "by_region.svg";
+    scatter chart sales by "units" and "revenue" to "scatter.html";   // .html = hover tooltips
+    make dashboard from sales titled "Harbor Market" saved to "dash.html";
+    save table by_region to "by_region.csv";     // .csv, .tsv or .json
+  }
+}
+```
+
+Things to know:
+
+- Cells are text; a cell is *numeric* when it parses fully as a
+  number. Statistics skip non-numeric cells (NumPy-style);
+  `numbers of "<col>" in t` instead rejects them by name.
+- In `where` / `from` expressions, column names are the
+  variables (`revenue * 1.1`), and `and` / `or` / `not` work
+  alongside `&&` / `||` / `!`. Columns named `and`, `or` or
+  `not` are reserved inside data expressions.
+- `load table "file"` sniffs the format by extension
+  (`.csv`, `.tsv`, `.json`, `.jsonl`, text sniffing otherwise);
+  CSV quoting (commas/newlines inside quotes) works. There is
+  no `.xlsx` loader — convert spreadsheets to CSV first.
+- Charts are self-contained files (720×460 SVG; `.html` adds
+  hover tooltips) and dashboards are single HTML pages with
+  KPI cards, the data table and auto-picked charts — nothing
+  is fetched from a CDN, and interpreted/compiled output is
+  byte-identical.
+- Models are intentionally small: a least-squares line
+  (`fit line … predict …`), a nearest-centroid classifier
+  (`teach classifier … classify …`) and deterministic
+  k-means (`clusters … into k`).
 
 ---
 

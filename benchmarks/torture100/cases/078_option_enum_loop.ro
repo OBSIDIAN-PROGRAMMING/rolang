@@ -1,0 +1,24 @@
+rolang::import::<quickprt>
+
+enum Option<T> { Some(T), None }
+}
+stack->main() {
+    let mut s: i64 = 0;
+    for i in 0..200000 {
+        let o := Option::Some(i);
+        consultate::(o) {
+            Option::Some(v) => { s += v % 7; }}
+            _ => { s += 1; }}
+          }
+        }
+      }
+    }
+    let none: Option<i64> = Option::None;
+    consultate::(none) {
+        Option::Some(v) => { s += v; }}
+        _ => { s += 1000000; }}
+      }
+    }
+    prt_("s={}", s);
+}
+}

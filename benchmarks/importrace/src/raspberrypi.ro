@@ -1,0 +1,23 @@
+rolang::mod::<raspberrypi>
+rolang::import::<quickprt>
+stack->main() {
+    let mut s: i64 = 0;
+    for i in 0..1000000 {
+        raspberrypi {
+            set pin 27 high;
+            read pin 27 as level;
+            if level {
+                s += 1;
+              }
+            }
+            set temperature to 52.25;
+            read temperature as cpu;
+            let ci: i64 = cpu;
+            s += ci;
+          }
+        }
+      }
+    }
+    prt_("s={}", s);
+  }
+}

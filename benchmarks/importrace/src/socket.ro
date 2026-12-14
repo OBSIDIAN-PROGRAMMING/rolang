@@ -1,0 +1,24 @@
+rolang::import::<socket>
+rolang::import::<systemproc>
+stack->main() {
+    arguments as args;
+    let addr := "127.0.0.1:" + args[0];
+    set_server(addr) {
+        accept;
+        let mut done: bool = false;
+        while !done {
+            receive as msg;
+            if msg.len == 0 {
+                done = true;
+              }
+            } else {
+                send msg;
+              }
+            }
+          }
+        }
+        close;
+      }
+    }
+  }
+}

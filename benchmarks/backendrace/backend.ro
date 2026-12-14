@@ -1,0 +1,29 @@
+// backend.ro -- the BackendRace service in RoLang (backend import).
+// Same routes as backend.c. Usage: rolang compile backend.ro -o backend_ro && ./backend_ro
+// (listens on 18081 forever; the race harness kills it when done.)
+rolang::import::<backend>
+rolang::import::<json>
+
+build-> fast() -> void {
+    reply_text(200, "ok");
+  }
+}
+build-> get_user() -> void {
+    let id = request_param("id");
+    reply_json(200, json { "id": id, "name": "user-" + id });
+  }
+}
+build-> echo() -> void {
+    reply_header("Content-Type", "application/json");
+    reply_text(200, request_body());
+  }
+}
+stack->main() {
+    let app = create_backend();
+    on_get(app, "/fast", fast);
+    on_get(app, "/users/:id", get_user);
+    on_post(app, "/echo", echo);
+    add_health_check(app);
+    listen_on(app, 18081);
+  }
+}

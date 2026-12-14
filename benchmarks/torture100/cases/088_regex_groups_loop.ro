@@ -1,0 +1,14 @@
+rolang::import::<quickprt>
+rolang::import::<regex>
+
+stack->main() {
+    let text := "2026-12-11";
+    let mut t: i64 = 0;
+    for i in 0..20000 {
+        let g := regex_groups(text, "([0-9]+)-([0-9]+)-([0-9]+)");
+        t += g[1].len + g[2].len + g[3].len;
+      }
+    }
+    prt_("t={}", t);
+}
+}

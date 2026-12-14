@@ -1,0 +1,26 @@
+rolang::import::<quickprt>
+rolang::import::<thread/multiproc/asyncio>
+build-> work(x: i64) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..x {
+        s += i % 7;
+      }
+    }
+    return s;
+  }
+}
+stack->main() {
+    let mut xs: [i64] = [];
+    for i in 0..8 {
+        xs.push(30000000);
+      }
+    }
+    run work in parallel thread over xs as ys;
+    let mut s: i64 = 0;
+    for y in ys {
+        s += y;
+      }
+    }
+    prt_("s={}", s);
+  }
+}

@@ -1,0 +1,35 @@
+rolang::import::<quickprt>
+rolang::import::<errors>
+rolang::import::<io>
+rolang::import::<systemproc>
+stack->main() -> Result[i64, file] {
+    arguments as args;
+    let content := read_file(args[0])?;
+    let mut s: i64 = 0;
+    let mut cur: i64 = 0;
+    let mut neg: bool = false;
+    for c in content {
+        if c == '-' {
+            neg = true;
+          }
+        } else if c >= '0' && c <= '9' {
+            cur = cur * 10 + (ord(c) - 48);
+          }
+        } else {
+            if neg {
+                s -= cur;
+              }
+            } else {
+                s += cur;
+              }
+            }
+            cur = 0;
+            neg = false;
+          }
+        }
+      }
+    }
+    prt_("s={}", s);
+    return ok(0);
+  }
+}

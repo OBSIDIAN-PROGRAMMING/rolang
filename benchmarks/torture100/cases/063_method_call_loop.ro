@@ -1,0 +1,29 @@
+rolang::import::<quickprt>
+
+class Counter {
+    mut value: i64;
+  }
+}
+build->class Counter {
+    build-> inc(self) {
+        self.value += 1;
+      }
+    }
+    build-> get(self) -> i64 {
+        return self.value;
+      }
+    }
+  }
+}
+
+stack->main() {
+    let c := Counter(0);
+    let mut s: i64 = 0;
+    for i in 0..1000000 {
+        c.inc();
+        s += c.get();
+      }
+    }
+    prt_("s={}", s);
+}
+}

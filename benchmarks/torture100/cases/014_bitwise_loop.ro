@@ -1,0 +1,13 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut x: i64 = 123456789;
+    let mut s: i64 = 0;
+    for i in 0..3000000 {
+        x = ((x << 1) ^ (x >> 3) ^ i) & 1048575;
+        s += x;
+      }
+    }
+    prt_("s={}", s);
+}
+}

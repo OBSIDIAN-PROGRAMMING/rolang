@@ -1,0 +1,14 @@
+rolang::import::<quickprt>
+rolang::import::<map>
+
+stack->main() {
+    let m := make_map();
+    let mut s: i64 = 0;
+    for i in 0..300000 {
+        map_put(m, "key", i);
+        s += map_get_or(m, "key", -1);
+      }
+    }
+    prt_("s={}", s);
+}
+}

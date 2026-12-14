@@ -1,0 +1,8 @@
+rolang::import::<errors>
+stack->main() {
+    for i in 0..200000 {
+        eprt_file("bad {} {}", i, i);
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut s := "";
+    for i in 0..60000 {
+        s = s + "x";
+      }
+    }
+    prt_("len={}", s.len);
+}
+}

@@ -508,6 +508,54 @@ add("http", "get-query-string", httpp(
 add("http", "unreachable-error", httpp(
     '    prt_("{}", http_get("http://127.0.0.1:29998/nope"));'))
 
+# ---------------------------------------------------------------- request
+def rqp(body):
+    return qp(body, 'rolang::import::<request>\n')
+
+add("request", "get-status", rqp(
+    '    let r := request_get("http://127.0.0.1:__PORT__/hello.txt");\n'
+    '    prt_("{} {} {}", r.status_code, r.ok, r.content_length);'),
+    http_server=True)
+add("request", "get-text", rqp(
+    '    let r := request_get("http://127.0.0.1:__PORT__/hello.txt");\n'
+    '    prt_("body={} hasct={}", r.text.trim(), r.header("Content-Type").contains("text/plain"));'),
+    http_server=True)
+add("request", "missing-404", rqp(
+    '    let r := request_get("http://127.0.0.1:__PORT__/missing.txt");\n'
+    '    prt_("{} {} hasloc={}", r.status_code, r.ok, r.has_header("Location"));'),
+    http_server=True)
+add("request", "statement-get", rqp(
+    '    request get "http://127.0.0.1:__PORT__/hello.txt" with timeout 10 as r;\n'
+    '    prt_("{} {}", r.status_code, r.text.trim());'),
+    http_server=True)
+add("request", "statement-params", rqp(
+    '    request get "http://127.0.0.1:__PORT__/hello.txt" with param "x" "1" as r;\n'
+    '    prt_("url-has-x={}", r.url.contains("x=1"));'),
+    http_server=True)
+add("request", "head", rqp(
+    '    let r := request_head("http://127.0.0.1:__PORT__/hello.txt");\n'
+    '    prt_("{} {} len={}", r.status_code, r.ok, r.content_length);'),
+    http_server=True)
+add("request", "post-501", rqp(
+    '    let r := request_post("http://127.0.0.1:__PORT__/hello.txt", "a=1");\n'
+    '    prt_("{} {}", r.status_code, r.ok);'),
+    http_server=True)
+add("request", "statement-post-json", rqp(
+    '    request post "http://127.0.0.1:__PORT__/hello.txt" with json "{\\"a\\": 1}" as r;\n'
+    '    prt_("{}", r.status_code);'),
+    http_server=True)
+add("request", "session", rqp(
+    '    let s := make_session();\n'
+    '    session_header(s, "X-Demo", "ten");\n'
+    '    let r := session_get(s, "http://127.0.0.1:__PORT__/hello.txt");\n'
+    '    prt_("{} {}", r.status_code, r.text.trim());'),
+    http_server=True)
+add("request", "json-error", rqp(
+    '    let r := request_get("http://127.0.0.1:__PORT__/hello.txt");\n'
+    '    let d := r.json();\n'
+    '    prt_("{}", d);'),
+    http_server=True)
+
 # ---------------------------------------------------------------- uuid
 def uup(body):
     return qp(body, 'rolang::import::<uuid>\n')

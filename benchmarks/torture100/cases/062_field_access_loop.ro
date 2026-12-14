@@ -1,0 +1,18 @@
+rolang::import::<quickprt>
+
+class F {
+    mut x: i64;
+    y: i64;
+  }
+}
+stack->main() {
+    let o := F(0, 7);
+    let mut s: i64 = 0;
+    for i in 0..2000000 {
+        o.x += 1;
+        s += o.x + o.y;
+      }
+    }
+    prt_("s={}", s);
+}
+}

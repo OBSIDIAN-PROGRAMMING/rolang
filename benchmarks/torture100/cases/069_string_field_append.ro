@@ -1,0 +1,15 @@
+rolang::import::<quickprt>
+
+class Bag {
+    mut label: string;
+  }
+}
+stack->main() {
+    let b := Bag("x");
+    for i in 0..300000 {
+        b.label += "y";
+      }
+    }
+    prt_("len={}", b.label.len);
+}
+}

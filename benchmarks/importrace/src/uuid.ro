@@ -1,0 +1,18 @@
+rolang::import::<quickprt>
+rolang::import::<uuid>
+stack->main() {
+    let mut t: i64 = 0;
+    let mut v: i64 = 0;
+    for i in 0..1000000 {
+        let u := make_uuid();
+        if u[14] == '4' { t++; }
+        }
+        let c := u[19];
+        if c == '8' || c == '9' || c == 'a' || c == 'b' { v++; }
+        }
+        t += u.len;
+      }
+    }
+    prt_("t={} v={}", t, v);
+  }
+}

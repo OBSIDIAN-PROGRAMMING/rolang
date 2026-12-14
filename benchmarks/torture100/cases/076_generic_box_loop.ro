@@ -1,0 +1,24 @@
+rolang::import::<quickprt>
+
+class Box<T> { mut value: T; }}
+build->class Box {
+    build-> get(self) -> T { return self.value; }}
+  }
+}
+
+stack->main() {
+    let b := Box(7);
+    let s2 := Box("hello");
+    let mut t: i64 = 0;
+    for i in 0..200000 {
+        t += b.get();
+      }
+    }
+    let mut u: i64 = 0;
+    for i in 0..100000 {
+        u += s2.get().len;
+      }
+    }
+    prt_("t={} u={}", t, u);
+}
+}

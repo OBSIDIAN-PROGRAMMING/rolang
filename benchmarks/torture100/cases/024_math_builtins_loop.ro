@@ -1,0 +1,14 @@
+rolang::import::<quickprt>
+
+stack->main() {
+    let mut sf: f64 = 0.0;
+    let mut si: i64 = 0;
+    for i in 0..1000000 {
+        let x: f64 = (i % 1000) * 0.37 - 100.0;
+        sf += floor(x) + ceil(x);
+        si += abs(i - 500000) + min(i, 999999) + max(i, 3);
+      }
+    }
+    prt_("sf={:.2} si={}", sf, si);
+}
+}

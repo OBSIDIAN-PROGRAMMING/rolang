@@ -1,0 +1,15 @@
+rolang::import::<quickprt>
+rolang::import::<request>
+rolang::import::<systemproc>
+stack->main() {
+    arguments as args;
+    let url := "http://127.0.0.1:" + args[0] + "/";
+    let mut t: i64 = 0;
+    for i in 0..6000 {
+        let r := request_get(url);
+        t += r.content_length;
+      }
+    }
+    prt_("t={}", t);
+  }
+}

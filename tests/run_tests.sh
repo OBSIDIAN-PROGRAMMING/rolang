@@ -2720,7 +2720,7 @@ stack->main() {
     prt_("in {} {} {}", in_subnet("10.1.2.3", "10.0.0.0/8"), in_subnet("11.1.1.1", "10.0.0.0/8"), in_subnet("10.0.0.5", "::/0"));
     prt_("private {} {} {}", ip_is_private("192.168.0.1"), ip_is_private("8.8.8.8"), ip_is_private("::1"));
     prt_("version {} {} {}", ip_version("1.2.3.4"), ip_version("::1"), ip_version("nope"));
-    prt_("iface lo {}", network_interfaces().contains("lo"));
+    prt_("iface lo {}", network_interfaces().contains("lo") || network_interfaces().contains("lo0"));
     prt_("pcap {} {} {:.1}", capture_packets("$TMP/capture.pcap"), capture_bytes("$TMP/capture.pcap"), capture_duration("$TMP/capture.pcap"));
     prt_("protos {}", capture_protocols("$TMP/capture.pcap"));
     netty resolve "localhost" as addrs;

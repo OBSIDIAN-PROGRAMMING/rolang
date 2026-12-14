@@ -452,6 +452,23 @@ static int g_catch_parse;
 static int g_catch_mode;
 static const char *g_diag_suggestion;   /* consumed by the next diag */
 
+/* Backend handler recovery: when a handler traps (fatal language or
+   SQL error inside a connection handler), die helpers call this
+   instead of exiting: it records the error and longjmps to the
+   guard set by backend_invoke, which replies 500 and keeps serving.
+   A no-op (returns 0) whenever no handler guard is active. */
+static int handler_guard_hit(const char *kind, const char *msg, int code) {
+    if (!g_diag_trap) return 0;
+    g_diag_trap_code = code;
+    g_diag_trap_line = 0;
+    g_diag_trap_col = 0;
+    snprintf(g_diag_trap_msg, sizeof g_diag_trap_msg, "error[%s]: %s",
+             kind ? kind : "unknown", msg ? msg : "");
+    g_diag_suggestion = NULL;
+    longjmp(*g_diag_trap, 1);
+    return 0;
+}
+
 /* Source-line cache: filename -> array of line strings (no newlines). */
 typedef struct {
     char *name;
@@ -12089,7 +12106,8 @@ static Value eval_io_call(Expr *e, Frame *fr) {
 static _Noreturn void regex_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "parse") == 0 ? 6 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 typedef struct {
@@ -12282,7 +12300,8 @@ static Value eval_uuid_call(Expr *e, Frame *fr) {
 static _Noreturn void comp_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "parse") == 0 ? 6 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 typedef struct {
@@ -12431,7 +12450,8 @@ static Value eval_compress_call(Expr *e, Frame *fr) {
 static _Noreturn void http_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "network") == 0 ? 8 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 typedef struct {
@@ -12588,7 +12608,8 @@ static void req_kv_add(ReqKV **arr, int *n, int *cap, const char *name, const ch
 static _Noreturn void req_die(const char *kind, const char *msg) {
     const ErrKind *ek = find_error_kind(kind);
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(ek ? ek->code : 1);
+        handler_guard_hit(kind, msg, ek ? ek->code : 1);
+exit(ek ? ek->code : 1);
 }
 
 static ReqSession *req_session_from_value(const Value *v, const char *fname, int line) {
@@ -12910,7 +12931,8 @@ static Value eval_request_call(Expr *e, Frame *fr) {
 static _Noreturn void netty_die(const char *kind, const char *msg) {
     const ErrKind *ek = find_error_kind(kind);
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(ek ? ek->code : 1);
+        handler_guard_hit(kind, msg, ek ? ek->code : 1);
+exit(ek ? ek->code : 1);
 }
 
 static int netty_cmp_str(const void *a, const void *b) {
@@ -13876,11 +13898,17 @@ static char *netty_banner(const char *host, int64_t port, int64_t timeout_ms) {
     for (struct addrinfo *ai = res; ai && !out; ai = ai->ai_next) {
         int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
         if (fd < 0) continue;
+#ifdef _WIN32
+        DWORD tv_ms = (DWORD)timeout_ms;
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv_ms, sizeof tv_ms);
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv_ms, sizeof tv_ms);
+#else
         struct timeval tv;
         tv.tv_sec = (long)(timeout_ms / 1000);
         tv.tv_usec = (long)((timeout_ms % 1000) * 1000);
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+#endif
         if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) {
             char buf[4097];
             ssize_t n = recv(fd, buf, sizeof buf - 1, 0);
@@ -14300,7 +14328,8 @@ static Value eval_netty_call(Expr *e, Frame *fr) {
 static _Noreturn void backend_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "network") == 0 ? 8 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 typedef struct { char *key; char *val; } BackendKV;
@@ -14502,12 +14531,36 @@ static int be_pattern_match(const char *pat, const char *path, BackendKVs *param
     }
 }
 
+static void handler_rollback_sql(void);
+static void handler_unwind_locks(void);
+
 static void backend_invoke(Value *handler, int line) {
     if (handler->type == VT_CLOSURE && handler->cl) {
         pthread_mutex_lock(&g_backend_handler_lock);
-        Value r = call_closure_ex(handler->cl, NULL, 0, line, NULL, 0);
-        val_free(&r);
-        pthread_mutex_unlock(&g_backend_handler_lock);
+        jmp_buf jb;
+        jmp_buf *prev_trap = g_diag_trap;
+        g_diag_trap = &jb;
+        if (setjmp(jb) == 0) {
+            Value r = call_closure_ex(handler->cl, NULL, 0, line, NULL, 0);
+            val_free(&r);
+            g_diag_trap = prev_trap;
+            pthread_mutex_unlock(&g_backend_handler_lock);
+        } else {
+            /* Handler hit a fatal language/SQL error: the trap already
+             * captured it (diag_at longjmps instead of exiting while
+             * the guard is set). Unwind locks, roll back any open SQL
+             * transaction, answer 500 if nothing was replied yet, and
+             * keep serving. Scope/frame allocations skipped by the
+             * longjmp leak by design (bounded, per-fatal only). */
+            g_diag_trap = prev_trap;
+            handler_unwind_locks();
+            handler_rollback_sql();
+            fprintf(stderr, "%s\n", g_diag_trap_msg);
+            fflush(stderr);
+            if (g_be_cur && g_be_cur->active && !g_be_cur->replied)
+                be_reply_error(g_be_cur, 500, "internal error");
+            pthread_mutex_unlock(&g_backend_handler_lock);
+        }
     }
 }
 
@@ -14730,13 +14783,19 @@ static void *backend_conn_main(void *argp) {
     Backend *be = arg->be;
     BackendConn conn;
     conn.fd = arg->fd; conn.pos = 0; conn.len = 0;
+#ifdef _WIN32
+    DWORD tv_ms = 30000;
+    setsockopt(arg->fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv_ms, sizeof tv_ms);
+    setsockopt(arg->fd, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv_ms, sizeof tv_ms);
+#else
     struct timeval tv;
     tv.tv_sec = 30; tv.tv_usec = 0;
     setsockopt(arg->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     setsockopt(arg->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+#endif
     {
         int one = 1;
-        setsockopt(arg->fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+        setsockopt(arg->fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
     }
     for (;;) {
         BackendReq req;
@@ -14939,7 +14998,7 @@ static void backend_serve(Backend *be, int64_t port, int64_t max_requests, int l
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) backend_die("network", "could not create a socket for the backend server");
     int one = 1;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof addr);
     addr.sin_family = AF_INET;
@@ -15314,7 +15373,8 @@ static Value eval_backend_call(Expr *e, Frame *fr) {
 static _Noreturn void backend_die(const char *kind, const char *msg) {
     (void)kind; (void)msg;
     fprintf(stderr, "error[state]: the backend import is not supported on Windows yet\n");
-    exit(10);
+        handler_guard_hit("state", "the backend import is not supported on Windows yet", 10);
+exit(10);
 }
 static Value eval_backend_call(Expr *e, Frame *fr) {
     (void)e; (void)fr;
@@ -15328,7 +15388,8 @@ static Value eval_backend_call(Expr *e, Frame *fr) {
 static _Noreturn void map_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "range") == 0 ? 5 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 static uint64_t map_hash_str(const char *s) {
@@ -16148,7 +16209,8 @@ static _Noreturn void sock_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "network") == 0 ? 8 :
                strcmp(kind, "timeout") == 0 ? 14 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 static void sock_die_errno(const char *kind, const char *prefix) {
@@ -16268,7 +16330,7 @@ static void sock_init(SockRt *rt, Stmt *s, const char *addr_override) {
         int fd = socket(rt->addr.ss_family, rt->udp ? SOCK_DGRAM : SOCK_STREAM, 0);
         if (fd < 0) sock_die_errno("network", "could not create socket");
         int one = 1;
-        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const void *)&one, sizeof one);
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);
         if (bind(fd, (struct sockaddr *)&rt->addr, rt->addrlen) != 0) {
             char buf[512];
             snprintf(buf, sizeof buf, "could not listen on %s: %s",
@@ -16437,8 +16499,14 @@ static void sock_set_timeout(SockRt *rt, int64_t secs) {
     int fds[3] = { rt->listen_fd, rt->conn_fd, rt->fd };
     for (int i = 0; i < 3; i++) {
         if (fds[i] >= 0) {
+#ifdef _WIN32
+            DWORD tv_ms = (DWORD)(secs * 1000);
+            setsockopt(fds[i], SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv_ms, sizeof tv_ms);
+            setsockopt(fds[i], SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv_ms, sizeof tv_ms);
+#else
             setsockopt(fds[i], SOL_SOCKET, SO_RCVTIMEO, (const void *)&tv, sizeof tv);
             setsockopt(fds[i], SOL_SOCKET, SO_SNDTIMEO, (const void *)&tv, sizeof tv);
+#endif
         }
     }
 }
@@ -16485,7 +16553,8 @@ static _Thread_local EspRt *g_cur_esp;
 static _Noreturn void esp_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "range") == 0 ? 5 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 static void esp_reset(EspRt *r) {
@@ -16568,7 +16637,8 @@ static char *g_fs_path;
 static _Noreturn void fs_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "file") == 0 ? 2 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 static void fs_open_for(const char *path, const char *mode, const char *verb) {
@@ -16712,7 +16782,8 @@ enum { DATA_BOX_TABLE = 0, DATA_BOX_REGRESSION = 1, DATA_BOX_CLASSIFIER = 2 };
 static _Noreturn void data_die(const char *kind, const char *msg) {
     const ErrKind *ek = find_error_kind(kind);
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(ek ? ek->code : 10);
+        handler_guard_hit(kind, msg, ek ? ek->code : 10);
+exit(ek ? ek->code : 10);
 }
 static _Noreturn void data_fail(const char *kind, const char *fmt, ...) {
     char buf[1024];
@@ -18469,7 +18540,8 @@ static void ai_defaults(void) {
 static _Noreturn void ai_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "network") == 0 ? 8 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 static void ai_json_escape(StrBuf *sb, const char *s) {
@@ -18947,6 +19019,9 @@ typedef struct {
     int (*p_bind_double)(void *, int, double);
     int (*p_bind_null)(void *, int);
     const char *(*p_errmsg)(void *);
+    int (*p_exec)(void *, const char *, void *, void *, char **);
+    int (*p_get_autocommit)(void *);
+    void (*p_free)(void *);
 } SqlApi;
 
 static SqlApi g_sql;
@@ -18956,7 +19031,8 @@ static int g_sql_tried;
 static _Noreturn void sql_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "file") == 0 ? 2 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 static void sql_die_err(void) {
@@ -18997,6 +19073,9 @@ static void sql_load(void) {
     SQL_SYM(p_bind_double, "sqlite3_bind_double");
     SQL_SYM(p_bind_null, "sqlite3_bind_null");
     SQL_SYM(p_errmsg, "sqlite3_errmsg");
+    SQL_SYM(p_exec, "sqlite3_exec");
+    SQL_SYM(p_get_autocommit, "sqlite3_get_autocommit");
+    SQL_SYM(p_free, "sqlite3_free");
 #undef SQL_SYM
 }
 
@@ -19012,6 +19091,14 @@ static void *sql_prepare(const char *sql) {
     if (g_sql.p_prepare(g_sqldb, sql, -1, &stmt, NULL) != 0 || !stmt)
         sql_die_err();
     return stmt;
+}
+
+static void handler_rollback_sql(void) {
+    if (g_sqldb && g_sql.p_get_autocommit && !g_sql.p_get_autocommit(g_sqldb)) {
+        char *err = NULL;
+        (void)g_sql.p_exec(g_sqldb, "ROLLBACK", NULL, NULL, &err);
+        if (err) g_sql.p_free(err);
+    }
 }
 
 static void sql_exec_raw(const char *sql) {
@@ -19134,7 +19221,8 @@ static char *g_code_current;
 
 static _Noreturn void code_die_msg(const char *msg) {
     fprintf(stderr, "error[state]: %s\n", msg);
-    exit(10);
+        handler_guard_hit("state", msg, 10);
+exit(10);
 }
 
 static int code_decode_status(int rc) {
@@ -19516,7 +19604,8 @@ static pthread_mutex_t g_hash_lock = PTHREAD_MUTEX_INITIALIZER;
 static _Noreturn void hash_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "file") == 0 ? 2 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 static void hash_load(void) {
@@ -19924,7 +20013,8 @@ typedef struct {
 
 static _Noreturn void json_parse_die(JsonParse *p, const char *detail) {
     fprintf(stderr, "error[parse]: invalid JSON at position %zu: %s\n", p->pos, detail);
-    exit(6);
+        { char _gm[640]; snprintf(_gm, sizeof _gm, "invalid JSON at position %zu: %s", p->pos, detail); handler_guard_hit("parse", _gm, 6); }
+exit(6);
 }
 
 static void json_skip_ws(JsonParse *p) {
@@ -20267,7 +20357,8 @@ static _Noreturn void json_die_code(int code, const char *kind, const char *fmt,
     vsnprintf(msg, sizeof msg, fmt, ap);
     va_end(ap);
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 static _Noreturn void json_die_type(const char *expected, JsonVal *j, int line) {
@@ -20465,7 +20556,8 @@ static int flip_operand_kind(int op) {
 static _Noreturn void flip_die(const char *kind, const char *msg) {
     int code = strcmp(kind, "range") == 0 ? 5 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 static char *flip_fmt(const char *fmt, ...) {
@@ -20947,7 +21039,8 @@ static _Noreturn void conc_die(const char *kind, const char *msg) {
                strcmp(kind, "type") == 0 ? 4 :
                strcmp(kind, "range") == 0 ? 5 : 10;
     fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    exit(code);
+        handler_guard_hit(kind, msg, code);
+exit(code);
 }
 
 static void *conc_box_alloc(size_t size) {
@@ -21546,18 +21639,40 @@ static ArrObj *conc_parallel_values(int kind, const char *fn_name, Value *elems,
 }
 
 /* Lock helpers (messages mirror emit.c). */
+static _Thread_local ConcLock *g_held_locks[64];
+static _Thread_local int g_held_lock_count = 0;
+
 static void conc_lock_op(ConcLock *l) {
     pthread_mutex_lock(&l->mu);
     l->owner = pthread_self();
     l->owner_valid = 1;
+    if (g_held_lock_count < 64) g_held_locks[g_held_lock_count++] = l;
 }
 static void conc_unlock_op(ConcLock *l) {
     if (!l->owner_valid)
         conc_die("state", "cannot unlock a lock that is not locked");
     if (!pthread_equal(l->owner, pthread_self()))
         conc_die("state", "cannot unlock a lock held by another thread");
+    for (int i = g_held_lock_count - 1; i >= 0; i--) {
+        if (g_held_locks[i] == l) {
+            g_held_locks[i] = g_held_locks[--g_held_lock_count];
+            break;
+        }
+    }
     l->owner_valid = 0;
     pthread_mutex_unlock(&l->mu);
+}
+
+/* Release every lock this thread still holds (handler fatal recovery:
+   a handler that dies holding a lock must not wedge the next request). */
+static void handler_unwind_locks(void) {
+    while (g_held_lock_count > 0) {
+        ConcLock *l = g_held_locks[--g_held_lock_count];
+        if (l->owner_valid && pthread_equal(l->owner, pthread_self())) {
+            l->owner_valid = 0;
+            pthread_mutex_unlock(&l->mu);
+        }
+    }
 }
 static void conc_check_owner(ConcLock *l, const char *ctx) {
     if (!l->owner_valid || !pthread_equal(l->owner, pthread_self())) {
@@ -21727,7 +21842,8 @@ static int64_t time_clock_ns(clockid_t id) {
 static _Noreturn void time_die_parse(const char *fmt, const char *text) {
     fprintf(stderr, "error[parse]: could not parse \"%s\" with format \"%s\"\n",
             text ? text : "", fmt ? fmt : "");
-    exit(6);
+        { char _gm[640]; snprintf(_gm, sizeof _gm, "could not parse \"%s\" with format \"%s\"", text ? text : "", fmt ? fmt : ""); handler_guard_hit("parse", _gm, 6); }
+exit(6);
 }
 static char *time_format_text(const char *fmt, double t, int utc, int use_now) {
     time_t tt = use_now ? time(NULL) : (time_t)t;

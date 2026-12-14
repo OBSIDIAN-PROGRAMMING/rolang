@@ -36,10 +36,11 @@ jobs:
 
       - name: Install RoStudio (release binary)
         run: |
-          curl -fsSL "https://github.com/Rolang-Programmimg/rostudio/releases/download/v0.42.0/rostudio-0.42.0-linux-x86_64.tar.gz" -o /tmp/rostudio.tar.gz
+          ver=$(curl -fsSL https://api.github.com/repos/Rolang-Programmimg/rostudio/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
+          curl -fsSL "https://github.com/Rolang-Programmimg/rostudio/releases/download/${ver}/rostudio-${ver#v}-linux-x86_64.tar.gz" -o /tmp/rostudio.tar.gz
           tar -xzf /tmp/rostudio.tar.gz -C /tmp
           install -d /usr/local/bin
-          install -m0755 /tmp/rostudio-0.42.0-linux-x86_64/bin/rostudio /usr/local/bin/rostudio
+          install -m0755 "$(find /tmp -maxdepth 3 -path '*bin/rostudio' -type f | head -1)" /usr/local/bin/rostudio
           rostudio --version
 
       - name: RoStudio sweep (100 per import/mod)

@@ -100,6 +100,9 @@
 #if defined(__linux__)
 #include <netpacket/packet.h>
 #endif
+#if defined(__APPLE__)
+#include <net/if_dl.h>
+#endif
 #endif
 
 #ifdef _WIN32

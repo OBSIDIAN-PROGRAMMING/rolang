@@ -5580,6 +5580,52 @@ else
     bad "F: install.sh and PKGBUILD parse"
 fi
 
+# --- interpreter hardening regressions ---------------------------------------
+# Parser nesting guard: 5000-deep parentheses must be a clean parse
+# error, not a crash (previously segfaulted the process).
+{
+    printf 'rolang::import::<quickprt>\nstack->main() {\n    let x := '
+    for _ in $(seq 1 5000); do printf '('; done
+    printf '1'
+    for _ in $(seq 1 5000); do printf ')'; done
+    printf ';\n    prt_("{}", x);\n  }\n}\n'
+} > "$TMP/deepnest.ro"
+expect_error "expression nesting over 1000 levels is a clean parse error" "$TMP/deepnest.ro" "too deeply"
+
+{
+    printf 'rolang::import::<quickprt>\nstack->main() {\n    let x := '
+    for _ in $(seq 1 500); do printf '('; done
+    printf '1'
+    for _ in $(seq 1 500); do printf ')'; done
+    printf ';\n    prt_("{}", x);\n  }\n}\n'
+} > "$TMP/nestok.ro"
+printf '1\n' > "$TMP/nestok.expected"
+expect_run "moderate expression nesting (500) still runs" "$TMP/nestok.ro" "$TMP/nestok.expected"
+
+# Signed overflow wraps (SPEC: two's-complement wrap, both engines);
+# INT64_MIN / -1 wraps instead of trapping; shifts mask count mod 64.
+cat > "$TMP/wrap.ro" <<'EOF2'
+rolang::import::<quickprt>
+stack->main() {
+    let big: i64 = 9223372036854775807;
+    let small: i64 = -9223372036854775807 - 1;
+    prt_("wrap={}", big + 1);
+    prt_("div={} mod={}", small / -1, small % -1);
+    prt_("neg={}", -small);
+    prt_("shl={}", 1 << 100);
+    prt_("shr={}", 8 >> -1);
+  }
+}
+EOF2
+cat > "$TMP/wrap.expected" <<'EOF2'
+wrap=-9223372036854775808
+div=-9223372036854775808 mod=0
+neg=-9223372036854775808
+shl=68719476736
+shr=0
+EOF2
+expect_run "i64 overflow wraps, INT64_MIN div wraps, shift counts mask mod 64" "$TMP/wrap.ro" "$TMP/wrap.expected"
+
 # --- summary ------------------------------------------------------------------
 echo
 if [ "$failures" = 0 ]; then

@@ -12406,11 +12406,13 @@ static uint64_t g_ninja_seen[1024];
 static int g_ninja_seen_pos;
 static pthread_mutex_t g_ninja_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-static _Noreturn void ninja_die(const char *kind, const char *msg) {
-    const ErrKind *ek = find_error_kind(kind);
-    fprintf(stderr, "error[%s]: %s\n", kind, msg);
-    handler_guard_hit(kind, msg, ek ? ek->code : 1);
-    exit(ek ? ek->code : 1);
+/* Never-fail policy (SPEC 10.36): ninja_crypt never terminates the
+ * program. Authentication problems warn on stderr and the data
+ * passes through unchanged (framed text is delivered as-is), so a
+ * wrong passphrase or tampered frame can never crash a program. */
+static void ninja_warn(const char *msg) {
+    fprintf(stderr, "ninja_crypt: warning: %s\n", msg);
+    fflush(stderr);
 }
 
 static void ninja_random(unsigned char *buf, size_t len) {
@@ -12449,8 +12451,7 @@ static int ninja_key_from_hex(const char *s, unsigned char out[32]) {
 }
 
 static void ninja_activate(const char *pass) {
-    if (g_ninja_on)
-        ninja_die("state", "ninja_crypt is already active (call no_ninja() before go_ninja() again)");
+    if (g_ninja_on) return;   /* already active: no-op, key unchanged */
     const char *secret = (pass && *pass) ? pass : NULL;
     const char *envk = getenv("NINJA_CRYPT_KEY");
     unsigned char key[32];
@@ -12475,8 +12476,7 @@ static void ninja_activate(const char *pass) {
 }
 
 static void ninja_deactivate(void) {
-    if (!g_ninja_on)
-        ninja_die("state", "ninja_crypt is not active (no_ninja() without go_ninja())");
+    if (!g_ninja_on) return;   /* already off: no-op */
     volatile unsigned char *p = g_ninja_key;
     for (int i = 0; i < 32; i++) p[i] = 0;
     pthread_mutex_lock(&g_ninja_mutex);
@@ -12559,7 +12559,8 @@ static int ninja_unframe(const char *text, size_t len, unsigned char **out,
 
 /* filesys at-rest format: one frame per line. Unframe every
  * NINJA1:-prefixed line and concatenate; other lines pass through.
- * Dies on authentication failure. Input is NUL-terminated text. */
+ * A line that fails authentication passes through unchanged (with a
+ * warning). Input is NUL-terminated text. */
 static char *ninja_unframe_lines(const char *data) {
     StrBuf sb = {0};
     const char *p = data;
@@ -12568,10 +12569,13 @@ static char *ninja_unframe_lines(const char *data) {
         size_t linelen = nl ? (size_t)(nl - p) : strlen(p);
         if (ninja_is_framed(p, linelen)) {
             unsigned char *pt; size_t ptlen; int was;
-            if (ninja_unframe(p, linelen, &pt, &ptlen, &was) != 0)
-                ninja_die("state", "ninja_crypt: authentication failed (wrong key or tampered data)");
-            sb_putn(&sb, (const char *)pt, ptlen);
-            free(pt);
+            if (ninja_unframe(p, linelen, &pt, &ptlen, &was) == 0) {
+                sb_putn(&sb, (const char *)pt, ptlen);
+                free(pt);
+            } else {
+                ninja_warn("authentication failed (wrong key or tampered data); passing framed line through unchanged");
+                sb_putn(&sb, p, linelen);
+            }
         } else {
             sb_putn(&sb, p, linelen);
         }
@@ -12593,28 +12597,26 @@ static Value eval_ninja_call(Expr *e, Frame *fr) {
     char *s = xstrdup(io_string_arg(&a, e->name, e->line));
     val_free(&a);
     if (strcmp(e->name, "ninja_encrypt") == 0) {
-        if (!g_ninja_on) {
-            free(s);
-            ninja_die("state", "ninja_crypt is not active (call go_ninja() in stack->main() first)");
-        }
+        if (!g_ninja_on) return val_string_take(s);   /* off: unchanged */
         size_t fl;
         char *f = ninja_frame((const unsigned char *)s, strlen(s), &fl);
         free(s);
         return val_string_take(f);
     }
-    /* ninja_decrypt: strict - input must be framed ninja data */
-    if (!g_ninja_on) {
-        free(s);
-        ninja_die("state", "ninja_crypt is not active (call go_ninja() in stack->main() first)");
-    }
+    /* ninja_decrypt: framed data unwraps when active; anything else
+     * (inactive, plaintext, wrong key, replay) passes through
+     * unchanged - authentication problems get a stderr warning. */
+    if (!g_ninja_on) return val_string_take(s);
     unsigned char *out; size_t outlen; int was;
     int rc = ninja_unframe(s, strlen(s), &out, &outlen, &was);
-    free(s);
     if (rc != 0) {
-        if (!was) ninja_die("parse", "ninja_decrypt: value is not ninja_crypt data (missing NINJA1: frame)");
-        if (rc == -2) ninja_die("state", "ninja_crypt: replayed message rejected");
-        ninja_die("state", "ninja_crypt: authentication failed (wrong key or tampered data)");
+        if (was && rc == -2)
+            ninja_warn("replayed message rejected; passing framed data through unchanged");
+        else if (was)
+            ninja_warn("authentication failed (wrong key or tampered data); passing framed data through unchanged");
+        return val_string_take(s);
     }
+    free(s);
     char *r = xstrndup((const char *)out, outlen);
     free(out);
     return val_string_take(r);
@@ -12684,8 +12686,8 @@ static Value eval_io_call(Expr *e, Frame *fr) {
                     free(buf);
                     return make_ok_result(val_string_take((char *)pt));
                 }
-                free(buf);
-                return make_err_result("state", xstrdup("ninja_crypt: authentication failed (wrong key or tampered data)"));
+                ninja_warn("authentication failed (wrong key or tampered data); passing framed data through unchanged");
+                return make_ok_result(val_string_take(buf));
             }
             return make_ok_result(val_string_take(buf));
         }
@@ -12709,8 +12711,8 @@ static Value eval_io_call(Expr *e, Frame *fr) {
                 free(sb.buf);
                 return make_ok_result(val_string_take((char *)pt));
             }
-            free(sb.buf);
-            return make_err_result("state", xstrdup("ninja_crypt: authentication failed (wrong key or tampered data)"));
+            ninja_warn("authentication failed (wrong key or tampered data); passing framed data through unchanged");
+            return make_ok_result(val_string_take(sb.buf));
         }
         return make_ok_result(val_string_take(sb.buf));
     }
@@ -13246,7 +13248,7 @@ static long http_fetch(const char *url, const char *post_data, StrBuf *body) {
             body->len = ptlen;
             body->cap = ptlen + 1;
         } else {
-            http_die("state", "ninja_crypt: authentication failed (wrong key or tampered data)");
+            ninja_warn("authentication failed (wrong key or tampered data); passing framed response through unchanged");
         }
     }
     free(framed_post);
@@ -13526,7 +13528,7 @@ static RespBox *request_perform(const char *method, const char *url, const char 
             free(r->text);
             r->text = (char *)pt;
         } else {
-            req_die("state", "ninja_crypt: authentication failed (wrong key or tampered data)");
+            ninja_warn("authentication failed (wrong key or tampered data); passing framed response through unchanged");
         }
     }
     free(framed_body);
@@ -15620,10 +15622,7 @@ static void *backend_conn_main(void *argp) {
                     req.body = body.buf;
                     req.body_len = body.len;
                 } else {
-                    be_reply_error(&req, 400, "ninja_crypt: authentication failed");
-                    req.force_close = 1;
-                    free(target); free(version);
-                    goto respond;
+                    ninja_warn("authentication failed (wrong key or tampered data); passing framed body to handler unchanged");
                 }
             }
             if (body_err == 2) {
@@ -17245,8 +17244,8 @@ static char *sock_recv_str(SockRt *rt) {
             free(buf);
             return (char *)pt;
         }
-        free(buf);
-        ninja_die("state", "ninja_crypt: authentication failed (wrong key or tampered data)");
+        ninja_warn("authentication failed (wrong key or tampered data); passing framed message through unchanged");
+        return buf;
     }
     return buf;
 }
@@ -34131,24 +34130,8 @@ static void ninja_validate_markers(Program *prog) {
             ninja_walk(fn->body, fn->name, is_main, 0);
         }
     }
-    if (prog->imported_ninja_crypt) {
-        if (!main_fn) {
-            g_ccur_file = NULL;
-            catch_fail_atc(1, 1, 0,
-                "rolang::mod::<ninja_crypt> but no stack->main() found "
-                "(every RoLang program needs: stack->main() { go_ninja(); ... })");
-        } else if (main_fn->body && main_fn->body->kind == ST_BLOCK) {
-            int ngon = 0;
-            for (int i = 0; i < main_fn->body->count; i++)
-                if (main_fn->body->stmts[i]->kind == ST_NINJA_ON) ngon++;
-            if (ngon == 0) {
-                g_ccur_file = main_fn->file;
-                catch_fail_atc(1, main_fn->line, 0,
-                    "the ninja_crypt mod is present but stack->main() never calls go_ninja() "
-                    "(add go_ninja(); as a statement in stack->main())");
-            }
-        }
-    }
+    /* Importing the mod without go_ninja() is allowed (never-fail):
+     * traffic simply stays plaintext until something activates it. */
     g_ccur_file = NULL;
 }
 

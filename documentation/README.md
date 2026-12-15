@@ -3,7 +3,7 @@
 Start with **[The RoLang Book](The_RoLang_Book.md)** — a complete,
 illustrated tour of the language built from the runnable programs
 in [`../examples/`](../examples): core syntax, all twenty-eight imports,
-all seven mods, the all-in-one megaproject, and how RoLang stays
+all eight mods, the all-in-one megaproject, and how RoLang stays
 fast. Every example program is reprinted in full in its appendix.
 
 The rest of the documentation set:

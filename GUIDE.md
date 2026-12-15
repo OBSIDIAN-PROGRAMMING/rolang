@@ -1996,6 +1996,45 @@ Things to know:
 
 ---
 
+## Ninja crypt — encrypted traffic (`rolang::mod::<ninja_crypt>`)
+
+`rolang::mod::<ninja_crypt>` (alias `ninja`) encrypts
+everything your program sends — backend HTTP replies,
+http/request client bodies, socket messages, and files it
+writes through io/filesys — as ChaCha20-Poly1305 `NINJA1:`
+frames. Turn it on in main, optionally off again:
+
+```ro
+rolang::mod::<ninja_crypt>
+rolang::import::<quickprt>
+
+stack->main() {
+    go_ninja("correct horse battery staple");
+    prt_("{}", ninja_encrypt("hello"));
+    no_ninja();
+    prt_("{}", ninja_on());
+  }
+}
+```
+
+- `go_ninja(passphrase)` derives the key with PBKDF2; without
+  an argument it uses `$NINJA_CRYPT_KEY` (64 hex characters
+  are the raw 32-byte key) or an ephemeral per-process key —
+  peers cannot decrypt ephemeral traffic, so set the variable
+  or pass a passphrase to talk to other programs.
+- `ninja_encrypt(s)`, `ninja_decrypt(s)` and `ninja_on()` work
+  in any function; while ninja is off they return their input
+  unchanged.
+- **Never-fail:** a frame that fails authentication (wrong
+  key, tampered data, replayed counter) passes through
+  unchanged with a one-line `ninja_crypt: warning:` on
+  stderr. Nothing here terminates your program — check for
+  the `NINJA1:` prefix if you need the guarantee.
+
+See SPEC §10.36 for the full list of what is protected.
+
+---
+
 ## 10a. Enums and `consultate::`
 
 Enums (1.0) model a value that is one of several named variants,

@@ -1,6 +1,6 @@
 # The RoLang Book
 
-### Learn RoLang by running it: core syntax, twenty-eight imports, seven mods, and one very large program
+### Learn RoLang by running it: core syntax, twenty-eight imports, eight mods, and one very large program
 
 *RoLang 1.9.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
@@ -19,7 +19,7 @@ is one `rolang run` away.
 1. Work through Chapters 1–3 for the core language.
 2. Skim Chapter 4's import map, then read the sections for the
    imports you need — each one ends with a tiny program to try.
-3. Chapter 5 covers the seven mods (devices, foreign code, colors and web pages).
+3. Chapter 5 covers the eight mods (devices, foreign code, colors, web pages and encryption).
 4. Chapter 6 walks the megaproject: one program using everything.
 5. Chapter 7 shows how RoLang stays fast and honest — the same
    checker guards both engines, and 3,100+ generated checks (100 per
@@ -989,10 +989,10 @@ Every nmap flag works (`-sV`, `-p 80,443`, `--top-ports 100`,
 `execvp` with no shell. A missing binary is `error[state]`.
 See `examples/nmap.ro` and SPEC §10.32.
 
-## Chapter 5 — The seven mods
+## Chapter 5 — The eight mods
 
 Mods are broader than imports: `rolang::mod::<name>`. Exactly
-seven exist.
+eight exist.
 
 ### 5.1 `esp32` — device blocks in English
 
@@ -1356,12 +1356,44 @@ RoStudio the **Web Dev** button (Ctrl+Shift+W) opens a live pane
 that re-renders as you type. See `examples/web_dev.ro` and
 SPEC §10.32.
 
+### 5.8 `ninja_crypt` — encrypted traffic and files
+
+`rolang::mod::<ninja_crypt>` (alias `ninja`) encrypts
+everything the program sends — backend replies, http/request
+client bodies, socket messages, and files it writes — as
+ChaCha20-Poly1305 `NINJA1:` frames. Activation is explicit and
+`stack->main()`-only, like catch_error's markers:
+
+```ro
+rolang::mod::<ninja_crypt>
+rolang::import::<quickprt>
+
+stack->main() {
+    go_ninja("correct horse battery staple");
+    prt_("{}", ninja_encrypt("hello"));
+    no_ninja();
+    prt_("{}", ninja_on());
+  }
+}
+```
+
+`go_ninja(passphrase)` derives the key with PBKDF2; without an
+argument it uses `$NINJA_CRYPT_KEY` (64 hex chars = the raw
+32-byte key) or an ephemeral per-process key. `ninja_encrypt`,
+`ninja_decrypt` and `ninja_on` work in any function; while
+ninja is off they are identity functions. The policy is
+**never-fail**: a frame that fails authentication (wrong key,
+tampered, replayed) passes through unchanged with a one-line
+`ninja_crypt: warning:` on stderr — nothing here terminates
+your program, so check for the `NINJA1:` prefix if you need
+the guarantee. See SPEC §10.36.
+
 ---
 
 ## Chapter 6 — The megaproject: everything at once
 
 [`examples/megaproject/main.ro`](../examples/megaproject/main.ro)
-is a large systems program that uses **twenty-two of the twenty-eight imports, five of the seven
+is a large systems program that uses **twenty-two of the twenty-eight imports, five of the eight
 mods, and a local module** (`./report`) in one program:
 configuration from JSON, hashing, SQLite, a socket loopback
 between a worker thread and the main thread, threads/processes/

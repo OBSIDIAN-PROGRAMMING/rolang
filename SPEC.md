@@ -2458,6 +2458,77 @@ which shells out to the real binary:
 | PyDivert | not included (packet interception is platform-specific and needs privileges) |
 | Construct | `craft_udp`/`craft_icmp`, `hex_of`/`text_of`, `packet_field` |
 
+### 10.36 Ninja_crypt mod — encrypt everything the program sends
+
+Requires `rolang::mod::<ninja_crypt>` (alias: `ninja`). While ninja
+is active, everything the program sends out — backend HTTP replies,
+http/request/backend client bodies, socket messages, and files it
+writes through io/filesys — is encrypted with ChaCha20-Poly1305
+(RFC 8439) and framed as text:
+
+```
+NINJA1:<base64 nonce(12) | counter(8, LE) | ciphertext | tag(16)>
+```
+
+Activation is explicit and main-only, like catch_error's markers:
+
+```ro
+rolang::mod::<ninja_crypt>
+stack->main() {
+    go_ninja();              // or go_ninja("passphrase")
+    ...                      // protection on, for the whole program
+    no_ninja();              // optional: wipe the key, protection off
+  }
+}
+```
+
+- `go_ninja()` / `go_ninja(passphrase)` — direct statements of
+  `stack->main()` only (the same holds for `no_ninja()`). With a
+  non-empty passphrase argument the key is
+  PBKDF2-HMAC-SHA256(passphrase, "RoLang ninja_crypt v1", 100000).
+  Without an argument the key comes from `$NINJA_CRYPT_KEY` (64 hex
+  characters are the raw 32-byte key; anything else is treated as a
+  passphrase), or is generated ephemerally for this process when the
+  variable is unset — peers then cannot decrypt, so set the variable
+  or pass a passphrase to talk to other programs.
+- `no_ninja()` — wipes the key material and turns protection off.
+  Calling `go_ninja()` while active, or `no_ninja()` while inactive,
+  is `error[state]`. A program that imports the mod but never calls
+  `go_ninja()` in main fails to compile.
+- `ninja_encrypt(s) -> string`, `ninja_decrypt(s) -> string`,
+  `ninja_on() -> bool` — usable in any function, class or method.
+  The first two die with `error[state]` when ninja is not active.
+  `ninja_decrypt` is strict: the input must be a frame
+  (`error[parse]` otherwise); a wrong key or tampered data fails
+  authentication (`error[state]`). Every message carries a fresh
+  random nonce and a per-process counter; a replayed counter is
+  rejected.
+
+What is protected while active, identically in both engines:
+
+- **Backend**: reply bodies (every `reply_*` helper, static files
+  included) are framed. Incoming request bodies that carry a frame
+  are unwrapped before the handler runs; a frame that fails
+  authentication gets a 400 reply. Plaintext requests from
+  non-ninja clients still work — their replies are framed.
+- **http / request / backend clients**: request bodies are framed
+  before sending; framed response bodies are unwrapped
+  (authentication failure is `error[state]`).
+- **Sockets**: whole messages passed to send/receive are
+  framed/unwrapped (TCP messages are expected to arrive in one
+  read, as with the plain socket API).
+- **Files**: io `write_file`/`read_file` encrypt the whole file;
+  filesys `write_file` appends one frame per call and `read_text`
+  unwraps frame-per-line (so a `write_file_newline` newline is not
+  preserved inside framed chunks).
+
+Honest limits: this protects data in transit and at rest. It does
+not hide plaintext from anyone who can inspect the running process
+(the key is in RAM by design), and it does not encrypt HTTP
+headers, status lines, stdout/stderr, or traffic sent outside these
+APIs. A passphrase written in source is only as secret as the
+source. Think "encrypted traffic", not "unhackable".
+
 ## 11. Static checking (`rolang check`)
 
 `rolang check` parses the program and statically verifies, before

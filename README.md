@@ -438,7 +438,7 @@ device blocks for programming those boards in English — pins, PWM,
 analog/touch/temperature sensors, serial, I2C/SPI, WiFi, Bluetooth,
 timers, deep sleep — and `rolang::mod::<code>` lets you embed real
 Python, C, C++, C#, Go or Rust code inside a RoLang function with
-`start_coding("python") { … }` / `end_code();` (exactly seven mods
+`start_coding("python") { … }` / `end_code();` (exactly eight mods
 exist now; the code mod also captures html/css/javascript blocks) — see
 [`examples/esp32.ro`](examples/esp32.ro),
 [`examples/arduino.ro`](examples/arduino.ro) and
@@ -820,7 +820,7 @@ carry the same recursion-depth guard as the interpreter.
 - Smaller tooling polish next: incremental LSP sync, REPL ergonomics
 - ~~A native code generator (compile `.ro` to a standalone binary instead
   of interpreting)~~ (done in 0.5.0 — `rolang compile`, via C transpilation)
-~~More imports~~ (done — twenty-eight imports and seven mods now, each small
+~~More imports~~ (done — twenty-eight imports and eight mods now, each small
   and focused; see above)
 - More imports — maybe, later: each new import stays small and focused.
   prt_ may grow more formatting helpers instead.

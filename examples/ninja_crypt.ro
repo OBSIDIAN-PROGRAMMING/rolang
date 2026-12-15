@@ -1,0 +1,65 @@
+// ninja_crypt.ro -- encrypt everything the program sends (SPEC 10.36).
+// Run it with: rolang run examples/ninja_crypt.ro
+//
+// go_ninja() in stack->main() turns protection on for the whole
+// program: backend replies, http client bodies, socket messages and
+// files written through io/filesys are ChaCha20-Poly1305 framed as
+// NINJA1:<base64> text. Receivers running with the same passphrase
+// unwrap frames transparently. no_ninja() wipes the key.
+rolang::mod::<ninja_crypt>
+rolang::import::<backend>
+rolang::import::<errors>
+rolang::import::<http>
+rolang::import::<io>
+rolang::import::<quickprt>
+rolang::import::<socket>
+rolang::import::<thread/multiproc/asyncio>
+
+build-> echo() -> void {
+    reply_text(200, request_body());
+  }
+}
+build-> serve(app: i64, port: i64) -> i64 {
+    serve_requests(app, port, 1);
+    return 0;
+  }
+}
+build-> seal(x: string) -> string {
+    return ninja_encrypt(x);
+  }
+}
+
+stack->main() {
+    go_ninja("demo-passphrase");
+
+    // Helpers work anywhere (functions, classes, methods).
+    let framed := seal("attack at dawn");
+    prt_("framed: {}", framed);
+    prt_("unwrapped: {}", ninja_decrypt(framed));
+
+    // Files are encrypted at rest and read back transparently.
+    let w := write_file("/tmp/ninja_crypt_demo.txt", "launch codes are 42");
+    let r := read_file("/tmp/ninja_crypt_demo.txt");
+    prt_("file roundtrip ok={} val={}", w.ok && r.ok, r.value);
+
+    // The backend's replies are framed; the http client in this same
+    // program unwraps them. A curl/browser without the passphrase
+    // only ever sees NINJA1:... ciphertext.
+    let app = create_backend();
+    on_post(app, "/echo", echo);
+    start thread serve(app, 18431) as server;
+    let mut up := false;
+    for tries in 0..50 {
+        probe "127.0.0.1:18431" as now_up;
+        if now_up { up = true; break; }}
+        sleep for 100 milliseconds;
+      }
+    }
+    let reply := http_post("http://127.0.0.1:18431/echo", "top secret payload");
+    prt_("echo reply: {}", reply);
+
+    wait for server;
+    no_ninja();
+    prt_("ninja off={}", !ninja_on());
+  }
+}

@@ -2506,35 +2506,51 @@ stack->main() {
   variable is unset — peers then cannot decrypt, so set the variable
   or pass a passphrase to talk to other programs.
 - `no_ninja()` — wipes the key material and turns protection off.
-  Calling `go_ninja()` while active, or `no_ninja()` while inactive,
-  is `error[state]`. A program that imports the mod but never calls
-  `go_ninja()` in main fails to compile.
+  Calling `go_ninja()` while already active is a no-op (the current
+  key is kept; call `no_ninja()` first to re-key), and `no_ninja()`
+  while inactive is a no-op. Importing the mod without ever calling
+  `go_ninja()` is allowed: traffic simply stays plaintext.
 - `ninja_encrypt(s) -> string`, `ninja_decrypt(s) -> string`,
   `ninja_on() -> bool` — usable in any function, class or method.
-  The first two die with `error[state]` when ninja is not active.
-  `ninja_decrypt` is strict: the input must be a frame
-  (`error[parse]` otherwise); a wrong key or tampered data fails
-  authentication (`error[state]`). Every message carries a fresh
-  random nonce and a per-process counter; a replayed counter is
-  rejected.
+  When ninja is not active, encrypt/decrypt return their input
+  unchanged: helpers never fail. When active, a frame that fails
+  authentication (wrong key, tampered data, bad base64) or repeats
+  an already-seen counter is passed through unchanged with a
+  one-line `ninja_crypt: warning: ...` on stderr — authentication
+  problems never terminate the program at any layer below.
+  Plaintext (unframed) input also passes through silently. Every
+  message carries a fresh random nonce and a per-process counter.
 
 What is protected while active, identically in both engines:
 
 - **Backend**: reply bodies (every `reply_*` helper, static files
   included) are framed. Incoming request bodies that carry a frame
   are unwrapped before the handler runs; a frame that fails
-  authentication gets a 400 reply. Plaintext requests from
+  authentication is delivered to the handler unchanged (with a
+  stderr warning), never a 400. Plaintext requests from
   non-ninja clients still work — their replies are framed.
 - **http / request / backend clients**: request bodies are framed
-  before sending; framed response bodies are unwrapped
-  (authentication failure is `error[state]`).
+  before sending; framed response bodies are unwrapped (on
+  authentication failure the framed text is passed through with a
+  warning, exactly like the helpers).
 - **Sockets**: whole messages passed to send/receive are
   framed/unwrapped (TCP messages are expected to arrive in one
   read, as with the plain socket API).
 - **Files**: io `write_file`/`read_file` encrypt the whole file;
   filesys `write_file` appends one frame per call and `read_text`
   unwraps frame-per-line (so a `write_file_newline` newline is not
-  preserved inside framed chunks).
+  preserved inside framed chunks). A file that cannot be unwrapped
+  reads back as its framed text (with a warning).
+
+**Never-fail policy.** No ninja_crypt operation terminates the
+program: activation toggles are idempotent, helpers are identity
+functions while inactive, and every authentication problem is a
+stderr warning plus passthrough. Trade-off, plainly: a frame with
+the wrong key reaches your code as framed text instead of an error,
+so code that cannot decrypt should check for the `NINJA1:` prefix
+(or the warning) if it needs the guarantee. Compile-time rules are
+unchanged: the markers only work directly in `stack->main()`, and
+the helpers still need the mod.
 
 Honest limits: this protects data in transit and at rest. It does
 not hide plaintext from anyone who can inspect the running process

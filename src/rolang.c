@@ -1289,6 +1289,7 @@ typedef enum {
     ST_SQL_RAW, ST_SQL_INSERT, ST_SQL_SELECT, ST_SYSPROC_OP, ST_CODE_BLOCK, ST_END_CODE,
     ST_HASH_OP, ST_JSON_OP, ST_CONC_OP, ST_TIME_OP, ST_FLIPPER_OP, ST_REQUEST_OP, ST_NETTY_OP,
     ST_CATCH_BEGIN, ST_CATCH_END,   /* catch_error import: catch_error(main); / end_catch(main); (name = target) */
+    ST_NINJA_ON, ST_NINJA_OFF,     /* ninja_crypt mod: go_ninja([passphrase]); / no_ninja(); (direct in main) */
     ST_DATA_OP   /* data_file_system import (SPEC 10.34); data_op selects the operation */
 } StmtKind;
 
@@ -1705,6 +1706,7 @@ struct Program {
     int imported_gui;
     int imported_socket;
     int imported_esp32;
+    int imported_ninja_crypt;
     int imported_arduino;
     int imported_raspberrypi;
     int imported_filesys;
@@ -2663,6 +2665,10 @@ static int is_map_builtin(const char *name) {
 static int is_uuid_builtin(const char *name) {
     return strcmp(name, "make_uuid") == 0;
 }
+static int is_ninja_builtin(const char *name) {
+    return strcmp(name, "ninja_encrypt") == 0 || strcmp(name, "ninja_decrypt") == 0 ||
+           strcmp(name, "ninja_on") == 0;
+}
 /* The web_dev mod's builtin (SPEC 10.32): binds html + css + javascript
  * code values into one working page. Needs BOTH the code mod and the
  * web_dev mod (checked where the call is type-checked). */
@@ -2708,9 +2714,10 @@ static int is_io_builtin(const char *name) {
 static int is_reserved_print_name(const char *name) {
     return is_print_builtin(name) || error_print_kind(name) != NULL ||
            is_io_builtin(name) || is_regex_builtin(name) || is_compress_builtin(name) ||
-           is_http_builtin(name) || is_uuid_builtin(name) || is_webdev_builtin(name) || is_map_builtin(name) ||
+           is_http_builtin(name) || is_uuid_builtin(name) || is_ninja_builtin(name) || is_webdev_builtin(name) || is_map_builtin(name) ||
            is_backend_builtin(name) || strncmp(name, "err_", 4) == 0 ||
            strcmp(name, "catch_error") == 0 || strcmp(name, "end_catch") == 0 ||
+           strcmp(name, "go_ninja") == 0 || strcmp(name, "no_ninja") == 0 ||
            colorgirl_find(name) != NULL ||
            strcmp(name, "chr") == 0 || strcmp(name, "ord") == 0;
 }
@@ -7529,6 +7536,26 @@ static Stmt *parse_match_stmt(Parser *p, Token *kw) {
     return block;
 }
 
+/* go_ninja([passphrase]); / no_ninja(); -- the ninja_crypt mod's
+ * on/off markers (SPEC 10.36). Parsed in any program so the checker
+ * can give the "needs the ninja_crypt mod" error; placement directly
+ * inside stack->main() is checked in ninja_validate_markers. */
+static Stmt *parse_ninja_marker_stmt(Parser *p, Token *t) {
+    int is_on = strcmp(t->text, "go_ninja") == 0;
+    advance(p); /* go_ninja / no_ninja */
+    expect(p, T_LPAREN, is_on ? "'(' after go_ninja (write go_ninja(); or go_ninja(\"your passphrase\"); in stack->main())"
+                              : "'(' after no_ninja (write no_ninja(); in stack->main())");
+    Expr *arg = NULL;
+    if (is_on && peek_at(p, 0)->type != T_RPAREN) arg = parse_expr(p);
+    expect(p, T_RPAREN, is_on ? "')' after go_ninja (write go_ninja(\"your passphrase\"); in stack->main())"
+                              : "')' after no_ninja (no_ninja takes no arguments)");
+    expect(p, T_SEMI, is_on ? "';' after go_ninja() (write go_ninja(); in stack->main())"
+                            : "';' after no_ninja() (write no_ninja(); in stack->main())");
+    Stmt *s = new_stmt(is_on ? ST_NINJA_ON : ST_NINJA_OFF, t);
+    s->expr = arg;
+    return s;
+}
+
 /* catch_error(main); / end_catch(main); -- the catch_error import's
  * markers (SPEC 10.29). Parsed in any program so the checker can give
  * the "needs the catch_error import" error; placement is checked
@@ -7745,6 +7772,9 @@ static Stmt *parse_stmt_inner(Parser *p) {
             if ((strcmp(t->text, "catch_error") == 0 || strcmp(t->text, "end_catch") == 0) &&
                 n1->type == T_LPAREN)
                 return parse_catch_marker_stmt(p, t);
+            if ((strcmp(t->text, "go_ninja") == 0 || strcmp(t->text, "no_ninja") == 0) &&
+                n1->type == T_LPAREN)
+                return parse_ninja_marker_stmt(p, t);
             if (n1->type == T_DCOLON && peek_at(p, 2)->type == T_IDENT &&
                 strcmp(peek_at(p, 2)->text, "mod") == 0 &&
                 peek_at(p, 3)->type == T_DCOLON && peek_at(p, 4)->type == T_LT &&
@@ -8275,11 +8305,12 @@ static void parse_import(Parser *p, Program *prog) {
         int is_cgirl = strcmp(mwhat->text, "colorgirl") == 0;
         int is_webdev = strcmp(mwhat->text, "web_dev") == 0 || strcmp(mwhat->text, "webdev") == 0 ||
                         strcmp(mwhat->text, "WebDev") == 0 || strcmp(mwhat->text, "WEB_DEV") == 0;
-        if (!is_esp && !is_ard && !is_rpi && !is_code && !is_flip && !is_cgirl && !is_webdev)
-            fail_at(mwhat->line, "unknown mod '%s': RoLang has seven mods, esp32, arduino, raspberrypi, code, flipper, colorgirl and web_dev "
+        int is_ninja = strcmp(mwhat->text, "ninja_crypt") == 0 || strcmp(mwhat->text, "ninja") == 0;
+        if (!is_esp && !is_ard && !is_rpi && !is_code && !is_flip && !is_cgirl && !is_webdev && !is_ninja)
+            fail_at(mwhat->line, "unknown mod '%s': RoLang has eight mods, esp32, arduino, raspberrypi, code, flipper, colorgirl, web_dev and ninja_crypt "
                                 "(write: rolang::mod::<esp32>, rolang::mod::<arduino>, "
                                 "rolang::mod::<raspberrypi>, rolang::mod::<code>, "
-                                "rolang::mod::<flipper>, rolang::mod::<colorgirl> and/or rolang::mod::<web_dev>)", mwhat->text);
+                                "rolang::mod::<flipper>, rolang::mod::<colorgirl>, rolang::mod::<web_dev> and/or rolang::mod::<ninja_crypt>)", mwhat->text);
         expect(p, T_GT, "'>' after the mod name");
         if (is_ard) prog->imported_arduino = 1;
         else if (is_rpi) prog->imported_raspberrypi = 1;
@@ -8287,6 +8318,7 @@ static void parse_import(Parser *p, Program *prog) {
         else if (is_flip) prog->imported_flipper = 1;
         else if (is_cgirl) prog->imported_colorgirl = 1;
         else if (is_webdev) prog->imported_web_dev = 1;
+        else if (is_ninja) prog->imported_ninja_crypt = 1;
         else prog->imported_esp32 = 1;
         match(p, T_SEMI);
         return;
@@ -12023,6 +12055,571 @@ static char *io_error_message(const char *verb, const char *path) {
 
 /* The io import's builtins. read_file/write_file/parse_* return Results;
  * readln/file_exists return plain values. */
+/* ninja_crypt core: SHA-256, HMAC/PBKDF2, ChaCha20-Poly1305 (RFC 8439).
+ * Self-contained, no external dependencies. This exact text is embedded
+ * in src/rolang.c (ninja_* names) and in the generated-C prelude in
+ * src/emit.c (ro_ninja_* names). */
+
+typedef struct { uint32_t h[8]; uint64_t len; unsigned char buf[64]; size_t buflen; } NinjaSha256;
+
+static const uint32_t ninja_sha_k[64] = {
+    0x428a2f98u,0x71374491u,0xb5c0fbcfu,0xe9b5dba5u,0x3956c25bu,0x59f111f1u,0x923f82a4u,0xab1c5ed5u,
+    0xd807aa98u,0x12835b01u,0x243185beu,0x550c7dc3u,0x72be5d74u,0x80deb1feu,0x9bdc06a7u,0xc19bf174u,
+    0xe49b69c1u,0xefbe4786u,0x0fc19dc6u,0x240ca1ccu,0x2de92c6fu,0x4a7484aau,0x5cb0a9dcu,0x76f988dau,
+    0x983e5152u,0xa831c66du,0xb00327c8u,0xbf597fc7u,0xc6e00bf3u,0xd5a79147u,0x06ca6351u,0x14292967u,
+    0x27b70a85u,0x2e1b2138u,0x4d2c6dfcu,0x53380d13u,0x650a7354u,0x766a0abbu,0x81c2c92eu,0x92722c85u,
+    0xa2bfe8a1u,0xa81a664bu,0xc24b8b70u,0xc76c51a3u,0xd192e819u,0xd6990624u,0xf40e3585u,0x106aa070u,
+    0x19a4c116u,0x1e376c08u,0x2748774cu,0x34b0bcb5u,0x391c0cb3u,0x4ed8aa4au,0x5b9cca4fu,0x682e6ff3u,
+    0x748f82eeu,0x78a5636fu,0x84c87814u,0x8cc70208u,0x90befffau,0xa4506cebu,0xbef9a3f7u,0xc67178f2u
+};
+
+#define NINJA_ROTR(x,n) (((x) >> (n)) | ((x) << (32 - (n))))
+
+static void ninja_sha256_block(uint32_t h[8], const unsigned char *p) {
+    uint32_t w[64];
+    for (int i = 0; i < 16; i++)
+        w[i] = ((uint32_t)p[i*4] << 24) | ((uint32_t)p[i*4+1] << 16) | ((uint32_t)p[i*4+2] << 8) | (uint32_t)p[i*4+3];
+    for (int i = 16; i < 64; i++) {
+        uint32_t s0 = NINJA_ROTR(w[i-15],7) ^ NINJA_ROTR(w[i-15],18) ^ (w[i-15] >> 3);
+        uint32_t s1 = NINJA_ROTR(w[i-2],17) ^ NINJA_ROTR(w[i-2],19) ^ (w[i-2] >> 10);
+        w[i] = w[i-16] + s0 + w[i-7] + s1;
+    }
+    uint32_t a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g=h[6],hh=h[7];
+    for (int i = 0; i < 64; i++) {
+        uint32_t S1 = NINJA_ROTR(e,6) ^ NINJA_ROTR(e,11) ^ NINJA_ROTR(e,25);
+        uint32_t ch = (e & f) ^ (~e & g);
+        uint32_t t1 = hh + S1 + ch + ninja_sha_k[i] + w[i];
+        uint32_t S0 = NINJA_ROTR(a,2) ^ NINJA_ROTR(a,13) ^ NINJA_ROTR(a,22);
+        uint32_t mj = (a & b) ^ (a & c) ^ (b & c);
+        uint32_t t2 = S0 + mj;
+        hh=g; g=f; f=e; e=d+t1; d=c; c=b; b=a; a=t1+t2;
+    }
+    h[0]+=a; h[1]+=b; h[2]+=c; h[3]+=d; h[4]+=e; h[5]+=f; h[6]+=g; h[7]+=hh;
+}
+
+static void ninja_sha256_init(NinjaSha256 *s) {
+    static const uint32_t h0[8] = {0x6a09e667u,0xbb67ae85u,0x3c6ef372u,0xa54ff53au,
+                                   0x510e527fu,0x9b05688cu,0x1f83d9abu,0x5be0cd19u};
+    memcpy(s->h, h0, sizeof h0);
+    s->len = 0; s->buflen = 0;
+}
+
+static void ninja_sha256_update(NinjaSha256 *s, const unsigned char *data, size_t len) {
+    s->len += len;
+    while (len) {
+        size_t take = 64 - s->buflen;
+        if (take > len) take = len;
+        memcpy(s->buf + s->buflen, data, take);
+        s->buflen += take; data += take; len -= take;
+        if (s->buflen == 64) { ninja_sha256_block(s->h, s->buf); s->buflen = 0; }
+    }
+}
+
+static void ninja_sha256_final(NinjaSha256 *s, unsigned char out[32]) {
+    uint64_t bits = s->len * 8;
+    unsigned char pad = 0x80;
+    ninja_sha256_update(s, &pad, 1);
+    unsigned char zero = 0;
+    while (s->buflen != 56) ninja_sha256_update(s, &zero, 1);
+    unsigned char lb[8];
+    for (int i = 0; i < 8; i++) lb[i] = (unsigned char)(bits >> (56 - i*8));
+    /* feed length without counting it in s->len again */
+    for (int i = 0; i < 8; i++) {
+        s->buf[s->buflen++] = lb[i];
+        if (s->buflen == 64) { ninja_sha256_block(s->h, s->buf); s->buflen = 0; }
+    }
+    for (int i = 0; i < 8; i++) {
+        out[i*4]   = (unsigned char)(s->h[i] >> 24);
+        out[i*4+1] = (unsigned char)(s->h[i] >> 16);
+        out[i*4+2] = (unsigned char)(s->h[i] >> 8);
+        out[i*4+3] = (unsigned char)(s->h[i]);
+    }
+}
+
+static void ninja_sha256(const unsigned char *data, size_t len, unsigned char out[32]) {
+    NinjaSha256 s; ninja_sha256_init(&s);
+    ninja_sha256_update(&s, data, len);
+    ninja_sha256_final(&s, out);
+}
+
+static void ninja_hmac_sha256(const unsigned char *key, size_t klen,
+                              const unsigned char *msg, size_t mlen,
+                              unsigned char out[32]) {
+    unsigned char k[64]; memset(k, 0, sizeof k);
+    if (klen > 64) ninja_sha256(key, klen, k);
+    else memcpy(k, key, klen);
+    unsigned char ipad[64], opad[64];
+    for (int i = 0; i < 64; i++) { ipad[i] = (unsigned char)(k[i] ^ 0x36); opad[i] = (unsigned char)(k[i] ^ 0x5c); }
+    NinjaSha256 s; unsigned char inner[32];
+    ninja_sha256_init(&s); ninja_sha256_update(&s, ipad, 64); ninja_sha256_update(&s, msg, mlen); ninja_sha256_final(&s, inner);
+    ninja_sha256_init(&s); ninja_sha256_update(&s, opad, 64); ninja_sha256_update(&s, inner, 32); ninja_sha256_final(&s, out);
+    memset(k, 0, sizeof k); memset(ipad, 0, sizeof ipad); memset(opad, 0, sizeof opad);
+}
+
+static void ninja_pbkdf2(const unsigned char *pw, size_t pwlen,
+                         const unsigned char *salt, size_t slen,
+                         int iters, unsigned char *out, size_t olen) {
+    uint32_t block = 1;
+    while (olen) {
+        unsigned char msg[256];
+        size_t mlen = slen;
+        memcpy(msg, salt, slen);
+        msg[mlen++] = (unsigned char)(block >> 24); msg[mlen++] = (unsigned char)(block >> 16);
+        msg[mlen++] = (unsigned char)(block >> 8);  msg[mlen++] = (unsigned char)block;
+        unsigned char u[32], t[32];
+        ninja_hmac_sha256(pw, pwlen, msg, mlen, u);
+        memcpy(t, u, 32);
+        for (int i = 1; i < iters; i++) {
+            ninja_hmac_sha256(pw, pwlen, u, 32, u);
+            for (int j = 0; j < 32; j++) t[j] ^= u[j];
+        }
+        size_t take = olen < 32 ? olen : 32;
+        memcpy(out, t, take); out += take; olen -= take; block++;
+    }
+}
+
+/* ---- ChaCha20 (RFC 8439 section 2.3) ---- */
+#define NINJA_QR(a,b,c,d) do { \
+    a += b; d ^= a; d = (d << 16) | (d >> 16); \
+    c += d; b ^= c; b = (b << 12) | (b >> 20); \
+    a += b; d ^= a; d = (d << 8) | (d >> 24); \
+    c += d; b ^= c; b = (b << 7) | (b >> 25); } while (0)
+
+static uint32_t ninja_le32(const unsigned char *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static void ninja_put_le32(unsigned char *p, uint32_t v) {
+    p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8);
+    p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24);
+}
+
+static void ninja_chacha20_block(const unsigned char key[32], const unsigned char nonce[12],
+                                 uint32_t counter, unsigned char out[64]) {
+    uint32_t st[16];
+    st[0] = 0x61707865u; st[1] = 0x3320646eu; st[2] = 0x79622d32u; st[3] = 0x6b206574u;
+    for (int i = 0; i < 8; i++) st[4+i] = ninja_le32(key + i*4);
+    st[12] = counter;
+    for (int i = 0; i < 3; i++) st[13+i] = ninja_le32(nonce + i*4);
+    uint32_t w[16]; memcpy(w, st, sizeof w);
+    for (int i = 0; i < 10; i++) {
+        NINJA_QR(w[0],w[4],w[8],w[12]);  NINJA_QR(w[1],w[5],w[9],w[13]);
+        NINJA_QR(w[2],w[6],w[10],w[14]); NINJA_QR(w[3],w[7],w[11],w[15]);
+        NINJA_QR(w[0],w[5],w[10],w[15]); NINJA_QR(w[1],w[6],w[11],w[12]);
+        NINJA_QR(w[2],w[7],w[8],w[13]);  NINJA_QR(w[3],w[4],w[9],w[14]);
+    }
+    for (int i = 0; i < 16; i++) ninja_put_le32(out + i*4, w[i] + st[i]);
+}
+
+static void ninja_chacha20_xor(const unsigned char key[32], const unsigned char nonce[12],
+                               uint32_t counter, const unsigned char *src,
+                               unsigned char *dst, size_t len) {
+    unsigned char ks[64];
+    while (len) {
+        ninja_chacha20_block(key, nonce, counter++, ks);
+        size_t take = len < 64 ? len : 64;
+        for (size_t i = 0; i < take; i++) dst[i] = (unsigned char)(src[i] ^ ks[i]);
+        src += take; dst += take; len -= take;
+    }
+}
+
+/* ---- Poly1305 (RFC 8439 section 2.5), 26-bit limbs ---- */
+static void ninja_poly1305(const unsigned char *msg, size_t mlen,
+                           const unsigned char key[32], unsigned char tag[16]) {
+    uint32_t r0 = ninja_le32(key) & 0x3ffffffu;
+    uint32_t r1 = ((ninja_le32(key) >> 26) | (ninja_le32(key+4) << 6)) & 0x3ffff03u;
+    uint32_t r2 = ((ninja_le32(key+4) >> 20) | (ninja_le32(key+8) << 12)) & 0x3ffc0ffu;
+    uint32_t r3 = ((ninja_le32(key+8) >> 14) | (ninja_le32(key+12) << 18)) & 0x3f03fffu;
+    uint32_t r4 = (ninja_le32(key+12) >> 8) & 0x00fffffu;
+    uint32_t s1 = r1 * 5, s2 = r2 * 5, s3 = r3 * 5, s4 = r4 * 5;
+    uint32_t h0=0,h1=0,h2=0,h3=0,h4=0;
+    unsigned char block[17];
+    const unsigned char *p = msg;
+    size_t left = mlen;
+    while (left > 0) {
+        size_t take = left < 16 ? left : 16;
+        memset(block, 0, sizeof block);
+        memcpy(block, p, take);
+        block[take] = 1;
+        uint32_t t0 = ninja_le32(block), t1 = ninja_le32(block+4);
+        uint32_t t2 = ninja_le32(block+8), t3 = ninja_le32(block+12);
+        h0 += t0 & 0x3ffffffu;
+        h1 += ((t0 >> 26) | (t1 << 6)) & 0x3ffffffu;
+        h2 += ((t1 >> 20) | (t2 << 12)) & 0x3ffffffu;
+        h3 += ((t2 >> 14) | (t3 << 18)) & 0x3ffffffu;
+        h4 += (t3 >> 8) | ((uint32_t)block[16] << 24);
+        uint64_t d0 = (uint64_t)h0*r0 + (uint64_t)h1*s4 + (uint64_t)h2*s3 + (uint64_t)h3*s2 + (uint64_t)h4*s1;
+        uint64_t d1 = (uint64_t)h0*r1 + (uint64_t)h1*r0 + (uint64_t)h2*s4 + (uint64_t)h3*s3 + (uint64_t)h4*s2;
+        uint64_t d2 = (uint64_t)h0*r2 + (uint64_t)h1*r1 + (uint64_t)h2*r0 + (uint64_t)h3*s4 + (uint64_t)h4*s3;
+        uint64_t d3 = (uint64_t)h0*r3 + (uint64_t)h1*r2 + (uint64_t)h2*r1 + (uint64_t)h3*r0 + (uint64_t)h4*s4;
+        uint64_t d4 = (uint64_t)h0*r4 + (uint64_t)h1*r3 + (uint64_t)h2*r2 + (uint64_t)h3*r1 + (uint64_t)h4*r0;
+        uint32_t c;
+        c = (uint32_t)(d0 >> 26); h0 = (uint32_t)d0 & 0x3ffffffu;
+        d1 += c; c = (uint32_t)(d1 >> 26); h1 = (uint32_t)d1 & 0x3ffffffu;
+        d2 += c; c = (uint32_t)(d2 >> 26); h2 = (uint32_t)d2 & 0x3ffffffu;
+        d3 += c; c = (uint32_t)(d3 >> 26); h3 = (uint32_t)d3 & 0x3ffffffu;
+        d4 += c; c = (uint32_t)(d4 >> 26); h4 = (uint32_t)d4 & 0x3ffffffu;
+        h0 += c * 5; c = h0 >> 26; h0 &= 0x3ffffffu;
+        h1 += c;
+        p += take; left -= take;
+    }
+    /* full carry */
+    uint32_t c;
+    c = h1 >> 26; h1 &= 0x3ffffffu; h2 += c;
+    c = h2 >> 26; h2 &= 0x3ffffffu; h3 += c;
+    c = h3 >> 26; h3 &= 0x3ffffffu; h4 += c;
+    c = h4 >> 26; h4 &= 0x3ffffffu; h0 += c * 5;
+    c = h0 >> 26; h0 &= 0x3ffffffu; h1 += c;
+    /* compute h + -p, select h if h < p else h-buy */
+    uint32_t g0 = h0 + 5; c = g0 >> 26; g0 &= 0x3ffffffu;
+    uint32_t g1 = h1 + c; c = g1 >> 26; g1 &= 0x3ffffffu;
+    uint32_t g2 = h2 + c; c = g2 >> 26; g2 &= 0x3ffffffu;
+    uint32_t g3 = h3 + c; c = g3 >> 26; g3 &= 0x3ffffffu;
+    uint32_t g4 = h4 + c - (1u << 26);
+    /* mask = 0 if h >= p (no borrow) else 0xffffffff */
+    uint32_t mask = (g4 >> 31) - 1;
+    uint32_t nmask = ~mask;
+    h0 = (h0 & nmask) | (g0 & mask);
+    h1 = (h1 & nmask) | (g1 & mask);
+    h2 = (h2 & nmask) | (g2 & mask);
+    h3 = (h3 & nmask) | (g3 & mask);
+    h4 = (h4 & nmask) | (g4 & mask);
+    /* serialize h mod 2^128, add s */
+    uint32_t f;
+    f = h0 | (h1 << 26); ninja_put_le32(tag, f);
+    f = (h1 >> 6) | (h2 << 20); ninja_put_le32(tag+4, f);
+    f = (h2 >> 12) | (h3 << 14); ninja_put_le32(tag+8, f);
+    f = (h3 >> 18) | (h4 << 8); ninja_put_le32(tag+12, f);
+    uint32_t s0 = ninja_le32(key+16), s1v = ninja_le32(key+20);
+    uint32_t s2v = ninja_le32(key+24), s3v = ninja_le32(key+28);
+    uint64_t v = (uint64_t)ninja_le32(tag) + s0; ninja_put_le32(tag, (uint32_t)v); c = (uint32_t)(v >> 32);
+    v = (uint64_t)ninja_le32(tag+4) + s1v + c; ninja_put_le32(tag+4, (uint32_t)v); c = (uint32_t)(v >> 32);
+    v = (uint64_t)ninja_le32(tag+8) + s2v + c; ninja_put_le32(tag+8, (uint32_t)v); c = (uint32_t)(v >> 32);
+    v = (uint64_t)ninja_le32(tag+12) + s3v + c; ninja_put_le32(tag+12, (uint32_t)v);
+}
+
+/* ---- AEAD: ChaCha20-Poly1305 with empty AAD (RFC 8439 section 2.8) ---- */
+static void ninja_aead_encrypt(const unsigned char key[32], const unsigned char nonce[12],
+                               const unsigned char *pt, size_t ptlen,
+                               unsigned char *ct, unsigned char tag[16]) {
+    unsigned char poly_key[64];
+    ninja_chacha20_block(key, nonce, 0, poly_key);
+    ninja_chacha20_xor(key, nonce, 1, pt, ct, ptlen);
+    /* mac over ct || pad16(ct) || LE64(0) || LE64(ptlen) */
+    size_t total = ptlen + ((16 - (ptlen & 15)) & 15) + 16;
+    unsigned char *mac = (unsigned char *)malloc(total ? total : 1);
+    if (!mac) { memset(tag, 0, 16); return; }
+    memset(mac, 0, total);
+    if (ptlen) memcpy(mac, ct, ptlen);
+    unsigned char *lp = mac + ptlen + ((16 - (ptlen & 15)) & 15);
+    for (int i = 0; i < 8; i++) lp[8+i] = (unsigned char)((uint64_t)ptlen >> (i*8));
+    ninja_poly1305(mac, total, poly_key, tag);
+    memset(mac, 0, total); free(mac);
+    memset(poly_key, 0, sizeof poly_key);
+}
+
+static int ninja_aead_decrypt(const unsigned char key[32], const unsigned char nonce[12],
+                              const unsigned char *ct, size_t ctlen,
+                              const unsigned char tag[16], unsigned char *pt) {
+    unsigned char poly_key[64], expect[16];
+    ninja_chacha20_block(key, nonce, 0, poly_key);
+    size_t total = ctlen + ((16 - (ctlen & 15)) & 15) + 16;
+    unsigned char *mac = (unsigned char *)malloc(total ? total : 1);
+    if (!mac) return -1;
+    memset(mac, 0, total);
+    if (ctlen) memcpy(mac, ct, ctlen);
+    unsigned char *lp = mac + ctlen + ((16 - (ctlen & 15)) & 15);
+    for (int i = 0; i < 8; i++) lp[8+i] = (unsigned char)((uint64_t)ctlen >> (i*8));
+    ninja_poly1305(mac, total, poly_key, expect);
+    memset(mac, 0, total); free(mac);
+    unsigned char diff = 0;
+    for (int i = 0; i < 16; i++) diff |= (unsigned char)(expect[i] ^ tag[i]);
+    memset(poly_key, 0, sizeof poly_key); memset(expect, 0, sizeof expect);
+    if (diff) return -1;
+    ninja_chacha20_xor(key, nonce, 1, ct, pt, ctlen);
+    return 0;
+}
+
+/* ---- base64 ---- */
+static const char ninja_b64chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+static size_t ninja_b64_encode(const unsigned char *src, size_t len, char *dst) {
+    size_t o = 0;
+    for (size_t i = 0; i < len; i += 3) {
+        size_t rem = len - i;
+        uint32_t v = (uint32_t)src[i] << 16;
+        if (rem > 1) v |= (uint32_t)src[i+1] << 8;
+        if (rem > 2) v |= src[i+2];
+        dst[o++] = ninja_b64chars[(v >> 18) & 63];
+        dst[o++] = ninja_b64chars[(v >> 12) & 63];
+        dst[o++] = rem > 1 ? ninja_b64chars[(v >> 6) & 63] : '=';
+        dst[o++] = rem > 2 ? ninja_b64chars[v & 63] : '=';
+    }
+    dst[o] = 0;
+    return o;
+}
+
+static int ninja_b64_val(int c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+/* returns decoded length, or (size_t)-1 */
+static size_t ninja_b64_decode(const char *src, size_t len, unsigned char *dst, size_t cap) {
+    if (len % 4 != 0) return (size_t)-1;
+    size_t o = 0;
+    for (size_t i = 0; i < len; i += 4) {
+        int a = ninja_b64_val((unsigned char)src[i]);
+        int b = ninja_b64_val((unsigned char)src[i+1]);
+        int c = src[i+2] == '=' ? -2 : ninja_b64_val((unsigned char)src[i+2]);
+        int d = src[i+3] == '=' ? -2 : ninja_b64_val((unsigned char)src[i+3]);
+        if (a < 0 || b < 0 || c == -1 || d == -1) return (size_t)-1;
+        if (c == -2 && d != -2) return (size_t)-1;
+        uint32_t v = ((uint32_t)a << 18) | ((uint32_t)b << 12) |
+                     ((uint32_t)(c < 0 ? 0 : c) << 6) | (uint32_t)(d < 0 ? 0 : d);
+        if (o >= cap) return (size_t)-1;
+        dst[o++] = (unsigned char)(v >> 16);
+        if (c >= 0) { if (o >= cap) return (size_t)-1; dst[o++] = (unsigned char)(v >> 8); }
+        if (d >= 0) { if (o >= cap) return (size_t)-1; dst[o++] = (unsigned char)v; }
+    }
+    return o;
+}
+
+/* ---- ninja_crypt mod (SPEC 10.36): encrypt program traffic ----------
+ * While active (go_ninja() in stack->main()), everything the program
+ * sends out is framed as  NINJA1:<base64 nonce|ctr|ciphertext|tag>
+ * using ChaCha20-Poly1305 (RFC 8439) with a key derived from the
+ * go_ninja passphrase, the NINJA_CRYPT_KEY environment variable, or
+ * generated ephemerally. Receivers with ninja active unwrap frames
+ * transparently; plaintext from non-ninja peers passes through.
+ * no_ninja() wipes the key and turns protection off. This protects
+ * data in transit and at rest; it cannot hide traffic from someone
+ * who controls the running process itself (the key lives in RAM). */
+
+static unsigned char g_ninja_key[32];
+static int g_ninja_on;
+static uint64_t g_ninja_ctr;
+static uint64_t g_ninja_seen[1024];
+static int g_ninja_seen_pos;
+static pthread_mutex_t g_ninja_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static _Noreturn void ninja_die(const char *kind, const char *msg) {
+    const ErrKind *ek = find_error_kind(kind);
+    fprintf(stderr, "error[%s]: %s\n", kind, msg);
+    handler_guard_hit(kind, msg, ek ? ek->code : 1);
+    exit(ek ? ek->code : 1);
+}
+
+static void ninja_random(unsigned char *buf, size_t len) {
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (f) {
+        size_t got = fread(buf, 1, len, f);
+        fclose(f);
+        if (got == len) return;
+    }
+    static uint64_t ctr = 0;
+    uint64_t x = (uint64_t)time(NULL) * 2654435761ULL ^
+                 (uint64_t)(unsigned long)getpid() * 40503ULL ^
+                 (++ctr) * 0x9E3779B97F4A7C15ULL;
+    for (size_t i = 0; i < len; i++) {
+        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        buf[i] = (unsigned char)(x >> 32);
+        if ((i & 7) == 7) x += (++ctr) * 0x9E3779B97F4A7C15ULL;
+    }
+}
+
+static int ninja_hex_val(int c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static int ninja_key_from_hex(const char *s, unsigned char out[32]) {
+    if (strlen(s) != 64) return 0;
+    for (int i = 0; i < 32; i++) {
+        int a = ninja_hex_val((unsigned char)s[i*2]), b = ninja_hex_val((unsigned char)s[i*2+1]);
+        if (a < 0 || b < 0) return 0;
+        out[i] = (unsigned char)(a * 16 + b);
+    }
+    return 1;
+}
+
+static void ninja_activate(const char *pass) {
+    if (g_ninja_on)
+        ninja_die("state", "ninja_crypt is already active (call no_ninja() before go_ninja() again)");
+    const char *secret = (pass && *pass) ? pass : NULL;
+    const char *envk = getenv("NINJA_CRYPT_KEY");
+    unsigned char key[32];
+    if (secret) {
+        ninja_pbkdf2((const unsigned char *)secret, strlen(secret),
+                     (const unsigned char *)"RoLang ninja_crypt v1", 21, 100000, key, 32);
+    } else if (envk && *envk) {
+        if (!ninja_key_from_hex(envk, key))
+            ninja_pbkdf2((const unsigned char *)envk, strlen(envk),
+                         (const unsigned char *)"RoLang ninja_crypt v1", 21, 100000, key, 32);
+    } else {
+        ninja_random(key, 32);
+    }
+    memcpy(g_ninja_key, key, 32);
+    memset(key, 0, sizeof key);
+    pthread_mutex_lock(&g_ninja_mutex);
+    g_ninja_ctr = 0;
+    g_ninja_seen_pos = 0;
+    memset(g_ninja_seen, 0, sizeof g_ninja_seen);
+    pthread_mutex_unlock(&g_ninja_mutex);
+    g_ninja_on = 1;
+}
+
+static void ninja_deactivate(void) {
+    if (!g_ninja_on)
+        ninja_die("state", "ninja_crypt is not active (no_ninja() without go_ninja())");
+    volatile unsigned char *p = g_ninja_key;
+    for (int i = 0; i < 32; i++) p[i] = 0;
+    pthread_mutex_lock(&g_ninja_mutex);
+    g_ninja_ctr = 0;
+    g_ninja_seen_pos = 0;
+    memset(g_ninja_seen, 0, sizeof g_ninja_seen);
+    pthread_mutex_unlock(&g_ninja_mutex);
+    g_ninja_on = 0;
+}
+
+static int ninja_is_framed(const char *s, size_t len) {
+    return s && len > 7 && memcmp(s, "NINJA1:", 7) == 0;
+}
+
+/* Frame plaintext as malloc'd "NINJA1:<base64>" text. */
+static char *ninja_frame(const unsigned char *data, size_t len, size_t *outlen) {
+    if (!len) data = (const unsigned char *)"";
+    unsigned char nonce[12];
+    ninja_random(nonce, 12);
+    pthread_mutex_lock(&g_ninja_mutex);
+    uint64_t ctr = ++g_ninja_ctr;
+    pthread_mutex_unlock(&g_ninja_mutex);
+    size_t rawlen = 20 + len + 16;
+    unsigned char *payload = (unsigned char *)xmalloc(rawlen);
+    memcpy(payload, nonce, 12);
+    for (int i = 0; i < 8; i++) payload[12+i] = (unsigned char)(ctr >> (i*8));
+    unsigned char tag[16];
+    ninja_aead_encrypt(g_ninja_key, nonce, data, len, payload + 20, tag);
+    memcpy(payload + 20 + len, tag, 16);
+    char *b64 = (char *)xmalloc(((rawlen + 2) / 3) * 4 + 8);
+    memcpy(b64, "NINJA1:", 7);
+    size_t blen = ninja_b64_encode(payload, rawlen, (unsigned char *)b64 + 7);
+    volatile unsigned char *wp = payload;
+    for (size_t i = 0; i < rawlen; i++) wp[i] = 0;
+    free(payload);
+    *outlen = 7 + blen;
+    return b64;
+}
+
+/* Unframe. Returns 0 on success (*out malloc'd, NUL-terminated for
+ * convenience; *outlen is authoritative), -1 when input is not framed
+ * or authentication fails, -2 for a replayed message. *was_framed is
+ * set when the NINJA1: prefix was present. */
+static int ninja_unframe(const char *text, size_t len, unsigned char **out,
+                         size_t *outlen, int *was_framed) {
+    *was_framed = 0;
+    if (!ninja_is_framed(text, len)) return -1;
+    *was_framed = 1;
+    size_t blen = len - 7;
+    size_t cap = blen * 3 / 4 + 4;
+    unsigned char *raw = (unsigned char *)xmalloc(cap);
+    size_t rlen = ninja_b64_decode(text + 7, blen, raw, cap);
+    if (rlen == (size_t)-1 || rlen < 36) { free(raw); return -1; }
+    uint64_t ctr = 0;
+    for (int i = 0; i < 8; i++) ctr |= (uint64_t)raw[12+i] << (i*8);
+    pthread_mutex_lock(&g_ninja_mutex);
+    int replay = 0;
+    if (ctr) {
+        for (int i = 0; i < 1024; i++)
+            if (g_ninja_seen[i] == ctr) { replay = 1; break; }
+    }
+    pthread_mutex_unlock(&g_ninja_mutex);
+    if (replay) { free(raw); return -2; }
+    size_t ptlen = rlen - 36;
+    unsigned char *pt = (unsigned char *)xmalloc(ptlen + 1);
+    if (ninja_aead_decrypt(g_ninja_key, raw, raw + 20, ptlen, raw + 20 + ptlen, pt) != 0) {
+        free(raw); free(pt);
+        return -1;
+    }
+    pt[ptlen] = 0;
+    pthread_mutex_lock(&g_ninja_mutex);
+    g_ninja_seen[g_ninja_seen_pos] = ctr;
+    g_ninja_seen_pos = (g_ninja_seen_pos + 1) & 1023;
+    pthread_mutex_unlock(&g_ninja_mutex);
+    free(raw);
+    *out = pt;
+    *outlen = ptlen;
+    return 0;
+}
+
+/* filesys at-rest format: one frame per line. Unframe every
+ * NINJA1:-prefixed line and concatenate; other lines pass through.
+ * Dies on authentication failure. Input is NUL-terminated text. */
+static char *ninja_unframe_lines(const char *data) {
+    StrBuf sb = {0};
+    const char *p = data;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t linelen = nl ? (size_t)(nl - p) : strlen(p);
+        if (ninja_is_framed(p, linelen)) {
+            unsigned char *pt; size_t ptlen; int was;
+            if (ninja_unframe(p, linelen, &pt, &ptlen, &was) != 0)
+                ninja_die("state", "ninja_crypt: authentication failed (wrong key or tampered data)");
+            sb_putn(&sb, (const char *)pt, ptlen);
+            free(pt);
+        } else {
+            sb_putn(&sb, p, linelen);
+        }
+        p = nl ? nl + 1 : p + linelen;
+        if (nl && *p) sb_putc(&sb, '\n');
+        else if (nl) { /* trailing newline consumed */ }
+    }
+    if (!sb.buf) sb_puts(&sb, "");
+    return sb.buf;
+}
+
+static Value eval_ninja_call(Expr *e, Frame *fr) {
+    if (strcmp(e->name, "ninja_on") == 0) {
+        io_check_argc("ninja_on", e->argc, 0, e->line);
+        return val_bool(g_ninja_on);
+    }
+    io_check_argc(e->name, e->argc, 1, e->line);
+    Value a = eval_expr(e->args[0], fr);
+    char *s = xstrdup(io_string_arg(&a, e->name, e->line));
+    val_free(&a);
+    if (strcmp(e->name, "ninja_encrypt") == 0) {
+        if (!g_ninja_on) {
+            free(s);
+            ninja_die("state", "ninja_crypt is not active (call go_ninja() in stack->main() first)");
+        }
+        size_t fl;
+        char *f = ninja_frame((const unsigned char *)s, strlen(s), &fl);
+        free(s);
+        return val_string_take(f);
+    }
+    /* ninja_decrypt: strict - input must be framed ninja data */
+    if (!g_ninja_on) {
+        free(s);
+        ninja_die("state", "ninja_crypt is not active (call go_ninja() in stack->main() first)");
+    }
+    unsigned char *out; size_t outlen; int was;
+    int rc = ninja_unframe(s, strlen(s), &out, &outlen, &was);
+    free(s);
+    if (rc != 0) {
+        if (!was) ninja_die("parse", "ninja_decrypt: value is not ninja_crypt data (missing NINJA1: frame)");
+        if (rc == -2) ninja_die("state", "ninja_crypt: replayed message rejected");
+        ninja_die("state", "ninja_crypt: authentication failed (wrong key or tampered data)");
+    }
+    char *r = xstrndup((const char *)out, outlen);
+    free(out);
+    return val_string_take(r);
+}
+
 static Value eval_io_call(Expr *e, Frame *fr) {
     const char *name = e->name;
     int line = e->line;
@@ -12081,6 +12678,15 @@ static Value eval_io_call(Expr *e, Frame *fr) {
             }
             buf[len] = 0;
             free(path);
+            if (g_ninja_on && ninja_is_framed(buf, len)) {
+                unsigned char *pt; size_t ptlen; int was;
+                if (ninja_unframe(buf, len, &pt, &ptlen, &was) == 0) {
+                    free(buf);
+                    return make_ok_result(val_string_take((char *)pt));
+                }
+                free(buf);
+                return make_err_result("state", xstrdup("ninja_crypt: authentication failed (wrong key or tampered data)"));
+            }
             return make_ok_result(val_string_take(buf));
         }
         StrBuf sb = {0};
@@ -12097,6 +12703,15 @@ static Value eval_io_call(Expr *e, Frame *fr) {
         }
         free(path);
         if (!sb.buf) sb_puts(&sb, "");
+        if (g_ninja_on && ninja_is_framed(sb.buf, sb.len)) {
+            unsigned char *pt; size_t ptlen; int was;
+            if (ninja_unframe(sb.buf, sb.len, &pt, &ptlen, &was) == 0) {
+                free(sb.buf);
+                return make_ok_result(val_string_take((char *)pt));
+            }
+            free(sb.buf);
+            return make_err_result("state", xstrdup("ninja_crypt: authentication failed (wrong key or tampered data)"));
+        }
         return make_ok_result(val_string_take(sb.buf));
     }
     if (strcmp(name, "write_file") == 0) {
@@ -12114,7 +12729,15 @@ static Value eval_io_call(Expr *e, Frame *fr) {
             return make_err_result("file", msg);
         }
         size_t len = strlen(content);
+        char *framed = NULL;
+        if (g_ninja_on) {
+            size_t fl;
+            framed = ninja_frame((const unsigned char *)content, len, &fl);
+            content = framed;
+            len = fl;
+        }
         int bad = (fwrite(content, 1, len, f) != len);
+        free(framed);
         if (fclose(f) == EOF) bad = 1;
         val_free(&ca);
         if (bad) {
@@ -12580,6 +13203,12 @@ static size_t http_write_cb(void *ptr, size_t size, size_t nmemb, void *ud) {
 #define RO_CURLINFO_EFFECTIVE_URL 1048577
 
 static long http_fetch(const char *url, const char *post_data, StrBuf *body) {
+    char *framed_post = NULL;
+    if (g_ninja_on && post_data) {
+        size_t fl;
+        framed_post = ninja_frame((const unsigned char *)post_data, strlen(post_data), &fl);
+        post_data = framed_post;
+    }
     http_load();
     if (!g_http.handle)
         http_die("state", "could not load libcurl");
@@ -12609,6 +13238,18 @@ static long http_fetch(const char *url, const char *post_data, StrBuf *body) {
                  errbuf[0] ? errbuf : "connection error");
         http_die("network", msg);
     }
+    if (g_ninja_on && body->buf && ninja_is_framed(body->buf, body->len)) {
+        unsigned char *pt; size_t ptlen; int was;
+        if (ninja_unframe(body->buf, body->len, &pt, &ptlen, &was) == 0) {
+            free(body->buf);
+            body->buf = (char *)pt;
+            body->len = ptlen;
+            body->cap = ptlen + 1;
+        } else {
+            http_die("state", "ninja_crypt: authentication failed (wrong key or tampered data)");
+        }
+    }
+    free(framed_post);
     return code;
 }
 
@@ -12810,6 +13451,12 @@ static void req_perform_die(const char *url, const char *errbuf) {
 static RespBox *request_perform(const char *method, const char *url, const char *body,
                                 ReqKV *hdrs, int nhdr, ReqKV *params, int nparams,
                                 ReqSession *sess, int64_t timeout) {
+    char *framed_body = NULL;
+    if (g_ninja_on && body) {
+        size_t fl;
+        framed_body = ninja_frame((const unsigned char *)body, strlen(body), &fl);
+        body = framed_body;
+    }
     http_load();
     if (!g_http.handle || !g_http.slist_append)
         http_die("state", "could not load libcurl");
@@ -12873,6 +13520,16 @@ static RespBox *request_perform(const char *method, const char *url, const char 
     r->refcount = 1;
     r->status_code = (int64_t)code;
     r->text = body_sb.buf ? body_sb.buf : xstrdup("");
+    if (g_ninja_on && r->text && ninja_is_framed(r->text, strlen(r->text))) {
+        unsigned char *pt; size_t ptlen; int was;
+        if (ninja_unframe(r->text, strlen(r->text), &pt, &ptlen, &was) == 0) {
+            free(r->text);
+            r->text = (char *)pt;
+        } else {
+            req_die("state", "ninja_crypt: authentication failed (wrong key or tampered data)");
+        }
+    }
+    free(framed_body);
     r->url = eff ? eff : xstrdup(url);
     r->headers = req_final_headers(hdr_sb.buf ? hdr_sb.buf : "");
     free(hdr_sb.buf);
@@ -14532,7 +15189,16 @@ static void be_reply_set(BackendReq *req, int status, const char *content_type,
     req->content_type = xstrdup(content_type ? content_type : "text/plain");
     req->body_out.len = 0;
     if (req->body_out.buf) req->body_out.buf[0] = '\0';
-    if (body && body_len) sb_putn(&req->body_out, body, body_len);
+    if (body && body_len) {
+        if (g_ninja_on) {
+            size_t fl;
+            char *framed = ninja_frame((const unsigned char *)body, body_len, &fl);
+            sb_putn(&req->body_out, framed, fl);
+            free(framed);
+        } else {
+            sb_putn(&req->body_out, body, body_len);
+        }
+    }
 }
 
 static void be_json_escape_into(StrBuf *sb, const char *s) {
@@ -14944,6 +15610,22 @@ static void *backend_conn_main(void *argp) {
             if (!body.buf) sb_puts(&body, "");
             req.body = body.buf;
             req.body_len = body.len;
+            if (g_ninja_on && ninja_is_framed(req.body, req.body_len)) {
+                unsigned char *pt; size_t ptlen; int was;
+                if (ninja_unframe(req.body, req.body_len, &pt, &ptlen, &was) == 0) {
+                    free(body.buf);
+                    body.buf = (char *)pt;
+                    body.len = ptlen;
+                    body.cap = ptlen + 1;
+                    req.body = body.buf;
+                    req.body_len = body.len;
+                } else {
+                    be_reply_error(&req, 400, "ninja_crypt: authentication failed");
+                    req.force_close = 1;
+                    free(target); free(version);
+                    goto respond;
+                }
+            }
             if (body_err == 2) {
                 be_reply_error(&req, 413, "request body too large");
                 req.force_close = 1;
@@ -16501,6 +17183,12 @@ static void sock_do_accept(SockRt *rt) {
 }
 
 static void sock_send_str(SockRt *rt, const char *s) {
+    char *framed = NULL;
+    if (g_ninja_on) {
+        size_t fl;
+        framed = ninja_frame((const unsigned char *)(s ? s : ""), strlen(s ? s : ""), &fl);
+        s = framed;
+    }
     int fd = sock_active_fd(rt);
     if (fd < 0) sock_die("state", "socket is not connected (connect; or accept; first)");
     if (!rt->connected && !(rt->udp && rt->has_peer)) {
@@ -16512,6 +17200,7 @@ static void sock_send_str(SockRt *rt, const char *s) {
     if (rt->udp) {
         ssize_t n = sendto(fd, s, len, 0, (struct sockaddr *)&rt->peer, rt->peerlen);
         if (n < 0) sock_die_errno("network", "send failed");
+        free(framed);
         return;
     }
     while (off < len) {
@@ -16522,6 +17211,7 @@ static void sock_send_str(SockRt *rt, const char *s) {
         }
         off += (size_t)n;
     }
+    free(framed);
 }
 
 static char *sock_recv_str(SockRt *rt) {
@@ -16549,6 +17239,15 @@ static char *sock_recv_str(SockRt *rt) {
         sock_die_errno("network", "receive failed");
     }
     buf[n] = 0;
+    if (g_ninja_on && ninja_is_framed(buf, (size_t)n)) {
+        unsigned char *pt; size_t ptlen; int was;
+        if (ninja_unframe(buf, (size_t)n, &pt, &ptlen, &was) == 0) {
+            free(buf);
+            return (char *)pt;
+        }
+        free(buf);
+        ninja_die("state", "ninja_crypt: authentication failed (wrong key or tampered data)");
+    }
     return buf;
 }
 
@@ -16720,8 +17419,16 @@ static void fs_open_for(const char *path, const char *mode, const char *verb) {
 static void fs_write_text(const char *txt, int newline) {
     if (!g_fs_file)
         fs_die("state", "no file is open (use create_file or open_file first)");
-    fputs(txt ? txt : "", g_fs_file);
-    if (newline) fputc('\n', g_fs_file);
+    if (g_ninja_on) {
+        size_t fl;
+        char *framed = ninja_frame((const unsigned char *)(txt ? txt : ""), strlen(txt ? txt : ""), &fl);
+        fwrite(framed, 1, fl, g_fs_file);
+        fputc('\n', g_fs_file);
+        free(framed);
+    } else {
+        fputs(txt ? txt : "", g_fs_file);
+        if (newline) fputc('\n', g_fs_file);
+    }
     fflush(g_fs_file);
 }
 
@@ -24224,6 +24931,7 @@ static Value eval_expr(Expr *e, Frame *fr) {
             if (is_io_builtin(e->name)) return eval_io_call(e, fr);
             if (is_regex_builtin(e->name)) return eval_regex_call(e, fr);
             if (is_uuid_builtin(e->name)) return eval_uuid_call(e, fr);
+            if (is_ninja_builtin(e->name)) return eval_ninja_call(e, fr);
             if (is_webdev_builtin(e->name)) return eval_webdev_call(e, fr);
             if (is_map_builtin(e->name)) return eval_map_call(e, fr);
             if (is_compress_builtin(e->name)) return eval_compress_call(e, fr);
@@ -25523,6 +26231,20 @@ static int exec_stmt(Stmt *s, Frame *fr) {
             return FLOW_NORMAL;
         case ST_CATCH_END:
             if (g_prog && g_prog->imported_catch_error) rol_catch_end();
+            return FLOW_NORMAL;
+        case ST_NINJA_ON: {
+            char *pass = NULL;
+            if (s->expr) {
+                Value v = eval_expr(s->expr, fr);
+                pass = xstrdup(io_string_arg(&v, "go_ninja", s->line));
+                val_free(&v);
+            }
+            ninja_activate(pass);
+            free(pass);
+            return FLOW_NORMAL;
+        }
+        case ST_NINJA_OFF:
+            ninja_deactivate();
             return FLOW_NORMAL;
         case ST_BLOCK: {
             Scope *parent = fr->scope;
@@ -27817,6 +28539,11 @@ static int exec_stmt(Stmt *s, Frame *fr) {
                     char *path = esp_eval_string(s->expr, fr, s->line);
                     char *data = fs_read_all(path);
                     free(path);
+                    if (g_ninja_on && ninja_is_framed(data, strlen(data))) {
+                        char *plain = ninja_unframe_lines(data);
+                        free(data);
+                        data = plain;
+                    }
                     Value v = val_string_take(data);
                     esp_declare(fr, s->name, &v, "string");
                     val_free(&v);
@@ -28811,6 +29538,9 @@ static void validate_expr(Expr *e) {
     if (e->kind == EX_CALL && is_uuid_builtin(e->name) && !g_prog->imported_uuid)
         fail_at(e->line, "'%s' needs the uuid import; add this line at the top of the file:\n"
                          "    rolang::import::<uuid>", e->name);
+    if (e->kind == EX_CALL && is_ninja_builtin(e->name) && !g_prog->imported_ninja_crypt)
+        fail_at(e->line, "'%s' needs the ninja_crypt mod; add this line at the top of the file:\n"
+                         "    rolang::mod::<ninja_crypt>", e->name);
     if (e->kind == EX_CALL && is_map_builtin(e->name) && !g_prog->imported_map)
         fail_at(e->line, "'%s' needs the map import; add this line at the top of the file:\n"
                          "    rolang::import::<map>", e->name);
@@ -30515,6 +31245,18 @@ static char *ct_check_expr(Expr *e) {
                     fail_at(e->line, "function 'make_uuid' takes 0 argument(s) but %d were given", e->argc);
                 return xstrdup("string");
             }
+            if (is_ninja_builtin(e->name)) {
+                if (strcmp(e->name, "ninja_on") == 0) {
+                    if (e->argc != 0)
+                        fail_at(e->line, "function 'ninja_on' takes 0 argument(s) but %d were given", e->argc);
+                    return xstrdup("bool");
+                }
+                if (e->argc != 1)
+                    fail_at(e->line, "function '%s' takes 1 argument(s) but %d were given", e->name, e->argc);
+                char **at = ct_check_args(e);
+                ct_check_assignable_c(at[0], "string", e->line, e->col, "argument");
+                return xstrdup("string");
+            }
             if (is_webdev_builtin(e->name)) {
                 if (e->argc != 3)
                     fail_at(e->line, "function 'build_web_page' takes 3 argument(s) (html, css, javascript) but %d were given", e->argc);
@@ -31379,6 +32121,20 @@ static void ct_check_stmt(Stmt *s) {
                 fail_at(s->line, "'%s(%s);' needs rolang::import::<catch_error> (add it at the top of the file)",
                         nm, s->name ? s->name : "main");
             }
+            return;
+        case ST_NINJA_ON:
+            if (!g_prog->imported_ninja_crypt)
+                fail_at(s->line, "'go_ninja();' needs the ninja_crypt mod; add this line at the top of the file:\n"
+                                 "    rolang::mod::<ninja_crypt>");
+            if (s->expr) {
+                char *at = ct_check_expr(s->expr);
+                ct_check_assignable(at, "string", s->line, "go_ninja argument");
+            }
+            return;
+        case ST_NINJA_OFF:
+            if (!g_prog->imported_ninja_crypt)
+                fail_at(s->line, "'no_ninja();' needs the ninja_crypt mod; add this line at the top of the file:\n"
+                                 "    rolang::mod::<ninja_crypt>");
             return;
         case ST_BLOCK: ct_check_block_body(s); return;
         case ST_CLI: {
@@ -33314,6 +34070,88 @@ static void catch_validate_markers(Program *prog) {
     g_ccur_file = NULL;
 }
 
+static void ninja_walk(Stmt *s, const char *fn_name, int is_main, int direct) {
+    if (!s) return;
+    if (s->kind == ST_NINJA_ON || s->kind == ST_NINJA_OFF) {
+        const char *nm = s->kind == ST_NINJA_ON ? "go_ninja" : "no_ninja";
+        if (!g_prog->imported_ninja_crypt)
+            catch_fail_atc(1, s->line, s->col,
+                "'%s();' needs the ninja_crypt mod (add rolang::mod::<ninja_crypt> at the top of the file, then call go_ninja() in stack->main())",
+                nm);
+        else if (!is_main)
+            catch_fail_atc(1, s->line, s->col,
+                "'%s();' is only allowed directly inside stack->main() (found in '%s')",
+                nm, fn_name ? fn_name : "?");
+        else if (!direct)
+            catch_fail_atc(1, s->line, s->col,
+                "'%s();' must be a direct statement of stack->main(), not nested inside another block",
+                nm);
+        return;
+    }
+    if (s->kind == ST_BLOCK) {
+        for (int i = 0; i < s->count; i++)
+            ninja_walk(s->stmts[i], fn_name, is_main, 0);
+        return;
+    }
+    ninja_walk(s->then_stmt, fn_name, is_main, 0);
+    ninja_walk(s->else_stmt, fn_name, is_main, 0);
+    ninja_walk(s->body, fn_name, is_main, 0);
+    ninja_walk(s->init_stmt, fn_name, is_main, 0);
+    ninja_walk(s->post_stmt, fn_name, is_main, 0);
+    for (int i = 0; i < s->arm_count; i++)
+        ninja_walk(s->arm_bodies[i], fn_name, is_main, 0);
+    for (int i = 0; i < s->cli_cmd_count; i++)
+        ninja_walk(s->cli_cmds[i].body, fn_name, is_main, 0);
+    for (int i = 0; i < s->gui_widget_count; i++)
+        ninja_walk(s->gui_widgets[i].body, fn_name, is_main, 0);
+}
+
+static void ninja_validate_markers(Program *prog) {
+    FuncDef *main_fn = NULL;
+    for (int i = 0; i < prog->func_count; i++)
+        if (!prog->funcs[i].is_method && strcmp(prog->funcs[i].name, "main") == 0) {
+            main_fn = &prog->funcs[i];
+            break;
+        }
+    for (int i = 0; i < prog->top_count; i++) {
+        g_ccur_file = prog->top[i]->file;
+        ninja_walk(prog->top[i], NULL, 0, 0);
+    }
+    for (int i = 0; i < prog->func_count; i++) {
+        FuncDef *fn = &prog->funcs[i];
+        if (!fn->body) continue;
+        if (fn != main_fn && main_fn && main_fn->body && fn->body == main_fn->body)
+            continue;
+        int is_main = (fn == main_fn);
+        g_ccur_file = fn->file;
+        if (is_main && fn->body->kind == ST_BLOCK) {
+            for (int j = 0; j < fn->body->count; j++)
+                ninja_walk(fn->body->stmts[j], fn->name, 1, 1);
+        } else {
+            ninja_walk(fn->body, fn->name, is_main, 0);
+        }
+    }
+    if (prog->imported_ninja_crypt) {
+        if (!main_fn) {
+            g_ccur_file = NULL;
+            catch_fail_atc(1, 1, 0,
+                "rolang::mod::<ninja_crypt> but no stack->main() found "
+                "(every RoLang program needs: stack->main() { go_ninja(); ... })");
+        } else if (main_fn->body && main_fn->body->kind == ST_BLOCK) {
+            int ngon = 0;
+            for (int i = 0; i < main_fn->body->count; i++)
+                if (main_fn->body->stmts[i]->kind == ST_NINJA_ON) ngon++;
+            if (ngon == 0) {
+                g_ccur_file = main_fn->file;
+                catch_fail_atc(1, main_fn->line, 0,
+                    "the ninja_crypt mod is present but stack->main() never calls go_ninja() "
+                    "(add go_ninja(); as a statement in stack->main())");
+            }
+        }
+    }
+    g_ccur_file = NULL;
+}
+
 /* Every error the compiler or runtime can produce, categorized for the
  * catch_error report (SPEC 10.29): a tagged error[<kind>] prefix wins
  * (the ERROR_KINDS runtime kinds and the checker's error[type] /
@@ -33471,6 +34309,7 @@ static void validate_program(Program *prog) {
     int prev_catch_mode = g_catch_mode;
     if (catch_mode) { g_ct_collect = 1; g_catch_mode = 1; }
     catch_validate_markers(prog);
+    ninja_validate_markers(prog);
     {
         int done = 0;
         jmp_buf *save_trap = g_diag_trap;
@@ -36496,6 +37335,7 @@ static void lsp_emit_completions(StrBuf *sb, const char *txt, int *first_io) {
                          "request delete", "request head",
                          "with json", "with text", "with header", "with param", "with timeout", NULL}},
         {"uuid", 3, {"make_uuid", NULL}},
+        {"ninja_crypt", 3, {"ninja_encrypt", "ninja_decrypt", "ninja_on", "go_ninja", "no_ninja", NULL}},
         {"map", 3, {"make_map", "map_put", "map_get", "map_get_or", "map_has", "map_delete", "map_len", "map_keys", NULL}},
         {"backend", 3, {"create_backend", "on_get", "on_post", "on_put", "on_delete", "on_patch",
                         "on_route", "on_not_found", "listen_on", "serve_requests", "allow_any_origin",
@@ -36777,6 +37617,9 @@ static void lsp_emit_signature_help(StrBuf *sb, const char *txt, size_t cursor) 
         {"session_head", "session_head(s: i64, url: str) -> response", {"s: i64", "url: str", NULL}},
         {"session_send", "session_send(s: i64, method: str, url: str, body: str) -> response", {"s: i64", "method: str", "url: str", "body: str", NULL}},
         {"make_uuid", "make_uuid() -> string", {NULL}},
+        {"ninja_encrypt", "ninja_encrypt(s: str) -> string", {"s: str", NULL}},
+        {"ninja_decrypt", "ninja_decrypt(s: str) -> string", {"s: str", NULL}},
+        {"ninja_on", "ninja_on() -> bool", {NULL}},
         {"make_map", "make_map() -> map", {NULL}},
         {"map_put", "map_put(m: map, key: str, value) -> bool", {"m: map", "key: str", "value", NULL}},
         {"map_get", "map_get(m: map, key: str)", {"m: map", "key: str", NULL}},

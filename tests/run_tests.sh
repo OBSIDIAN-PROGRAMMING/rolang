@@ -3660,7 +3660,7 @@ fi
 printf 'rolang::mod::<pic>\nstack->main() {}\n' > "$TMP/badmod.ro"
 "$BIN" run "$TMP/badmod.ro" >"$TMP/bm.out" 2>"$TMP/bm.err"; bmrc=$?
 if [ "$bmrc" != 0 ] && grep -q "unknown mod 'pic'" "$TMP/bm.err" \
-   && grep -q "seven mods, esp32, arduino, raspberrypi, code, flipper, colorgirl and web_dev" "$TMP/bm.err"; then
+   && grep -q "eight mods, esp32, arduino, raspberrypi, code, flipper, colorgirl, web_dev and ninja_crypt" "$TMP/bm.err"; then
     pass "mods: unknown mod is rejected listing esp32/arduino/raspberrypi/code/flipper/colorgirl/web_dev"
 else
     bad "mods: unknown mod message"
@@ -4432,8 +4432,8 @@ cat > "$TMP/wd_badmod.ro" <<'EOF'
 rolang::mod::<webdevv>
 stack->main() { }}
 EOF
-expect_error "web_dev: unknown mod lists all seven mods" "$TMP/wd_badmod.ro" \
-    "RoLang has seven mods, esp32, arduino, raspberrypi, code, flipper, colorgirl and web_dev"
+expect_error "web_dev: unknown mod lists all eight mods" "$TMP/wd_badmod.ro" \
+    "RoLang has eight mods, esp32, arduino, raspberrypi, code, flipper, colorgirl, web_dev and ninja_crypt"
 cat > "$TMP/wd_nopage.ro" <<'EOF'
 rolang::mod::<code>
 rolang::mod::<web_dev>
@@ -5822,6 +5822,207 @@ if "$TMP/fieldwrap.bin" >"$TMP/fieldwrap.out" 2>/dev/null && diff -q "$TMP/field
 else
     bad "i64 field/local/array ++ and += wrap (compiled)"
     cat "$TMP/fieldwrap.out" 2>/dev/null
+fi
+
+# --- ninja_crypt mod (encrypt traffic + files while active, both engines) --
+cat > "$TMP/ninja_helpers.ro" <<'EOF'
+rolang::mod::<ninja_crypt>
+rolang::import::<quickprt>
+build-> seal(x: string) -> string {
+    return ninja_encrypt(x);
+  }
+}
+stack->main() {
+    go_ninja("suite-pass-1");
+    let f := seal("attack at dawn");
+    prt_("framed={} back={} on={}", f.starts_with("NINJA1:"), ninja_decrypt(f) == "attack at dawn", ninja_on());
+    no_ninja();
+    prt_("off={}", ninja_on());
+  }
+}
+EOF
+cat > "$TMP/ninja_helpers.expected" <<'EOF'
+framed=true back=true on=true
+off=false
+EOF
+expect_run "ninja_crypt: encrypt/decrypt helpers roundtrip (interpreter)" "$TMP/ninja_helpers.ro" "$TMP/ninja_helpers.expected"
+"$BIN" compile "$TMP/ninja_helpers.ro" -o "$TMP/ninja_helpers.bin" >/dev/null 2>&1
+if "$TMP/ninja_helpers.bin" >"$TMP/ninja_helpers.out" 2>/dev/null && diff -q "$TMP/ninja_helpers.expected" "$TMP/ninja_helpers.out" >/dev/null; then
+    pass "ninja_crypt: encrypt/decrypt helpers roundtrip (compiled)"
+else
+    bad "ninja_crypt: encrypt/decrypt helpers roundtrip (compiled)"
+    cat "$TMP/ninja_helpers.out" 2>/dev/null
+fi
+cat > "$TMP/ninja_tamper.ro" <<'EOF'
+rolang::mod::<ninja_crypt>
+rolang::import::<quickprt>
+stack->main() {
+    go_ninja("suite-pass-1");
+    let f := ninja_encrypt("integrity check");
+    prt_("ok={}", ninja_decrypt(f) == "integrity check");
+    let bad = f + "QQ";
+    prt_("bad={}", ninja_decrypt(bad));
+  }
+}
+EOF
+"$BIN" compile "$TMP/ninja_tamper.ro" -o "$TMP/ninja_tamper.bin" >/dev/null 2>&1
+"$BIN" run "$TMP/ninja_tamper.ro" >"$TMP/nt_i.out" 2>"$TMP/nt_i.err"; NT_I=$?
+timeout 20 "$TMP/ninja_tamper.bin" >"$TMP/nt_n.out" 2>"$TMP/nt_n.err"; NT_N=$?
+if [ "$NT_I" = 10 ] && [ "$NT_N" = 10 ] && diff -q "$TMP/nt_i.out" "$TMP/nt_n.out" >/dev/null \
+   && grep -qF "ok=true" "$TMP/nt_i.out" \
+   && grep -qF "ninja_crypt: authentication failed" "$TMP/nt_i.err" \
+   && grep -qF "ninja_crypt: authentication failed" "$TMP/nt_n.err"; then
+    pass "ninja_crypt: tampered data rejected in both engines (exit 10)"
+else
+    bad "ninja_crypt: tamper rejection (i=$NT_I n=$NT_N)"
+    cat "$TMP/nt_i.out" "$TMP/nt_i.err" "$TMP/nt_n.out" "$TMP/nt_n.err" 2>/dev/null
+fi
+cat > "$TMP/ninja_nomap.ro" <<'EOF'
+rolang::import::<quickprt>
+stack->main() {
+    prt_("{}", ninja_encrypt("x"));
+  }
+}
+EOF
+expect_error "ninja_crypt: helpers need the mod" "$TMP/ninja_nomap.ro" "needs the ninja_crypt mod"
+cat > "$TMP/ninja_nogo.ro" <<'EOF'
+rolang::mod::<ninja_crypt>
+rolang::import::<quickprt>
+stack->main() {
+    prt_("{}", ninja_encrypt("x"));
+  }
+}
+EOF
+expect_error "ninja_crypt: mod without go_ninja in main is rejected" "$TMP/ninja_nogo.ro" "never calls go_ninja()"
+cat > "$TMP/ninja_badplace.ro" <<'EOF'
+rolang::mod::<ninja_crypt>
+rolang::import::<quickprt>
+build-> arm() -> void {
+    go_ninja();
+  }
+}
+stack->main() {
+    go_ninja();
+    arm();
+  }
+}
+EOF
+expect_error "ninja_crypt: go_ninja outside main is rejected" "$TMP/ninja_badplace.ro" "only allowed directly inside stack->main()"
+cat > "$TMP/ninja_files.ro" <<EOF
+rolang::mod::<ninja_crypt>
+rolang::import::<errors>
+rolang::import::<filesys>
+rolang::import::<io>
+rolang::import::<quickprt>
+stack->main() {
+    go_ninja("suite-pass-3");
+    let w := write_file("$TMP/ninja_secret.txt", "launch codes are 42");
+    let r := read_file("$TMP/ninja_secret.txt");
+    prt_("io ok={} val={}", w.ok && r.ok, r.value);
+    make_folder("$TMP/ninjafs");
+    create_file("$TMP/ninjafs/note.txt");
+    write_file("chunk one ");
+    write_file_newline("chunk two");
+    close_file;
+    read_text("$TMP/ninjafs/note.txt") as got;
+    prt_("filesys same={}", got.starts_with("chunk one"));
+    no_ninja();
+  }
+}
+EOF
+cat > "$TMP/ninja_files.expected" <<'EOF'
+io ok=true val=launch codes are 42
+filesys same=true
+EOF
+expect_run "ninja_crypt: io/filesys encrypted at rest, transparent read (interpreter)" "$TMP/ninja_files.ro" "$TMP/ninja_files.expected"
+"$BIN" compile "$TMP/ninja_files.ro" -o "$TMP/ninja_files.bin" >/dev/null 2>&1
+if "$TMP/ninja_files.bin" >"$TMP/ninja_files.out" 2>/dev/null && diff -q "$TMP/ninja_files.expected" "$TMP/ninja_files.out" >/dev/null \
+   && grep -q "^NINJA1:" "$TMP/ninja_secret.txt" && ! grep -qF "launch codes" "$TMP/ninja_secret.txt" \
+   && grep -q "^NINJA1:" "$TMP/ninjafs/note.txt" && ! grep -qF "chunk one" "$TMP/ninjafs/note.txt"; then
+    pass "ninja_crypt: files framed on disk, compiled parity"
+else
+    bad "ninja_crypt: file encryption (compiled)"
+    cat "$TMP/ninja_files.out" "$TMP/ninja_secret.txt" "$TMP/ninjafs/note.txt" 2>/dev/null
+fi
+cat > "$TMP/ninja_backend.ro" <<'EOF'
+rolang::mod::<ninja_crypt>
+rolang::import::<backend>
+rolang::import::<quickprt>
+build-> echo() -> void {
+    reply_text(200, request_body());
+  }
+}
+stack->main() {
+    go_ninja("suite-pass-2");
+    let app = create_backend();
+    on_post(app, "/echo", echo);
+    serve_requests(app, 18088, 2);
+    prt_("ninja backend done");
+  }
+}
+EOF
+cat > "$TMP/ninja_backend_probe.py" <<'PYEOF'
+import base64, hashlib, os, socket, sys, time
+from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+KEY = hashlib.pbkdf2_hmac("sha256", b"suite-pass-2", b"RoLang ninja_crypt v1", 100000, 32)
+ctr = [0]
+def frame(pt):
+    ctr[0] += 1
+    nonce = os.urandom(12)
+    payload = nonce + ctr[0].to_bytes(8, "little") + ChaCha20Poly1305(KEY).encrypt(nonce, pt, None)
+    return b"NINJA1:" + base64.b64encode(payload)
+def unframe(body):
+    raw = base64.b64decode(body[7:])
+    return ChaCha20Poly1305(KEY).decrypt(raw[:12], raw[20:], None)
+def req(raw):
+    s = None
+    for _ in range(50):
+        try: s = socket.create_connection(("127.0.0.1", 18088), timeout=10); break
+        except OSError: time.sleep(0.1)
+    if s is None: raise RuntimeError("server did not start")
+    s.sendall(raw); data = b""
+    try:
+        while True:
+            if b"\r\n\r\n" in data:
+                head, body = data.split(b"\r\n\r\n", 1)
+                cl = None
+                for ln in head.decode("latin1").split("\r\n")[1:]:
+                    if ln.lower().startswith("content-length:"): cl = int(ln.split(":",1)[1])
+                if cl is not None and len(body) >= cl: break
+            chunk = s.recv(65536)
+            if not chunk: break
+            data += chunk
+    finally: s.close()
+    head, body = (data.split(b"\r\n\r\n", 1) + [b""])[:2] if b"\r\n\r\n" in data else (data, b"")
+    return head.decode("latin1").split("\r\n")[0], body
+body = frame(b"hello ninja")
+st, resp = req(b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: " + str(len(body)).encode() + b"\r\nConnection: close\r\n\r\n" + body)
+print(f"framed-req: {st} framed={resp.startswith(b'NINJA1:')} plain={unframe(resp).decode()}")
+st, resp = req(b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nConnection: close\r\n\r\nplain")
+print(f"plain-req: {st} framed={resp.startswith(b'NINJA1:')} plain={unframe(resp).decode()}")
+PYEOF
+"$BIN" compile "$TMP/ninja_backend.ro" -o "$TMP/ninja_backend.bin" >/dev/null 2>&1
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import cryptography' >/dev/null 2>&1; then
+    timeout 30 "$BIN" run "$TMP/ninja_backend.ro" >"$TMP/nb_i_srv.out" 2>&1 &
+    BE_PID=$!
+    python3 "$TMP/ninja_backend_probe.py" >"$TMP/nb_i.out" 2>&1; BE_PRC=$?
+    wait "$BE_PID" 2>/dev/null
+    timeout 30 "$TMP/ninja_backend.bin" >"$TMP/nb_n_srv.out" 2>&1 &
+    BE_PID=$!
+    python3 "$TMP/ninja_backend_probe.py" >"$TMP/nb_n.out" 2>&1; BE_NRC=$?
+    wait "$BE_PID" 2>/dev/null
+    if [ "$BE_PRC" = 0 ] && [ "$BE_NRC" = 0 ] && diff -q "$TMP/nb_i.out" "$TMP/nb_n.out" >/dev/null \
+       && grep -qF "framed-req: HTTP/1.1 200 OK framed=True plain=hello ninja" "$TMP/nb_i.out" \
+       && grep -qF "plain-req: HTTP/1.1 200 OK framed=True plain=plain" "$TMP/nb_i.out" \
+       && grep -qF "ninja backend done" "$TMP/nb_i_srv.out" \
+       && grep -qF "ninja backend done" "$TMP/nb_n_srv.out"; then
+        pass "ninja_crypt: backend traffic framed + python-peer interop (interp==native)"
+    else
+        bad "ninja_crypt: backend traffic interp==native (i=$BE_PRC n=$BE_NRC)"
+        cat "$TMP/nb_i.out" "$TMP/nb_n.out" "$TMP/nb_i_srv.out" "$TMP/nb_n_srv.out" 2>/dev/null
+    fi
+else
+    pass "ninja_crypt: backend traffic (skipped: no python3/cryptography)"
 fi
 
 # --- summary ------------------------------------------------------------------

@@ -21,7 +21,7 @@ The rest of the documentation set:
 Quick start:
 
 ```sh
-make install                                # build + install rolang 1.9.0
+make install                                # build + install rolang 1.10.0
 rolang run examples/hello.ro                # first program
 rolang run examples/concurrency.ro          # threads/processes/tasks
 ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 \

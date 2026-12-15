@@ -2,7 +2,7 @@
 
 ### Learn RoLang by running it: core syntax, twenty-eight imports, eight mods, and one very large program
 
-*RoLang 1.9.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
+*RoLang 1.10.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
 ![RoLang at a glance: core, imports, mods](images/language-map.svg)
 
@@ -30,7 +30,7 @@ is one `rolang run` away.
 ```sh
 make -C ~/Projects/rolang        # builds ./rolang (single C11 file, src/rolang.c)
 make -C ~/Projects/rolang install # installs ~/.local/bin/rolang
-rolang --version                 # rolang 1.9.0
+rolang --version                 # rolang 1.10.0
 ```
 
 ---
@@ -1537,6 +1537,7 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/modules.ro`](../examples/modules.ro) | modules.ro -- multi-file programs with `rolang::import::<./path>` |
 | [`examples/modules_lib.ro`](../examples/modules_lib.ro) | modules_lib.ro -- a module imported by modules.ro (not run directly) |
 | [`examples/netty.ro`](../examples/netty.ro) | netty.ro -- the networking toolkit in English: interfaces, IP and |
+| [`examples/ninja_crypt.ro`](../examples/ninja_crypt.ro) | ninja_crypt.ro -- encrypt everything the program sends (SPEC 10.36) |
 | [`examples/nmap.ro`](../examples/nmap.ro) | nmap.ro -- run real nmap scans from RoLang code |
 | [`examples/port_scanner.ro`](../examples/port_scanner.ro) | port_scanner.ro -- simple TCP port scanner |
 | [`examples/raspberrypi.ro`](../examples/raspberrypi.ro) | raspberrypi.ro -- GPIO, camera and display on a Raspberry Pi, in English |
@@ -5294,6 +5295,77 @@ stack->main() {
 ```
 </details>
 
+<details><summary><code>examples/ninja_crypt.ro</code> — ninja_crypt.ro -- encrypt everything the program sends (SPEC 10.36)</summary>
+
+```ro
+// ninja_crypt.ro -- encrypt everything the program sends (SPEC 10.36).
+// Run it with: rolang run examples/ninja_crypt.ro
+//
+// go_ninja() in stack->main() turns protection on for the whole
+// program: backend replies, http client bodies, socket messages and
+// files written through io/filesys are ChaCha20-Poly1305 framed as
+// NINJA1:<base64> text. Receivers running with the same passphrase
+// unwrap frames transparently. no_ninja() wipes the key.
+rolang::mod::<ninja_crypt>
+rolang::import::<backend>
+rolang::import::<errors>
+rolang::import::<http>
+rolang::import::<io>
+rolang::import::<quickprt>
+rolang::import::<socket>
+rolang::import::<thread/multiproc/asyncio>
+
+build-> echo() -> void {
+    reply_text(200, request_body());
+  }
+}
+build-> serve(app: i64, port: i64) -> i64 {
+    serve_requests(app, port, 1);
+    return 0;
+  }
+}
+build-> seal(x: string) -> string {
+    return ninja_encrypt(x);
+  }
+}
+
+stack->main() {
+    go_ninja("demo-passphrase");
+
+    // Helpers work anywhere (functions, classes, methods).
+    let framed := seal("attack at dawn");
+    prt_("framed: {}", framed);
+    prt_("unwrapped: {}", ninja_decrypt(framed));
+
+    // Files are encrypted at rest and read back transparently.
+    let w := write_file("/tmp/ninja_crypt_demo.txt", "launch codes are 42");
+    let r := read_file("/tmp/ninja_crypt_demo.txt");
+    prt_("file roundtrip ok={} val={}", w.ok && r.ok, r.value);
+
+    // The backend's replies are framed; the http client in this same
+    // program unwraps them. A curl/browser without the passphrase
+    // only ever sees NINJA1:... ciphertext.
+    let app = create_backend();
+    on_post(app, "/echo", echo);
+    start thread serve(app, 18431) as server;
+    let mut up := false;
+    for tries in 0..50 {
+        probe "127.0.0.1:18431" as now_up;
+        if now_up { up = true; break; }}
+        sleep for 100 milliseconds;
+      }
+    }
+    let reply := http_post("http://127.0.0.1:18431/echo", "top secret payload");
+    prt_("echo reply: {}", reply);
+
+    wait for server;
+    no_ninja();
+    prt_("ninja off={}", !ninja_on());
+  }
+}
+```
+</details>
+
 <details><summary><code>examples/nmap.ro</code> — nmap.ro -- run real nmap scans from RoLang code</summary>
 
 ```ro
@@ -6787,7 +6859,7 @@ rolang debug <file.ro>      run under the RoStudio debugger protocol
                              ROSTUDIO_DEBUG_BREAKPOINTS,
                              ROSTUDIO_DEBUG_STOP_ON_ENTRY=1,
                              ROSTUDIO_DEBUG_BREAK_ON_ERROR=1)
-rolang --version            print the version (1.9.0)
+rolang --version            print the version (1.10.0)
 rolang --help               the built-in help, including the import list
 ```
 

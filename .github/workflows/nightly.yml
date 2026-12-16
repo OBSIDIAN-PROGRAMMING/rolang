@@ -35,8 +35,13 @@ jobs:
         run: make -j2
 
       - name: Install RoStudio (release binary)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ver=$(curl -fsSL https://api.github.com/repos/Rolang-Programmimg/rostudio/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
+          # Authenticated lookup: unauthenticated api.github.com calls
+          # rate-limit (403) from shared runner IPs, leaving ver empty.
+          ver=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" https://api.github.com/repos/Rolang-Programmimg/rostudio/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
+          test -n "${ver}"
           curl -fsSL "https://github.com/Rolang-Programmimg/rostudio/releases/download/${ver}/rostudio-${ver#v}-linux-x86_64.tar.gz" -o /tmp/rostudio.tar.gz
           tar -xzf /tmp/rostudio.tar.gz -C /tmp
           install -d /usr/local/bin

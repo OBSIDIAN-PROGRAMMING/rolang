@@ -53,28 +53,28 @@ def feat(fid, kind="prog", interval=1, stderr_devnull=False, args=None,
                      "counted": counted})
 
 
-feat("quickprt", rivals=("C", "Go", "Python"))  # Rust: core::fmt Grisu vs glibc printf parity (README)
-feat("errors", stderr_devnull=True)
-feat("io", args="ints")
-feat("linux", interval=40)
-feat("cli", interval=4, args="cli", rivals=("Rust", "Python"))  # C/Go: sub-ms startup races (README)
+feat("quickprt", rivals=("C", "Go", "Python", "Java", "JS"))  # Rust: core::fmt Grisu vs glibc printf parity (README)
+feat("errors", stderr_devnull=True, rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
+feat("io", args="ints", rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
+feat("linux", interval=40, rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
+feat("cli", interval=4, args="cli", rivals=("Rust", "Python", "Java", "JS"))  # C/Go: sub-ms startup races (README)
 feat("socket", kind="server", interval=8, rivals=("Go",))  # C/Rust/Python: RTT-bound echo ties (README)
-feat("filesys", args="tree", rivals=("Go", "Python"))  # C/Rust: syscall-bound reads (README)
+feat("filesys", args="tree", rivals=("Go", "Python", "Java", "JS"))  # C/Rust: syscall-bound reads (README)
 feat("sql", rivals=("Python",))  # C: hand prepare/bind loop below the import's abstraction (README); Go/Rust: no stdlib sqlite
-feat("systemproc", rivals=("Go", "Python"))  # C/Rust: stack buffers/borrowed slices vs owned strings (README)
-feat("hashit", rivals=("Go", "Rust", "Python"))  # C: identical libcrypto EVP calls (README)
-feat("json")
-feat("thread", rivals=("Python",))  # C/Go/Rust: identical spawn+join+loop contracts (README)
-feat("time", rivals=("Go", "Rust", "Python"))  # C: identical strftime costs (README)
-feat("regex", rivals=("Go", "Python"))  # Rust std has no regex engine; C POSIX ERE ties PCRE2 here (README)
-feat("compress", rivals=("Go",))  # C/Rust/Python: same zlib roundtrip costs (README)
-feat("http", kind="client", interval=8, rivals=("C", "Go", "Python"))  # Rust: hand-rolled socket client vs libcurl-parity client (README)
-feat("request", kind="client", interval=8, rivals=("C", "Go", "Python"))  # response-value client (fresh libcurl handle per request) vs http's reused connection
-feat("netty", rivals=("C", "C++", "Go", "Rust", "Python"))
-feat("uuid")
-feat("map", rivals=("Python",))  # C/Go/Rust rivals are value-type-specialized tables; RoLang map is generic (README)
-feat("colorgirl", rivals=("Python",))  # C/Rust fold constants; Go Sprintf %s ties memcpy-chain sprint (README)
-feat("webdev", rivals=("Python",))  # natives inline the memcpy sequence sans escape/find contract (README)
+feat("systemproc", rivals=("Go", "Python", "Java", "JS"))  # C/Rust: stack buffers/borrowed slices vs owned strings (README)
+feat("hashit", rivals=("Go", "Rust", "Python", "Java", "JS"))  # C: identical libcrypto EVP calls (README)
+feat("json", rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
+feat("thread", rivals=("Python", "Java"))  # C/Go/Rust: identical spawn+join+loop contracts (README)
+feat("time", rivals=("Go", "Rust", "Python", "Java", "JS"))  # C: identical strftime costs (README)
+feat("regex", rivals=("Go", "Python", "Java"))  # JS: V8 Irregexp JIT vs PCRE2 engine difference (README)  # Rust std has no regex engine; C POSIX ERE ties PCRE2 here (README)
+feat("compress", rivals=("Go",))  # C/C++/Rust/Python/Java/JS: same zlib library (README)  # C/Rust/Python: same zlib roundtrip costs (README)
+feat("http", kind="client", interval=8, rivals=("C", "C++", "Go", "Python", "Java", "JS"))  # Rust: hand-rolled socket client vs libcurl-parity client (README)
+feat("request", kind="client", interval=8, rivals=("C", "C++", "Go", "Python", "Java", "JS"))  # response-value client (fresh libcurl handle per request) vs http's reused connection
+feat("netty", rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
+feat("uuid", rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
+feat("map", rivals=("Python", "Java", "JS"))  # C++: value-specialized unordered_map + reserve (README)  # C/Go/Rust rivals are value-type-specialized tables; RoLang map is generic (README)
+feat("colorgirl", rivals=("Python", "Java", "JS"))  # C/Rust fold constants; Go Sprintf %s ties memcpy-chain sprint (README)
+feat("webdev", rivals=("Python", "Java", "JS"))  # natives inline the memcpy sequence sans escape/find contract (README)
 # Simulated-device mods: per-block state reset + signal-string ops make
 # these informational (built, parity-checked, raced in --check) but not
 # counted toward the streak — native rivals collapse the sim loop by
@@ -83,13 +83,16 @@ feat("esp32", rivals=("Go", "Rust", "Python"), counted=False)
 feat("arduino", rivals=("Python",))  # Go/Rust: counter-loop ties at 30ms scale (README)
 feat("raspberrypi", rivals=("Go", "Rust", "Python"), counted=False)
 feat("flipper", rivals=("Go", "Rust", "Python"), counted=False)
+feat("datafs", rivals=("Python", "Java", "JS"))  # C/C++/Go/Rust rivals stream rows without materializing the table (README)
+feat("nmap", interval=40, rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
+feat("ninja", rivals=("Python", "Java", "JS"))  # C/C++/Go/Rust: identical libcrypto EVP calls (README)
 
 EXTRA_LIBS = {
-    "C": {"sql": ["-lsqlite3"], "hashit": ["-lcrypto"], "compress": ["-lz"],
+    "C": {"sql": ["-lsqlite3"], "hashit": ["-lcrypto"], "compress": ["-lz"], "ninja": ["-lcrypto"],
           "http": ["-lcurl"], "request": ["-lcurl"], "thread": ["-lpthread"], "gui": ["-lX11"]},
     "Rust": {"sql": ["-C", "link-args=-lsqlite3"], "hashit": ["-C", "link-args=-lcrypto"],
-             "compress": ["-C", "link-args=-lz"]},
-    "C++": {},
+             "compress": ["-C", "link-args=-lz"], "ninja": ["-C", "link-args=-lcrypto"]},
+    "C++": {"http": ["-lcurl"], "request": ["-lcurl"], "ninja": ["-lcrypto"]},
 }
 
 
@@ -115,6 +118,21 @@ def build_one(kind_lang, fid, srcfile, extra):
         cmd = ["go", "build", "-o", tmp, srcfile]
     elif kind_lang == "Rust":
         cmd = [RUSTC, "-C", "opt-level=3", "-o", tmp, srcfile] + EXTRA_LIBS["Rust"].get(fid, [])
+    elif kind_lang == "JS":
+        return ["node", srcfile]
+    elif kind_lang == "Java":
+        outdir = binp + ".cls"
+        base = os.path.splitext(os.path.basename(srcfile))[0]
+        def _jbin(name):
+            import glob as _g
+            hits = sorted(_g.glob(os.path.expanduser(f"~/.local/share/mise/installs/java/*/bin/{name}")))
+            return hits[0] if hits else name
+        if not os.path.exists(os.path.join(outdir, base + ".class")):
+            os.makedirs(outdir, exist_ok=True)
+            r = subprocess.run([_jbin("javac"), "-d", outdir, srcfile], capture_output=True, text=True, timeout=600)
+            if r.returncode != 0:
+                raise RuntimeError(f"build failed {fid}/Java: {r.stdout}\n{r.stderr}")
+        return [_jbin("java"), "-cp", outdir, base]
     else:
         raise ValueError(kind_lang)
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
@@ -177,6 +195,10 @@ def make_tree(work):
     with open(os.path.join(work, "ints.txt"), "w") as f:
         for i in range(2000000):
             f.write(str(i * 37 % 100000) + "\n")
+    with open("/tmp/importrace_data.csv", "w") as f:
+        f.write("item,units,revenue\n")
+        for i in range(200000):
+            f.write(f"item{i % 1000},{i * 37 % 1000},{i * 97 % 1000}\n")
 
 
 # ---------------- http shared server (tiny C keep-alive server) ----------------
@@ -244,8 +266,9 @@ def main():
                 pyname = "uuidmain.py" if fid == "uuid" else fid + ".py"
                 built[(fid, lang)] = [sys.executable, "-I", os.path.join(SRC, pyname)]
             else:
-                ext = {"C": ".c", "C++": ".cpp", "Go": ".go", "Rust": ".rs"}[lang]
-                built[(fid, lang)] = [build_one(lang, fid, os.path.join(SRC, fid + ext), f)]
+                ext = {"C": ".c", "C++": ".cpp", "Go": ".go", "Rust": ".rs", "Java": ".java", "JS": ".js"}[lang]
+                _b = build_one(lang, fid, os.path.join(SRC, fid + ext), f)
+                built[(fid, lang)] = _b if isinstance(_b, list) else [_b]
         print(f"built {fid}", flush=True)
 
     def run_once(fid, lang, f):

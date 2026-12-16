@@ -1,0 +1,9 @@
+rolang::import::<quickprt>
+rolang::import::<data_file_system>
+stack->main() {
+    load csv "/tmp/importrace_data.csv" as t;
+    total of "revenue" in t as tot;
+    average of "units" in t as avg;
+    prt_("rows={} total={} avg2={:.2}", t.rows, tot, avg);
+  }
+}

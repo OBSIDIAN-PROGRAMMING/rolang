@@ -1,0 +1,9 @@
+rolang::import::<quickprt>
+rolang::import::<nmap>
+stack->main() {
+    map_string { "nmap", "-p", "22,80,443", "--open", "-T4", "127.0.0.1" };
+    nmap = map_string;
+    let out := nmap.output;
+    prt_("p22={} p80={} p443={} len={}", out.contains("22/tcp"), out.contains("80/tcp"), out.contains("443/tcp"), out.len > 0);
+  }
+}

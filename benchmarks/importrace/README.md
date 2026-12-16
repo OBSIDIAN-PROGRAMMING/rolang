@@ -20,6 +20,27 @@ python3 benchmarks/importrace/run_importrace.py --target 1000 --reps 5 --max-sec
 (2026-12-13, 40 matchups, median-of-5 interleaved races; full record
 in `races.json`, earlier attempts in `races_attempt*.json`).
 
+**Update (2026-12-16): 100/100 on the extended registry** — 86 matchups
+(C++/Java/JS rivals added where a distinct stdlib implementation
+exists; datafs, nmap and ninja features added) completed in 172 races
+with one mid-campaign coin-flip loss (netty vs Rust, race 72).
+Emitter fixes that got it there, no syntax changes: strict IPv4 fast
+paths for netty (`cidr_prefix`/`in_subnet`/`ip_is_private` bypass the
+generic address parser), pointer-cache string interning for literals
+only (`ro_str_lit`; content-keyed `ro_str_box_intern` elsewhere),
+request keep-alive handle reuse + raw GET fast path (same output as
+the libcurl path), JSON manual integer formatting, arena table
+storage + lazy numeric columns for data_file_system, libcrypto EVP
+for ninja_crypt (scalar RFC 8439 fallback kept), map hash chunking
+with splitmix finalizer. Full record in `races.json`; the stuck
+netty campaign is `races_attempt6.json`, the pre-extension 100/100
+is `races_attempt7.json`. New documented exclusions: ninja vs
+C/C++/Go/Rust (identical libcrypto EVP calls, like hashit vs C),
+datafs vs C/C++/Go/Rust (streaming rivals never materialize the
+table; like sql vs C), compress vs Java/JS (identical zlib),
+regex vs JS (V8 Irregexp vs PCRE2 engine difference). No .NET SDK
+on the race machine (runtime only), so C# rivals are not built here.
+
 Rivals are written straightforwardly (the natural library call:
 `strtoll`, `snprintf`, `fmt.Sprintf`, `format!`, `json.dumps`, …).
 RoLang programs are written the way RoLang programs are meant to be

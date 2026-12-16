@@ -1,9 +1,9 @@
 # Import/migration races — every import and mod, 1000 wins in a row
 
 One workload per language feature. The RoLang program uses the import
-(or mod) idiomatically; each rival (C, Go, Rust, Python — standard
-library only) implements the same algorithm and prints byte-identical
-output. A pairwise "race" is median-of-`reps` fresh processes per side
+(or mod) idiomatically; each rival (C, C++, Go, Rust, Java, JavaScript,
+Ruby, Python — standard library only) implements the same algorithm
+and prints byte-identical output. A pairwise "race" is median-of-`reps` fresh processes per side
 (interleaved, order alternated). The campaign rotates matchups
 round-robin (slow matchups — fork/exec, socket servers — are weighted
 rarer) and counts **consecutive** wins: the target is **1000 races won
@@ -40,6 +40,18 @@ datafs vs C/C++/Go/Rust (streaming rivals never materialize the
 table; like sql vs C), compress vs Java/JS (identical zlib),
 regex vs JS (V8 Irregexp vs PCRE2 engine difference). No .NET SDK
 on the race machine (runtime only), so C# rivals are not built here.
+
+**Update (2026-12-16, RoLang 1.12.1): fresh 100/100 clean sweep** —
+100 races, 100 wins, zero losses on the first attempt, over the
+current 103 counted matchups (the 17 Ruby rivals added for this run
+included; median of 5 interleaved reps). The emitter change since
+the previous record is a small-string freelist allocator for boxed
+strings up to 256 bytes (regex vs Java flips from a 1.12x loss to a
+0.84x win; json/uuid/quickprt(sprint) margins all widen). Full record
+in `races.json`; the previous 100/100 record is `races_attempt9.json`.
+New documented exclusions: sql vs Ruby (no sqlite3 gem in Ruby's
+stdlib), compress vs Ruby (same zlib roundtrip), ninja vs Ruby
+(same libcrypto EVP via the openssl gem).
 
 Rivals are written straightforwardly (the natural library call:
 `strtoll`, `snprintf`, `fmt.Sprintf`, `format!`, `json.dumps`, …).

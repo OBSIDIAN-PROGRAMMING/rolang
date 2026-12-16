@@ -5469,6 +5469,34 @@ res = result("textDocument/rename", {"textDocument":{"uri":main_uri},"position":
 check(res is None)
 send({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":main_uri,"version":5},"contentChanges":[{"text":main}]}})
 readmsg()
+# signature help: prt_ adds a newline, prt does not (and eprt_ / eprt to stderr)
+prt_text = ('rolang::import::<quickprt>\n'
+            'stack->main() {\n'
+            '    prt_("a");\n'
+            '    prt("b");\n'
+            '    eprt_("c");\n'
+            '    eprt("d");\n'
+            '  }\n'
+            '}\n')
+prt_uri = "file://" + os.path.join(tmp, "prt.ro")
+open(os.path.join(tmp, "prt.ro"), "w").write(prt_text)
+send({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":prt_uri,"languageId":"rolang","version":1,"text":prt_text}}})
+readmsg()
+for needle, off, want in [('prt_("a")', 5, "prt_("),
+                          ('prt("b")', 4, "prt("),
+                          ('eprt_("c")', 6, "eprt_("),
+                          ('eprt("d")', 5, "eprt(")]:
+    pp = pos_of(prt_text, needle)
+    res = result("textDocument/signatureHelp", {"textDocument":{"uri":prt_uri},"position":{"line":pp['line'],"character":pp['character']+off}}) or {}
+    sig = (res.get('signatures') or [{}])[0]
+    label = sig.get('label', '')
+    check(label.startswith(want))
+    if want.endswith("_("):
+        check("with a newline" in label and "without" not in label)
+    else:
+        check("without a newline" in label)
+    if want.startswith("eprt"):
+        check("(stderr)" in label)
 send({"jsonrpc":"2.0","id":99,"method":"shutdown"})
 req("shutdown", {}) if False else None
 while True:

@@ -38358,9 +38358,10 @@ static void lsp_emit_signature_help(StrBuf *sb, const char *txt, size_t cursor) 
 
     /* Builtin signatures first. */
     struct { const char *name; const char *label; const char *params[6]; } known[] = {
-        {"prt_", "prt_(format: str, ...)", {"format: str", "...", NULL}},
-        {"prt", "prt_(format: str, ...)", {"format: str", "...", NULL}},
-        {"eprt_", "eprt_(format: str, ...)", {"format: str", "...", NULL}},
+        {"prt_", "prt_(format: str, ...): prints with a newline", {"format: str", "...", NULL}},
+        {"prt", "prt(format: str, ...): prints without a newline", {"format: str", "...", NULL}},
+        {"eprt_", "eprt_(format: str, ...): prints with a newline (stderr)", {"format: str", "...", NULL}},
+        {"eprt", "eprt(format: str, ...): prints without a newline (stderr)", {"format: str", "...", NULL}},
         {"readln", "readln() -> str", {NULL}},
         {"name_and_start_wifi", "name_and_start_wifi(name: str) -> bool", {"name: str", NULL}},
         {"name_and_start_blues", "name_and_start_blues(name: str) -> bool", {"name: str", NULL}},

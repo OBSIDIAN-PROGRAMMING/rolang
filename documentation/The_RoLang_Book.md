@@ -1529,14 +1529,14 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/raspberrypi.ro`](../examples/raspberrypi.ro) | raspberrypi.ro -- GPIO, camera and display on a Raspberry Pi, in English |
 | [`examples/request.ro`](../examples/request.ro) | request.ro -- Python's requests library, in plain RoLang English |
 | [`examples/rr.ro`](../examples/rr.ro) | rr.ro -- talk to a real web server with a socket client (socket import) |
-| [`examples/sentinel.ro`](../examples/sentinel.ro) | sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.12.0 |
+| [`examples/sentinel.ro`](../examples/sentinel.ro) | sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.12.1 |
 | [`examples/showcase.ro`](../examples/showcase.ro) | showcase.ro -- everything RoLang can do so far, in one program |
 | [`examples/socket.ro`](../examples/socket.ro) | socket.ro -- a tiny TCP server with English-like socket syntax |
 | [`examples/socket_client.ro`](../examples/socket_client.ro) | socket_client.ro -- the client half of the socket demo (GUI-free zone: |
 | [`examples/socket_echo_client.ro`](../examples/socket_echo_client.ro) | socket_echo_client.ro -- TCP echo client (pair with socket_echo_server.ro) |
 | [`examples/socket_echo_server.ro`](../examples/socket_echo_server.ro) | socket_echo_server.ro -- TCP echo server (pair with socket_echo_client.ro) |
 | [`examples/sql.ro`](../examples/sql.ro) | sql.ro -- a tiny database in plain English (sql import, SQLite) |
-| [`examples/starwatch.ro`](../examples/starwatch.ro) | starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.12.0 |
+| [`examples/starwatch.ro`](../examples/starwatch.ro) | starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.12.1 |
 | [`examples/strings.ro`](../examples/strings.ro) | strings.ro -- string methods, slicing and Unicode codepoints |
 | [`examples/systemproc.ro`](../examples/systemproc.ro) | systemproc.ro -- Python's os/sys/platform, in English (one import) |
 | [`examples/time.ro`](../examples/time.ro) | time.ro -- telling time in English (Python's time library) |
@@ -5383,10 +5383,10 @@ stack->main() {
 ```
 </details>
 
-<details><summary><code>examples/sentinel.ro</code> — sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.12.0</summary>
+<details><summary><code>examples/sentinel.ro</code> — sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.12.1</summary>
 
 ```ro
-// sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.12.0.
+// sentinel.ro -- SENTINEL//NET network integrity monitor, in RoLang 1.12.1.
 //
 // Rust original mapped to RoLang:
 //   enum SystemStatus        -> enum SystemStatus + consultate:: dispatch
@@ -6110,10 +6110,10 @@ stack->main() {
 ```
 </details>
 
-<details><summary><code>examples/starwatch.ro</code> — starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.12.0</summary>
+<details><summary><code>examples/starwatch.ro</code> — starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.12.1</summary>
 
 ```ro
-// starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.12.0.
+// starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.12.1.
 //
 // A companion to sentinel.ro (same syntax, different mission):
 //   enum StationStatus       -> enum StationStatus + consultate:: dispatch

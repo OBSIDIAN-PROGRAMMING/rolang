@@ -1587,7 +1587,7 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/socket_echo_client.ro`](../examples/socket_echo_client.ro) | socket_echo_client.ro -- TCP echo client (pair with socket_echo_server.ro) |
 | [`examples/socket_echo_server.ro`](../examples/socket_echo_server.ro) | socket_echo_server.ro -- TCP echo server (pair with socket_echo_client.ro) |
 | [`examples/sql.ro`](../examples/sql.ro) | sql.ro -- a tiny database in plain English (sql import, SQLite) |
-| [`examples/starwatch.ro`](../examples/starwatch.ro) | starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.3 |
+| [`examples/starwatch.ro`](../examples/starwatch.ro) | starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.11.0 |
 | [`examples/strings.ro`](../examples/strings.ro) | strings.ro -- string methods, slicing and Unicode codepoints |
 | [`examples/systemproc.ro`](../examples/systemproc.ro) | systemproc.ro -- Python's os/sys/platform, in English (one import) |
 | [`examples/time.ro`](../examples/time.ro) | time.ro -- telling time in English (Python's time library) |
@@ -6625,10 +6625,10 @@ stack->main() {
 ```
 </details>
 
-<details><summary><code>examples/starwatch.ro</code> — starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.3</summary>
+<details><summary><code>examples/starwatch.ro</code> — starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.11.0</summary>
 
 ```ro
-// starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.3.
+// starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.11.0.
 //
 // A companion to sentinel.ro (same syntax, different mission):
 //   enum StationStatus       -> enum StationStatus + consultate:: dispatch
@@ -6645,7 +6645,6 @@ stack->main() {
 // Run it:   echo 1 | rolang run examples/starwatch.ro   (then it reads EOF and exits)
 //           printf '1\n2\n3\n4\n5\n0\n' | rolang run examples/starwatch.ro
 rolang::import::<quickprt>
-rolang::import::<errors>
 rolang::import::<io>
 
 // ==========================================

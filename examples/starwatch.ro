@@ -1,4 +1,4 @@
-// starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.3.
+// starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.11.0.
 //
 // A companion to sentinel.ro (same syntax, different mission):
 //   enum StationStatus       -> enum StationStatus + consultate:: dispatch
@@ -15,7 +15,6 @@
 // Run it:   echo 1 | rolang run examples/starwatch.ro   (then it reads EOF and exits)
 //           printf '1\n2\n3\n4\n5\n0\n' | rolang run examples/starwatch.ro
 rolang::import::<quickprt>
-rolang::import::<errors>
 rolang::import::<io>
 
 // ==========================================

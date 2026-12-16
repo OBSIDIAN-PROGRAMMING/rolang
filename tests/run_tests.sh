@@ -5195,7 +5195,8 @@ fi
 if command -v tree-sitter >/dev/null 2>&1; then
     tsfail=0
     for f in "$ROOT"/examples/*.ro; do
-        if (cd "$ROOT/editor/tree-sitter" && timeout 30 tree-sitter parse "$f" 2>/dev/null) | grep -q "(ERROR"; then
+        tsout=$(cd "$ROOT/editor/tree-sitter" && timeout 30 tree-sitter parse "$f" 2>/dev/null)
+        if [ -z "$tsout" ] || echo "$tsout" | grep -q "(ERROR"; then
             tsfail=1
         fi
     done

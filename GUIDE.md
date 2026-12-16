@@ -1,6 +1,6 @@
 # ![RoLang icon](assets/rolang.svg) RoLang Crash Course
 
-Learn RoLang 1.12.0 by running tiny programs. Every snippet below is a
+Learn RoLang 1.12.1 by running tiny programs. Every snippet below is a
 complete file you can copy, check, and run as-is — one snippet in the
 mutability section (§3) is *intentionally* wrong and shows the real
 compiler error, and one in §9 exits at runtime on purpose, because seeing

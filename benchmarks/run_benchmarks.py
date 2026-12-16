@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Speed test: RoLang vs Go vs C vs C++ vs Rust vs C# vs Java vs JavaScript vs Python.
+"""Speed test: RoLang vs Go vs C vs C++ vs Rust vs C# vs Java vs JavaScript vs Ruby vs Python.
 
 Every entry (bench.ro / bench.go / bench.c / bench.cpp / bench.rs /
-bench.cs / bench.java / bench.js / bench.py) runs the same workload -- recursive fib(32), a sieve of
+bench.cs / bench.java / bench.js / bench.rb / bench.py) runs the same workload -- recursive fib(32), a sieve of
 5,000,000, and a 600x600 Mandelbrot -- and must print identical
 output. Each is built optimized (RoLang via `rolang compile -O3`,
 i.e. its native C-transpiled binary), timed over several fresh
@@ -191,6 +191,13 @@ def build_all(work):
                         [node, os.path.join(HERE, "bench.js")], 7))
     else:
         note("JavaScript: no `node` on PATH")
+
+    # Ruby (script; 1 rep -- recursive fib(32) alone takes seconds)
+    rb = shutil.which("ruby")
+    if rb:
+        entries.append(("Ruby", "script", [rb, os.path.join(HERE, "bench.rb")], 1))
+    else:
+        note("Ruby: no ruby on PATH")
 
     # Python (script; fewer reps -- it is slow)
     py = shutil.which("python3") or shutil.which("python")

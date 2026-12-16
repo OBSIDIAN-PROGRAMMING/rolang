@@ -38,7 +38,7 @@ void tree_sitter_rolang_external_scanner_deserialize(void *payload, const char *
 static void consume_quoted(TSLexer *lexer, int32_t quote) {
     lexer->advance(lexer, true); /* opening quote */
     while (!lexer->eof(lexer)) {
-        int32_t c = lexer->lookahead(lexer);
+        int32_t c = lexer->lookahead;
         lexer->advance(lexer, true);
         if (c == '\\' && quote != '`') {
             if (!lexer->eof(lexer)) lexer->advance(lexer, true);
@@ -57,7 +57,7 @@ bool tree_sitter_rolang_external_scanner_scan(void *payload, TSLexer *lexer,
     int depth = 1; /* the opening brace was just consumed */
     bool any = false;
     while (!lexer->eof(lexer)) {
-        int32_t c = lexer->lookahead(lexer);
+        int32_t c = lexer->lookahead;
         if (c == '{') {
             depth++;
             lexer->advance(lexer, true);
@@ -77,15 +77,15 @@ bool tree_sitter_rolang_external_scanner_scan(void *payload, TSLexer *lexer,
         } else if (c == '/') {
             lexer->advance(lexer, true);
             any = true;
-            int32_t d = lexer->eof(lexer) ? 0 : lexer->lookahead(lexer);
+            int32_t d = lexer->eof(lexer) ? 0 : lexer->lookahead;
             if (d == '/') {
-                while (!lexer->eof(lexer) && lexer->lookahead(lexer) != '\n')
+                while (!lexer->eof(lexer) && lexer->lookahead != '\n')
                     lexer->advance(lexer, true);
             } else if (d == '*') {
                 lexer->advance(lexer, true);
                 int32_t prev = 0;
                 while (!lexer->eof(lexer)) {
-                    int32_t e = lexer->lookahead(lexer);
+                    int32_t e = lexer->lookahead;
                     lexer->advance(lexer, true);
                     if (prev == '*' && e == '/') break;
                     prev = e;

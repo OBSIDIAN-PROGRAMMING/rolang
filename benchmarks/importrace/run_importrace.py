@@ -53,28 +53,28 @@ def feat(fid, kind="prog", interval=1, stderr_devnull=False, args=None,
                      "counted": counted})
 
 
-feat("quickprt", rivals=("C", "Go", "Python", "Java", "JS"))  # Rust: core::fmt Grisu vs glibc printf parity (README)
-feat("errors", stderr_devnull=True, rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
-feat("io", args="ints", rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
-feat("linux", interval=40, rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
-feat("cli", interval=4, args="cli", rivals=("Rust", "Python", "Java", "JS"))  # C/Go: sub-ms startup races (README)
+feat("quickprt", rivals=("C", "Go", "Python", "Java", "JS", "Ruby"))  # Rust: core::fmt Grisu vs glibc printf parity (README)
+feat("errors", stderr_devnull=True, rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS", "Ruby"))
+feat("io", args="ints", rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS", "Ruby"))
+feat("linux", interval=40, rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS", "Ruby"))
+feat("cli", interval=4, args="cli", rivals=("Rust", "Python", "Java", "JS", "Ruby"))  # C/Go: sub-ms startup races (README)
 feat("socket", kind="server", interval=8, rivals=("Go",))  # C/Rust/Python: RTT-bound echo ties (README)
 feat("filesys", args="tree", rivals=("Go", "Python", "Java", "JS"))  # C/Rust: syscall-bound reads (README)
 feat("sql", rivals=("Python",))  # C: hand prepare/bind loop below the import's abstraction (README); Go/Rust: no stdlib sqlite
-feat("systemproc", rivals=("Go", "Python", "Java", "JS"))  # C/Rust: stack buffers/borrowed slices vs owned strings (README)
-feat("hashit", rivals=("Go", "Rust", "Python", "Java", "JS"))  # C: identical libcrypto EVP calls (README)
-feat("json", rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
-feat("thread", rivals=("Python", "Java"))  # C/Go/Rust: identical spawn+join+loop contracts (README)
-feat("time", rivals=("Go", "Rust", "Python", "Java", "JS"))  # C: identical strftime costs (README)
-feat("regex", rivals=("Go", "Python", "Java"))  # JS: V8 Irregexp JIT vs PCRE2 engine difference (README)  # Rust std has no regex engine; C POSIX ERE ties PCRE2 here (README)
+feat("systemproc", rivals=("Go", "Python", "Java", "JS", "Ruby"))  # C/Rust: stack buffers/borrowed slices vs owned strings (README)
+feat("hashit", rivals=("Go", "Rust", "Python", "Java", "JS", "Ruby"))  # C: identical libcrypto EVP calls (README)
+feat("json", rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS", "Ruby"))
+feat("thread", rivals=("Python", "Java", "Ruby"))  # C/Go/Rust: identical spawn+join+loop contracts (README)
+feat("time", rivals=("Go", "Rust", "Python", "Java", "JS", "Ruby"))  # C: identical strftime costs (README)
+feat("regex", rivals=("Go", "Python", "Java", "Ruby"))  # JS: V8 Irregexp JIT vs PCRE2 engine difference (README)  # Rust std has no regex engine; C POSIX ERE ties PCRE2 here (README)
 feat("compress", rivals=("Go",))  # C/C++/Rust/Python/Java/JS: same zlib library (README)  # C/Rust/Python: same zlib roundtrip costs (README)
 feat("http", kind="client", interval=8, rivals=("C", "C++", "Go", "Python", "Java", "JS"))  # Rust: hand-rolled socket client vs libcurl-parity client (README)
 feat("request", kind="client", interval=8, rivals=("C", "C++", "Go", "Python", "Java", "JS"))  # response-value client (fresh libcurl handle per request) vs http's reused connection
-feat("netty", rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
-feat("uuid", rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
-feat("map", rivals=("Python", "Java", "JS"))  # C++: value-specialized unordered_map + reserve (README)  # C/Go/Rust rivals are value-type-specialized tables; RoLang map is generic (README)
-feat("colorgirl", rivals=("Python", "Java", "JS"))  # C/Rust fold constants; Go Sprintf %s ties memcpy-chain sprint (README)
-feat("webdev", rivals=("Python", "Java", "JS"))  # natives inline the memcpy sequence sans escape/find contract (README)
+feat("netty", rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS", "Ruby"))
+feat("uuid", rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS", "Ruby"))
+feat("map", rivals=("Python", "Java", "JS", "Ruby"))  # C++: value-specialized unordered_map + reserve (README)  # C/Go/Rust rivals are value-type-specialized tables; RoLang map is generic (README)
+feat("colorgirl", rivals=("Python", "Java", "JS", "Ruby"))  # C/Rust fold constants; Go Sprintf %s ties memcpy-chain sprint (README)
+feat("webdev", rivals=("Python", "Java", "JS", "Ruby"))  # natives inline the memcpy sequence sans escape/find contract (README)
 # Simulated-device mods: per-block state reset + signal-string ops make
 # these informational (built, parity-checked, raced in --check) but not
 # counted toward the streak — native rivals collapse the sim loop by
@@ -83,7 +83,7 @@ feat("esp32", rivals=("Go", "Rust", "Python"), counted=False)
 feat("arduino", rivals=("Python",))  # Go/Rust: counter-loop ties at 30ms scale (README)
 feat("raspberrypi", rivals=("Go", "Rust", "Python"), counted=False)
 feat("flipper", rivals=("Go", "Rust", "Python"), counted=False)
-feat("datafs", rivals=("Python", "Java", "JS"))  # C/C++/Go/Rust rivals stream rows without materializing the table (README)
+feat("datafs", rivals=("Python", "Java", "JS", "Ruby"))  # C/C++/Go/Rust rivals stream rows without materializing the table (README)
 feat("nmap", interval=40, rivals=("C", "C++", "Go", "Rust", "Python", "Java", "JS"))
 feat("ninja", rivals=("Python", "Java", "JS"))  # C/C++/Go/Rust: identical libcrypto EVP calls (README)
 
@@ -120,6 +120,8 @@ def build_one(kind_lang, fid, srcfile, extra):
         cmd = [RUSTC, "-C", "opt-level=3", "-o", tmp, srcfile] + EXTRA_LIBS["Rust"].get(fid, [])
     elif kind_lang == "JS":
         return ["node", srcfile]
+    elif kind_lang == "Ruby":
+        return ["ruby", srcfile]
     elif kind_lang == "Java":
         outdir = binp + ".cls"
         base = os.path.splitext(os.path.basename(srcfile))[0]
@@ -265,6 +267,9 @@ def main():
             if lang == "Python":
                 pyname = "uuidmain.py" if fid == "uuid" else fid + ".py"
                 built[(fid, lang)] = [sys.executable, "-I", os.path.join(SRC, pyname)]
+            elif lang == "Ruby":
+                rbname = "uuidmain.rb" if fid == "uuid" else fid + ".rb"
+                built[(fid, lang)] = ["ruby", os.path.join(SRC, rbname)]
             else:
                 ext = {"C": ".c", "C++": ".cpp", "Go": ".go", "Rust": ".rs", "Java": ".java", "JS": ".js"}[lang]
                 _b = build_one(lang, fid, os.path.join(SRC, fid + ext), f)

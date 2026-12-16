@@ -13164,6 +13164,7 @@ typedef struct {
     int (*easy_perform)(void *);
     int (*easy_getinfo)(void *, int, ...);
     void (*easy_cleanup)(void *);
+    void (*easy_reset)(void *);
     void *(*slist_append)(void *, const char *);
     void (*slist_free_all)(void *);
 } HttpApi;
@@ -13185,6 +13186,7 @@ static void http_load(void) {
     g_http.easy_perform = (int (*)(void *))dlsym(g_http.handle, "curl_easy_perform");
     g_http.easy_getinfo = (int (*)(void *, int, ...))dlsym(g_http.handle, "curl_easy_getinfo");
     g_http.easy_cleanup = (void (*)(void *))dlsym(g_http.handle, "curl_easy_cleanup");
+    g_http.easy_reset = (void (*)(void *))dlsym(g_http.handle, "curl_easy_reset");
     g_http.slist_append = (void *(*)(void *, const char *))dlsym(g_http.handle, "curl_slist_append");
     g_http.slist_free_all = (void (*)(void *))dlsym(g_http.handle, "curl_slist_free_all");
     if (!g_http.easy_init || !g_http.easy_setopt || !g_http.easy_perform ||
@@ -13477,43 +13479,75 @@ static RespBox *request_perform(const char *method, const char *url, const char 
     if (!g_http.handle || !g_http.slist_append)
         http_die("state", "could not load libcurl");
     char *full = req_full_url(url, params, nparams);
-    void *h = g_http.easy_init();
-    if (!h) http_die("state", "curl_easy_init failed");
+    /* Reuse one easy handle per thread (keep-alive): a fresh handle
+     * per request pays connect+handshake every time. Mirrors
+     * ro_req_perform in emit.c. Retained until process exit. */
+    /* One easy handle per thread, reused without reset (see the
+     * generated-C twin ro_req_perform in emit.c). */
+    static _Thread_local void *req_thread_handle;
+    static _Thread_local char *req_last_url;
+    static _Thread_local char req_last_method[32];
+    static _Thread_local int64_t req_last_timeout = -1;
+    static _Thread_local int req_last_nobody = -1;
+    static _Thread_local int req_last_had_body = 0;
+    static _Thread_local void *req_ua_list;
+    void *h;
+    int req_fresh = 0;
+    if (!req_thread_handle) { h = g_http.easy_init(); if (!h) http_die("state", "curl_easy_init failed"); req_thread_handle = h; req_fresh = 1; }
+    else h = req_thread_handle;
     StrBuf body_sb = {0}, hdr_sb = {0};
     char errbuf[256];
     errbuf[0] = '\0';
-    g_http.easy_setopt(h, RO_CURLOPT_URL, full);
-    g_http.easy_setopt(h, RO_CURLOPT_WRITEFUNCTION, http_write_cb);
     g_http.easy_setopt(h, RO_CURLOPT_WRITEDATA, &body_sb);
-    g_http.easy_setopt(h, RO_CURLOPT_HEADERFUNCTION, http_write_cb);
     g_http.easy_setopt(h, RO_CURLOPT_HEADERDATA, &hdr_sb);
     g_http.easy_setopt(h, RO_CURLOPT_ERRORBUFFER, errbuf);
-    g_http.easy_setopt(h, RO_CURLOPT_FOLLOWLOCATION, 1L);
     int64_t to = timeout > 0 ? timeout : (sess && sess->timeout > 0 ? sess->timeout : 30);
-    g_http.easy_setopt(h, RO_CURLOPT_TIMEOUT, (long)to);
-    g_http.easy_setopt(h, RO_CURLOPT_CUSTOMREQUEST, method);
-    if (strcmp(method, "HEAD") == 0)
-        g_http.easy_setopt(h, RO_CURLOPT_NOBODY, 1L);
+    if (req_fresh) {
+        g_http.easy_setopt(h, RO_CURLOPT_WRITEFUNCTION, http_write_cb);
+        g_http.easy_setopt(h, RO_CURLOPT_HEADERFUNCTION, http_write_cb);
+        g_http.easy_setopt(h, RO_CURLOPT_FOLLOWLOCATION, 1L);
+    }
+    if (req_fresh || !req_last_url || strcmp(full, req_last_url)) {
+        g_http.easy_setopt(h, RO_CURLOPT_URL, full);
+        free(req_last_url); req_last_url = xstrdup(full);
+    }
+    if (req_fresh || strcmp(method, req_last_method)) {
+        g_http.easy_setopt(h, RO_CURLOPT_CUSTOMREQUEST, method);
+        if (strlen(method) < sizeof req_last_method) strcpy(req_last_method, method); else req_last_method[0] = 0;
+    }
+    if (req_fresh || to != req_last_timeout) { g_http.easy_setopt(h, RO_CURLOPT_TIMEOUT, (long)to); req_last_timeout = to; }
+    { int nb = strcmp(method, "HEAD") == 0;
+      if (req_fresh || nb != req_last_nobody) { g_http.easy_setopt(h, RO_CURLOPT_NOBODY, nb ? 1L : 0L); req_last_nobody = nb; } }
     if (body) {
         g_http.easy_setopt(h, RO_CURLOPT_POSTFIELDS, body);
         g_http.easy_setopt(h, RO_CURLOPT_POSTFIELDSIZE, (long)strlen(body));
+        req_last_had_body = 1;
+    } else if (req_fresh || req_last_had_body) {
+        g_http.easy_setopt(h, RO_CURLOPT_POSTFIELDS, NULL);
+        g_http.easy_setopt(h, RO_CURLOPT_POSTFIELDSIZE, 0L);
+        req_last_had_body = 0;
     }
     void *list = NULL;
-    int have_ua = 0;
-    for (int pass = 0; pass < 2; pass++) {
-        ReqKV *src = pass == 0 ? (sess ? sess->hdrs : NULL) : hdrs;
-        int nsrc = pass == 0 ? (sess ? sess->nhdr : 0) : nhdr;
-        for (int i = 0; i < nsrc; i++) {
-            if (strcasecmp(src[i].name, "User-Agent") == 0) have_ua = 1;
-            char line[1024];
-            snprintf(line, sizeof line, "%s: %s", src[i].name, src[i].value);
-            list = g_http.slist_append(list, line);
+    int list_cached = 0;
+    if (!sess && !nhdr) {
+        if (!req_ua_list) req_ua_list = g_http.slist_append(NULL, "User-Agent: rolang-request/" ROLANG_VERSION);
+        list = req_ua_list; list_cached = 1;
+    } else {
+        int have_ua = 0;
+        for (int pass = 0; pass < 2; pass++) {
+            ReqKV *src = pass == 0 ? (sess ? sess->hdrs : NULL) : hdrs;
+            int nsrc = pass == 0 ? (sess ? sess->nhdr : 0) : nhdr;
+            for (int i = 0; i < nsrc; i++) {
+                if (strcasecmp(src[i].name, "User-Agent") == 0) have_ua = 1;
+                char line[1024];
+                snprintf(line, sizeof line, "%s: %s", src[i].name, src[i].value);
+                list = g_http.slist_append(list, line);
+            }
         }
+        if (!have_ua)
+            list = g_http.slist_append(list, "User-Agent: rolang-request/" ROLANG_VERSION);
     }
-    if (!have_ua)
-        list = g_http.slist_append(list, "User-Agent: rolang-request/" ROLANG_VERSION);
-    if (list)
-        g_http.easy_setopt(h, RO_CURLOPT_HTTPHEADER, list);
+    g_http.easy_setopt(h, RO_CURLOPT_HTTPHEADER, list);
     int rc = g_http.easy_perform(h);
     long code = 0;
     char *eff = NULL;
@@ -13523,8 +13557,8 @@ static RespBox *request_perform(const char *method, const char *url, const char 
         g_http.easy_getinfo(h, RO_CURLINFO_EFFECTIVE_URL, &e);
         if (e) eff = xstrdup(e);
     }
-    g_http.easy_cleanup(h);
-    if (list && g_http.slist_free_all) g_http.slist_free_all(list);
+    /* handle retained for reuse (keep-alive) */
+    if (!list_cached && list && g_http.slist_free_all) g_http.slist_free_all(list);
     if (rc != 0) {
         free(full);
         free(eff);
@@ -13734,9 +13768,43 @@ static int net_fast_ipv4(const char *s, unsigned char out[4]) {
     return *p == '\0';
 }
 
+static int net_fast_ipv4_n(const char *s, size_t len, unsigned char out[4]) {
+    const char *p = s, *end = s + len;
+    for (int i = 0; i < 4; i++) {
+        if (p >= end || *p < '0' || *p > '9') return 0;
+        if (p + 1 < end && p[1] >= '0' && p[1] <= '9' && p[0] == '0') return 0;
+        int v = *p++ - '0';
+        if (p < end && *p >= '0' && *p <= '9') { v = v * 10 + (*p++ - '0'); if (p < end && *p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0'); }
+        if (v > 255) return 0;
+        out[i] = (unsigned char)v;
+        if (i < 3) { if (p >= end || *p != '.') return 0; p++; }
+    }
+    return p == end;
+}
+
+static int net_fast_parse_v4(const char *text, NetAddr *out) {
+    const char *slash = strchr(text, '/');
+    size_t hl = slash ? (size_t)(slash - text) : strlen(text);
+    unsigned char q[4];
+    int prefix = 32;
+    if (hl == 0 || hl > 15 || !net_fast_ipv4_n(text, hl, q)) return 0;
+    if (slash) {
+        const char *p = slash + 1; int v = 0, nd = 0;
+        while (*p >= '0' && *p <= '9') { v = v * 10 + (*p++ - '0'); nd++; if (v > 32) return 0; }
+        if (!nd || *p) return 0;
+        prefix = v;
+    }
+    memset(out, 0, sizeof *out);
+    memcpy(out->b, q, 4);
+    out->family = AF_INET;
+    out->prefix = prefix;
+    return 1;
+}
+
 /* Parse "addr" or "addr/prefix" (IPv4 or IPv6). 1 on success. */
 static int net_parse_addr(const char *text, NetAddr *out) {
     if (!text) return 0;
+    if (net_fast_parse_v4(text, out)) return 1;
     char buf[128];
     const char *slash = strchr(text, '/');
     size_t hl = slash ? (size_t)(slash - text) : strlen(text);
@@ -16152,11 +16220,13 @@ exit(code);
 }
 
 static uint64_t map_hash_str(const char *s) {
-    uint64_t h = 1469598103934665603ULL;
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-        h ^= *p;
-        h *= 1099511628211ULL;
-    }
+    const unsigned char *p = (const unsigned char *)s;
+    size_t n = strlen(s);
+    uint64_t h = 1469598103934665603ULL ^ (uint64_t)n * 0x9E3779B97F4A7C15ULL;
+    size_t i = 0;
+    while (i + 8 <= n) { uint64_t chunk; memcpy(&chunk, p + i, 8); h ^= chunk; h *= 1099511628211ULL; h ^= h >> 29; i += 8; }
+    for (; i < n; i++) { h ^= p[i]; h *= 1099511628211ULL; }
+    h ^= h >> 30; h *= 0xBF58476D1CE4E5B9ULL; h ^= h >> 27; h *= 0x94D049BB133111EBULL; h ^= h >> 31;
     return h;
 }
 

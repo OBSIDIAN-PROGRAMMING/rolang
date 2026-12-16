@@ -571,6 +571,83 @@ add("netty", "port-open", nqp('    prt_("{}", port_open("127.0.0.1", __PORT__));
 add("netty", "statement-subnet", nqp('    netty in subnet "10.1.2.3" inside "10.0.0.0/8" as yes;\n    prt_("{}", yes);'))
 add("netty", "resolve", nqp('    netty resolve "localhost" as addrs;\n    prt_("{}", addrs.contains("127.0.0.1"));'))
 
+# ---------------------------------------------------------------- polyglot
+def pqp(body):
+    return qp(body, 'rolang::import::<polyglot>\n')
+
+_PY_SUM = ('let src: code = "def polyglot_fn(args):\\n'
+           '    return {\\"sum\\": args[\\"a\\"] + args[\\"b\\"]}\\n";')
+
+add("polyglot", "py-sum", pqp(
+    '    ' + _PY_SUM + '\n'
+    '    let r := polyglot_call("python", src, "{\\"a\\": 20, \\"b\\": 22}");\n'
+    '    prt_("{} {}", r.ok, r.value);'), tool="python3")
+add("polyglot", "py-error", pqp(
+    '    let src: code = "def polyglot_fn(args):\\n'
+    '    raise ValueError(\\"boom7\\")\\n";\n'
+    '    let r := polyglot_call("python", src, "{}");\n'
+    '    prt_("{} {} {}", r.ok, r.kind, r.message);'), tool="python3")
+add("polyglot", "py-trace", pqp(
+    '    set_polyglot_trace(true);\n'
+    '    ' + _PY_SUM + '\n'
+    '    let r := polyglot_call("python", src, "{\\"a\\": 1, \\"b\\": 2}");\n'
+    '    set_polyglot_trace(false);\n'
+    '    prt_("{} {}", r.ok, r.value);'), tool="python3")
+add("polyglot", "shared-basic", pqp(
+    '    shared_delete("ten_basic", "k");\n'
+    '    prt_("{} {} {}", shared_set("ten_basic", "k", "{\\"v\\": 7}"), '
+    'shared_has("ten_basic", "k"), shared_get("ten_basic", "k"));\n'
+    '    prt_("{} {}", shared_delete("ten_basic", "k"), shared_has("ten_basic", "k"));'))
+add("polyglot", "py-shared", pqp(
+    '    let src: code = "def polyglot_fn(args):\\n'
+    '    shared_set(\\"ten_py\\", \\"k\\", {\\"v\\": 9})\\n'
+    '    return {\\"done\\": True}\\n";\n'
+    '    let r := polyglot_call("python", src, "{}");\n'
+    '    prt_("{} {} {}", r.ok, r.value, shared_get("ten_py", "k"));'), tool="python3")
+add("polyglot", "helpers", pqp(
+    '    prt_("{} {} {}", polyglot_helpers("python").len > 0, '
+    'polyglot_helpers("golang").len > 0, polyglot_helpers("brainfuck").len > 0);'))
+add("polyglot", "unsupported", pqp(
+    '    let r := polyglot_call("brainfuck", "+++", "{}");\n'
+    '    prt_("{} {}", r.ok, r.kind);'))
+add("polyglot", "py-build", pqp(
+    '    ' + _PY_SUM + '\n'
+    '    prt_("{} {}", polyglot_build("python", src).ok, '
+    'polyglot_call("py", src, "{\\"a\\": 3, \\"b\\": 4}").ok);'), tool="python3")
+add("polyglot", "node-sum", pqp(
+    '    let src: code = "function polyglot_fn(args) { return { sum: args.a + args.b }; }";\n'
+    '    let r := polyglot_call("node", src, "{\\"a\\": 5, \\"b\\": 6}");\n'
+    '    prt_("{} {}", r.ok, r.value);'), tool="node")
+add("polyglot", "go-build-call", (
+    'rolang::mod::<code>\n'
+    'rolang::import::<quickprt>\n'
+    'rolang::import::<polyglot>\n'
+    'build-> go_adder() -> code {\n'
+    '    start_coding("text") {\n'
+    '        package main\n'
+    '        import "encoding/json"\n'
+    '        func polyglot_fn(args string) (string, error) {\n'
+    '            var in struct {\n'
+    '                A int `json:"a"`\n'
+    '                B int `json:"b"`\n'
+    '            }\n'
+    '            if err := json.Unmarshal([]byte(args), &in); err != nil {\n'
+    '                return "", err\n'
+    '            }\n'
+    '            out, _ := json.Marshal(map[string]int{"sum": in.A + in.B})\n'
+    '            return string(out), nil\n'
+    '        }\n'
+    '    }\n'
+    '    end_code();\n'
+    '  }\n'
+    '}\n'
+    'stack->main() {\n'
+    '    prt_("{}", polyglot_build("golang", go_adder()).ok);\n'
+    '    let r := polyglot_call("go", go_adder(), "{\\"a\\": 1, \\"b\\": 2}");\n'
+    '    prt_("{} {}", r.ok, r.value);\n'
+    '  }\n'
+    '}\n'), tool="go", timeout=120)
+
 # ---------------------------------------------------------------- uuid
 def uup(body):
     return qp(body, 'rolang::import::<uuid>\n')

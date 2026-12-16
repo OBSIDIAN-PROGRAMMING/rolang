@@ -331,7 +331,7 @@ static int win32_munmap(void *addr, size_t len) {
 #define munmap win32_munmap
 #endif
 
-#define ROLANG_VERSION "1.10.0"
+#define ROLANG_VERSION "1.11.0"
 
 /* REPL interrupt flag: SIGINT sets it; exec_stmt converts it into a
  * trapped "interrupted" error so the REPL can recover. */
@@ -1730,6 +1730,7 @@ struct Program {
     int imported_flipper;
     int imported_web_dev;       /* web_dev mod (SPEC 10.32): live page building on the code mod */
     int imported_data_file_system;  /* data_file_system import (SPEC 10.34): tables/charts/stats/models/dashboards */
+    int imported_polyglot;        /* polyglot import (SPEC 10.37): cross-language calls + shared data */
     /* Module support: `rolang::import::<./path>` requests, kept in
      * encounter order for the loader (which resolves them recursively).
      * Provenance lives on each item (FuncDef.file / ClassDef.file /
@@ -2641,6 +2642,16 @@ static int is_http_builtin(const char *name) {
     return strcmp(name, "http_get") == 0 || strcmp(name, "http_post") == 0 ||
            strcmp(name, "http_status") == 0;
 }
+/* The polyglot import's builtins (SPEC 10.37): cross-language calls
+ * into code-mod snippets (one polyglot_fn per snippet, JSON in/out),
+ * a JSON-file shared data store foreign code can also read/write via
+ * generated helpers, unified error[state] reporting, and trace. */
+static int is_polyglot_builtin(const char *name) {
+    return strcmp(name, "polyglot_call") == 0 || strcmp(name, "polyglot_build") == 0 ||
+           strcmp(name, "shared_set") == 0 || strcmp(name, "shared_get") == 0 ||
+           strcmp(name, "shared_has") == 0 || strcmp(name, "shared_delete") == 0 ||
+           strcmp(name, "set_polyglot_trace") == 0 || strcmp(name, "polyglot_helpers") == 0;
+}
 /* The request import's builtins (SPEC 10.33): Python requests in
  * RoLang — one-shot calls, sessions, and a generic send. Response
  * fields/methods (.status_code, .text, .json(), ...) are handled in
@@ -2715,6 +2726,7 @@ static int is_reserved_print_name(const char *name) {
     return is_print_builtin(name) || error_print_kind(name) != NULL ||
            is_io_builtin(name) || is_regex_builtin(name) || is_compress_builtin(name) ||
            is_http_builtin(name) || is_uuid_builtin(name) || is_ninja_builtin(name) || is_webdev_builtin(name) || is_map_builtin(name) ||
+           is_polyglot_builtin(name) ||
            is_backend_builtin(name) || strncmp(name, "err_", 4) == 0 ||
            strcmp(name, "catch_error") == 0 || strcmp(name, "end_catch") == 0 ||
            strcmp(name, "go_ninja") == 0 || strcmp(name, "no_ninja") == 0 ||
@@ -8373,9 +8385,10 @@ static void parse_import(Parser *p, Program *prog) {
         strcmp(what->text, "map") != 0 && strcmp(what->text, "catch_error") != 0 &&
         strcmp(what->text, "catch_errors") != 0 && strcmp(what->text, "nmap") != 0 &&
         strcmp(what->text, "data_file_system") != 0 && strcmp(what->text, "datafilesystem") != 0 &&
+        strcmp(what->text, "polyglot") != 0 && strcmp(what->text, "Polyglot") != 0 &&
         strcmp(what->text, "netty") != 0 && strcmp(what->text, "Netty") != 0 &&
         !(strcmp(what->text, "thread") == 0 && peek(p)->type == T_SLASH))
-        fail_at(what->line, "unknown import '%s': RoLang has twenty-eight imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, netty, uuid, map, backend, catch_error, nmap and data_file_system "
+        fail_at(what->line, "unknown import '%s': RoLang has twenty-nine imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, netty, uuid, map, backend, catch_error, nmap, data_file_system and polyglot "
                             "(write: rolang::import::<quickprt>, rolang::import::<errors>, "
                             "rolang::import::<io>, rolang::import::<linux>, "
                             "rolang::import::<CLI>, rolang::import::<GUI>, "
@@ -8388,7 +8401,7 @@ static void parse_import(Parser *p, Program *prog) {
                             "rolang::import::<compress>, rolang::import::<http>, "
                             "rolang::import::<request>, rolang::import::<netty>, rolang::import::<uuid>, rolang::import::<map>, "
                             "rolang::import::<backend>, rolang::import::<catch_error>, "
-                            "rolang::import::<nmap> and/or rolang::import::<data_file_system>)", what->text);
+                            "rolang::import::<nmap>, rolang::import::<data_file_system> and/or rolang::import::<polyglot>)", what->text);
     expect(p, T_GT, "'>' after the import name");
     (void)start;
     if (strcmp(what->text, "quickprt") == 0) prog->imported_quickprt = 1;
@@ -8425,6 +8438,7 @@ static void parse_import(Parser *p, Program *prog) {
     }
     else if (strcmp(what->text, "nmap") == 0) prog->imported_nmap = 1;
     else if (strcmp(what->text, "data_file_system") == 0 || strcmp(what->text, "datafilesystem") == 0) prog->imported_data_file_system = 1;
+    else if (strcmp(what->text, "polyglot") == 0 || strcmp(what->text, "Polyglot") == 0) prog->imported_polyglot = 1;
     else prog->imported_io = 1;
     match(p, T_SEMI); /* semicolon optional here */
 }
@@ -20433,6 +20447,765 @@ static void code_run_foreign(const char *lang, const char *code) {
     }
 }
 
+/* ---- Polyglot import (SPEC 10.37): cross-language calls, shared
+ * data, unified errors, trace, managed builds, one project ------
+ * polyglot_call(lang, code, argsJson) runs a snippet defining
+ * polyglot_fn in another language and returns Result[string,state]
+ * (the snippet's JSON answer, or a normalized state error).
+ * polyglot_build(lang, code) pre-compiles the snippet into the same
+ * content-hash cache the code mod uses. shared_set/get/has/delete
+ * are a JSON-text store (ns \t key \t json per line) that generated
+ * per-language helpers also read/write from inside snippets.
+ * Mirrors the generated-C runtime in emit.c exactly. */
+static const char POLY_PY_HELPERS[] = "import json as _pj\nimport os as _po\n\n\ndef _poly_store_path():\n    _p = _po.environ.get(\"ROLANG_POLYGLOT_STORE\") or _po.environ.get(\"ROLANG_SHARED_STORE\")\n    if _p:\n        return _p\n    _x = _po.environ.get(\"XDG_CACHE_HOME\") or _po.path.join(_po.path.expanduser(\"~\"), \".cache\")\n    return _po.path.join(_x, \"rolang_polyglot\", \"shared.tsv\")\n\n\ndef _poly_read_records():\n    _recs = []\n    try:\n        with open(_poly_store_path(), \"r\", encoding=\"utf-8\") as _f:\n            for _line in _f:\n                _line = _line.rstrip(\"\\n\")\n                if not _line:\n                    continue\n                _parts = _line.split(\"\\t\", 2)\n                if len(_parts) == 3:\n                    _recs.append(_parts)\n    except FileNotFoundError:\n        pass\n    return _recs\n\n\ndef _poly_write_records(_recs):\n    _p = _poly_store_path()\n    _d = _po.path.dirname(_p)\n    if _d:\n        _po.makedirs(_d, exist_ok=True)\n    with open(_p, \"w\", encoding=\"utf-8\") as _f:\n        for _ns, _k, _v in _recs:\n            _f.write(_ns + \"\\t\" + _k + \"\\t\" + _v + \"\\n\")\n\n\ndef shared_set(ns, key, value):\n    _recs = _poly_read_records()\n    _j = _pj.dumps(value)\n    for _i, _r in enumerate(_recs):\n        if _r[0] == ns and _r[1] == key:\n            _recs[_i] = [ns, key, _j]\n            _poly_write_records(_recs)\n            return True\n    _recs.append([ns, key, _j])\n    _poly_write_records(_recs)\n    return True\n\n\ndef shared_get(ns, key):\n    for _ns, _k, _v in _poly_read_records():\n        if _ns == ns and _k == key:\n            return _pj.loads(_v)\n    return None\n\n\ndef shared_has(ns, key):\n    for _ns, _k, _v in _poly_read_records():\n        if _ns == ns and _k == key:\n            return True\n    return False\n\n\ndef shared_delete(ns, key):\n    _recs = _poly_read_records()\n    _kept = [_r for _r in _recs if not (_r[0] == ns and _r[1] == key)]\n    if len(_kept) == len(_recs):\n        return False\n    _poly_write_records(_kept)\n    return True\n\n";
+static const char POLY_PY_DRIVER[] = "\nimport sys as _prs\nimport json as _prj\n\n\ndef _poly_main():\n    _raw = _prs.stdin.read()\n    try:\n        _args = _prj.loads(_raw) if _raw.strip() else {}\n    except Exception as _e:\n        print(\"polyglot_error: invalid args JSON: %s\" % _e, file=_prs.stderr)\n        return 3\n    try:\n        _res = polyglot_fn(_args)\n    except Exception as _e:\n        print(\"polyglot_error: %s\" % _e, file=_prs.stderr)\n        return 3\n    _prs.stdout.write(_prj.dumps(_res))\n    _prs.stdout.write(\"\\n\")\n    return 0\n\n\nif __name__ == \"__main__\":\n    _prs.exit(_poly_main())\n";
+static const char POLY_NODE_HELPERS[] = "const _pfs = require('fs');\nconst _ppo = require('path');\nconst _pos = require('os');\n\nfunction _polyStorePath() {\n  const envPath = process.env.ROLANG_POLYGLOT_STORE || process.env.ROLANG_SHARED_STORE;\n  if (envPath) return envPath;\n  const xdg = process.env.XDG_CACHE_HOME || _ppo.join(_pos.homedir(), '.cache');\n  return _ppo.join(xdg, 'rolang_polyglot', 'shared.tsv');\n}\n\nfunction _polyReadRecords() {\n  const recs = [];\n  let text = '';\n  try { text = _pfs.readFileSync(_polyStorePath(), 'utf8'); } catch (e) { return recs; }\n  for (const line of text.split('\\n')) {\n    if (!line) continue;\n    const parts = line.split('\\t');\n    if (parts.length >= 3) recs.push([parts[0], parts[1], parts.slice(2).join('\\t')]);\n  }\n  return recs;\n}\n\nfunction _polyWriteRecords(recs) {\n  const p = _polyStorePath();\n  _pfs.mkdirSync(_ppo.dirname(p), { recursive: true });\n  _pfs.writeFileSync(p, recs.map(r => r[0] + '\\t' + r[1] + '\\t' + r[2]).join('\\n') + (recs.length ? '\\n' : ''));\n}\n\nfunction shared_set(ns, key, value) {\n  const recs = _polyReadRecords();\n  const j = JSON.stringify(value === undefined ? null : value);\n  for (let i = 0; i < recs.length; i++) {\n    if (recs[i][0] === ns && recs[i][1] === key) { recs[i] = [ns, key, j]; _polyWriteRecords(recs); return true; }\n  }\n  recs.push([ns, key, j]);\n  _polyWriteRecords(recs);\n  return true;\n}\n\nfunction shared_get(ns, key) {\n  for (const r of _polyReadRecords()) {\n    if (r[0] === ns && r[1] === key) return JSON.parse(r[2]);\n  }\n  return null;\n}\n\nfunction shared_has(ns, key) {\n  for (const r of _polyReadRecords()) {\n    if (r[0] === ns && r[1] === key) return true;\n  }\n  return false;\n}\n\nfunction shared_delete(ns, key) {\n  const recs = _polyReadRecords();\n  const kept = recs.filter(r => !(r[0] === ns && r[1] === key));\n  if (kept.length === recs.length) return false;\n  _polyWriteRecords(kept);\n  return true;\n}\n\n";
+static const char POLY_NODE_DRIVER[] = "\nlet __polyRaw = '';\nprocess.stdin.setEncoding('utf8');\nprocess.stdin.on('data', __c => { __polyRaw += __c; });\nprocess.stdin.on('end', () => {\n  let __args;\n  try {\n    __args = __polyRaw.trim() ? JSON.parse(__polyRaw) : {};\n  } catch (e) {\n    console.error('polyglot_error: invalid args JSON: ' + e.message);\n    process.exit(3);\n  }\n  let __res;\n  try {\n    __res = polyglot_fn(__args);\n  } catch (e) {\n    console.error('polyglot_error: ' + (e && e.message ? e.message : String(e)));\n    process.exit(3);\n  }\n  process.stdout.write(JSON.stringify(__res === undefined ? null : __res) + '\\n');\n});\n";
+static const char POLY_GO_DRIVER[] = "package main\n\nimport (\n\t\"fmt\"\n\t\"io\"\n\t\"os\"\n\t\"path/filepath\"\n\t\"strings\"\n)\n\nfunc polyStorePath() string {\n\tif p := os.Getenv(\"ROLANG_POLYGLOT_STORE\"); p != \"\" {\n\t\treturn p\n\t}\n\tif p := os.Getenv(\"ROLANG_SHARED_STORE\"); p != \"\" {\n\t\treturn p\n\t}\n\txdg := os.Getenv(\"XDG_CACHE_HOME\")\n\tif xdg == \"\" {\n\t\thome, _ := os.UserHomeDir()\n\t\txdg = filepath.Join(home, \".cache\")\n\t}\n\treturn filepath.Join(xdg, \"rolang_polyglot\", \"shared.tsv\")\n}\n\nfunc polyReadRecords() [][3]string {\n\tdata, err := os.ReadFile(polyStorePath())\n\tif err != nil {\n\t\treturn nil\n\t}\n\tvar recs [][3]string\n\tfor _, line := range strings.Split(string(data), \"\\n\") {\n\t\tif line == \"\" {\n\t\t\tcontinue\n\t\t}\n\t\tparts := strings.SplitN(line, \"\\t\", 3)\n\t\tif len(parts) == 3 {\n\t\t\trecs = append(recs, [3]string{parts[0], parts[1], parts[2]})\n\t\t}\n\t}\n\treturn recs\n}\n\nfunc polyWriteRecords(recs [][3]string) bool {\n\tp := polyStorePath()\n\tif dir := filepath.Dir(p); dir != \"\" && dir != \".\" {\n\t\t_ = os.MkdirAll(dir, 0700)\n\t}\n\tvar b strings.Builder\n\tfor _, r := range recs {\n\t\tb.WriteString(r[0] + \"\\t\" + r[1] + \"\\t\" + r[2] + \"\\n\")\n\t}\n\treturn os.WriteFile(p, []byte(b.String()), 0600) == nil\n}\n\n// polySharedGet returns the raw JSON text stored for ns/key.\nfunc polySharedGet(ns, key string) (string, bool) {\n\tfor _, r := range polyReadRecords() {\n\t\tif r[0] == ns && r[1] == key {\n\t\t\treturn r[2], true\n\t\t}\n\t}\n\treturn \"\", false\n}\n\n// polySharedSet stores raw JSON text for ns/key.\nfunc polySharedSet(ns, key, json string) bool {\n\trecs := polyReadRecords()\n\tfor i, r := range recs {\n\t\tif r[0] == ns && r[1] == key {\n\t\t\trecs[i] = [3]string{ns, key, json}\n\t\t\treturn polyWriteRecords(recs)\n\t\t}\n\t}\n\trecs = append(recs, [3]string{ns, key, json})\n\treturn polyWriteRecords(recs)\n}\n\nfunc polySharedHas(ns, key string) bool {\n\t_, ok := polySharedGet(ns, key)\n\treturn ok\n}\n\nfunc polySharedDelete(ns, key string) bool {\n\trecs := polyReadRecords()\n\tkept := recs[:0]\n\tfound := false\n\tfor _, r := range recs {\n\t\tif r[0] == ns && r[1] == key {\n\t\t\tfound = true\n\t\t\tcontinue\n\t\t}\n\t\tkept = append(kept, r)\n\t}\n\tif !found {\n\t\treturn false\n\t}\n\treturn polyWriteRecords(kept)\n}\n\nfunc main() {\n\tdata, _ := io.ReadAll(os.Stdin)\n\traw := strings.TrimSpace(string(data))\n\tres, err := polyglot_fn(raw)\n\tif err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"polyglot_error: %s\\n\", err.Error())\n\t\tos.Exit(3)\n\t}\n\tfmt.Println(res)\n}\n";
+static const char POLY_RUST_HELPERS[] = "\n// ---- RoLang polyglot shared-store helpers (generated; see polyglot_helpers(\"rust\")) ----\nfn poly_store_path() -> String {\n    if let Ok(p) = std::env::var(\"ROLANG_POLYGLOT_STORE\") {\n        if !p.is_empty() {\n            return p;\n        }\n    }\n    if let Ok(p) = std::env::var(\"ROLANG_SHARED_STORE\") {\n        if !p.is_empty() {\n            return p;\n        }\n    }\n    let xdg = std::env::var(\"XDG_CACHE_HOME\")\n        .ok()\n        .filter(|s| !s.is_empty())\n        .unwrap_or_else(|| {\n            let home = std::env::var(\"HOME\").unwrap_or_else(|_| \".\".to_string());\n            format!(\"{}/.cache\", home)\n        });\n    format!(\"{}/rolang_polyglot/shared.tsv\", xdg)\n}\n\nfn poly_read_records() -> Vec<(String, String, String)> {\n    let mut recs = Vec::new();\n    if let Ok(text) = std::fs::read_to_string(poly_store_path()) {\n        for line in text.lines() {\n            if line.is_empty() {\n                continue;\n            }\n            let mut it = line.splitn(3, '\\t');\n            if let (Some(a), Some(b), Some(c)) = (it.next(), it.next(), it.next()) {\n                recs.push((a.to_string(), b.to_string(), c.to_string()));\n            }\n        }\n    }\n    recs\n}\n\nfn poly_write_records(recs: &[(String, String, String)]) -> bool {\n    let p = poly_store_path();\n    if let Some(dir) = std::path::Path::new(&p).parent() {\n        if !dir.as_os_str().is_empty() {\n            let _ = std::fs::create_dir_all(dir);\n        }\n    }\n    let mut text = String::new();\n    for (ns, k, v) in recs {\n        text.push_str(ns);\n        text.push('\\t');\n        text.push_str(k);\n        text.push('\\t');\n        text.push_str(v);\n        text.push('\\n');\n    }\n    std::fs::write(&p, text).is_ok()\n}\n\nfn poly_shared_get(ns: &str, key: &str) -> Option<String> {\n    for (a, b, c) in poly_read_records() {\n        if a == ns && b == key {\n            return Some(c);\n        }\n    }\n    None\n}\n\nfn poly_shared_set(ns: &str, key: &str, json: &str) -> bool {\n    let mut recs = poly_read_records();\n    for r in recs.iter_mut() {\n        if r.0 == ns && r.1 == key {\n            r.2 = json.to_string();\n            return poly_write_records(&recs);\n        }\n    }\n    recs.push((ns.to_string(), key.to_string(), json.to_string()));\n    poly_write_records(&recs)\n}\n\nfn poly_shared_has(ns: &str, key: &str) -> bool {\n    poly_shared_get(ns, key).is_some()\n}\n\nfn poly_shared_delete(ns: &str, key: &str) -> bool {\n    let recs = poly_read_records();\n    let found = recs.iter().any(|(a, b, _)| a == ns && b == key);\n    if !found {\n        return false;\n    }\n    let kept: Vec<(String, String, String)> = recs\n        .into_iter()\n        .filter(|(a, b, _)| !(a == ns && b == key))\n        .collect();\n    poly_write_records(&kept)\n}\n";
+static const char POLY_RUST_DRIVER[] = "\nfn main() {\n    use std::io::Read;\n    let mut raw = String::new();\n    let _ = std::io::stdin().read_to_string(&mut raw);\n    let raw_trimmed = raw.trim();\n    match polyglot_fn(raw_trimmed) {\n        Ok(r) => {\n            println!(\"{}\", r);\n        }\n        Err(e) => {\n            eprintln!(\"polyglot_error: {}\", e);\n            std::process::exit(3);\n        }\n    }\n}\n";
+static const char POLY_C_HELPERS[] = "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <sys/stat.h>\n\n/* ---- RoLang polyglot shared-store helpers (generated) ---- */\nstatic const char *poly_store_path(void) {\n    const char *p = getenv(\"ROLANG_POLYGLOT_STORE\");\n    if (p && p[0]) return p;\n    p = getenv(\"ROLANG_SHARED_STORE\");\n    if (p && p[0]) return p;\n    static char buf[1024];\n    const char *xdg = getenv(\"XDG_CACHE_HOME\");\n    const char *home = getenv(\"HOME\");\n    if (xdg && xdg[0]) snprintf(buf, sizeof buf, \"%s/rolang_polyglot/shared.tsv\", xdg);\n    else if (home && home[0]) snprintf(buf, sizeof buf, \"%s/.cache/rolang_polyglot/shared.tsv\", home);\n    else snprintf(buf, sizeof buf, \"/tmp/rolang_polyglot_shared.tsv\");\n    return buf;\n}\n\nstatic char *poly_read_all(const char *path) {\n    FILE *f = fopen(path, \"rb\");\n    if (!f) return NULL;\n    size_t cap = 4096, len = 0;\n    char *buf = malloc(cap);\n    if (!buf) { fclose(f); return NULL; }\n    for (;;) {\n        if (len + 2048 + 1 > cap) { cap *= 2; buf = realloc(buf, cap); if (!buf) { fclose(f); return NULL; } }\n        size_t got = fread(buf + len, 1, 2048, f);\n        if (got == 0) break;\n        len += got;\n    }\n    fclose(f);\n    buf[len] = 0;\n    return buf;\n}\n\nstatic void poly_store_mkdir_parent(const char *path) {\n    char buf[1024];\n    snprintf(buf, sizeof buf, \"%s\", path);\n    char *slash = strrchr(buf, '/');\n    if (!slash || slash == buf) return;\n    *slash = 0;\n    for (char *p = buf + 1; *p; p++) {\n        if (*p == '/') { *p = 0; mkdir(buf, 0700); *p = '/'; }\n    }\n    mkdir(buf, 0700);\n}\n\nstatic int poly_write_records(char **lines, int n, int skip_idx, const char *replace_line) {\n    const char *path = poly_store_path();\n    poly_store_mkdir_parent(path);\n    FILE *f = fopen(path, \"wb\");\n    if (!f) return 0;\n    for (int i = 0; i < n; i++) {\n        if (i == skip_idx) { if (replace_line) fprintf(f, \"%s\\n\", replace_line); continue; }\n        fprintf(f, \"%s\\n\", lines[i]);\n    }\n    if (replace_line && skip_idx < 0) fprintf(f, \"%s\\n\", replace_line);\n    fclose(f);\n    return 1;\n}\n\n/* Split store text into lines (without trailing \\n). Returns count. */\nstatic int poly_split_lines(char *text, char ***out) {\n    int cap = 16, n = 0;\n    char **lines = malloc(sizeof(char *) * cap);\n    char *p = text;\n    while (*p) {\n        char *eol = strchr(p, '\\n');\n        if (eol) *eol = 0;\n        if (n >= cap) { cap *= 2; lines = realloc(lines, sizeof(char *) * cap); }\n        lines[n++] = p;\n        if (!eol) break;\n        p = eol + 1;\n    }\n    *out = lines;\n    return n;\n}\n\nstatic int poly_find_record(char **lines, int n, const char *ns, const char *key, char **json_out) {\n    size_t nsl = strlen(ns), keyl = strlen(key);\n    for (int i = 0; i < n; i++) {\n        char *t1 = strchr(lines[i], '\\t');\n        if (!t1) continue;\n        char *t2 = strchr(t1 + 1, '\\t');\n        if (!t2) continue;\n        if ((size_t)(t1 - lines[i]) == nsl && strncmp(lines[i], ns, nsl) == 0 &&\n            (size_t)(t2 - (t1 + 1)) == keyl && strncmp(t1 + 1, key, keyl) == 0) {\n            if (json_out) *json_out = t2 + 1;\n            return i;\n        }\n    }\n    return -1;\n}\n\n/* poly_shared_get: copies the raw JSON text into buf; returns 1 if found. */\nstatic int poly_shared_get(const char *ns, const char *key, char *buf, size_t cap) {\n    char *text = poly_read_all(poly_store_path());\n    if (!text) return 0;\n    char **lines = NULL;\n    int n = poly_split_lines(text, &lines);\n    char *json = NULL;\n    int idx = poly_find_record(lines, n, ns, key, &json);\n    int found = idx >= 0 && json != NULL;\n    if (found && buf && cap) snprintf(buf, cap, \"%s\", json);\n    free(lines);\n    free(text);\n    return found;\n}\n\nstatic int poly_shared_set(const char *ns, const char *key, const char *json) {\n    char *text = poly_read_all(poly_store_path());\n    if (!text) text = strdup(\"\");\n    char **lines = NULL;\n    int n = poly_split_lines(text, &lines);\n    char linebuf[8192];\n    snprintf(linebuf, sizeof linebuf, \"%s\\t%s\\t%s\", ns, key, json ? json : \"\");\n    int idx = poly_find_record(lines, n, ns, key, NULL);\n    int ok = poly_write_records(lines, n, idx, linebuf);\n    free(lines);\n    free(text);\n    return ok;\n}\n\nstatic int poly_shared_has(const char *ns, const char *key) {\n    return poly_shared_get(ns, key, NULL, 0);\n}\n\nstatic int poly_shared_delete(const char *ns, const char *key) {\n    char *text = poly_read_all(poly_store_path());\n    if (!text) return 0;\n    char **lines = NULL;\n    int n = poly_split_lines(text, &lines);\n    int idx = poly_find_record(lines, n, ns, key, NULL);\n    int existed = idx >= 0;\n    if (existed) poly_write_records(lines, n, idx, NULL);\n    free(lines);\n    free(text);\n    return existed;\n}\n\n";
+static const char POLY_C_DRIVER[] = "\nint main(void) {\n    static char argsbuf[262144];\n    size_t n = fread(argsbuf, 1, sizeof(argsbuf) - 1, stdin);\n    argsbuf[n] = 0;\n    while (n > 0 && (argsbuf[n - 1] == '\\n' || argsbuf[n - 1] == '\\r')) argsbuf[--n] = 0;\n    char errbuf[1024];\n    errbuf[0] = 0;\n    const char *res = polyglot_fn(argsbuf, errbuf, sizeof(errbuf));\n    if (!res) {\n        fprintf(stderr, \"polyglot_error: %s\\n\", errbuf[0] ? errbuf : \"unknown error (polyglot_fn returned NULL)\");\n        return 3;\n    }\n    fputs(res, stdout);\n    fputc('\\n', stdout);\n    return 0;\n}\n";
+static const char POLY_CPP_HELPERS[] = "#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <vector>\n#include <sys/stat.h>\n\n/* ---- RoLang polyglot shared-store helpers (generated) ---- */\nstatic std::string poly_store_path_str() {\n    const char *p = getenv(\"ROLANG_POLYGLOT_STORE\");\n    if (p && p[0]) return p;\n    p = getenv(\"ROLANG_SHARED_STORE\");\n    if (p && p[0]) return p;\n    const char *xdg = getenv(\"XDG_CACHE_HOME\");\n    const char *home = getenv(\"HOME\");\n    if (xdg && xdg[0]) return std::string(xdg) + \"/rolang_polyglot/shared.tsv\";\n    if (home && home[0]) return std::string(home) + \"/.cache/rolang_polyglot/shared.tsv\";\n    return \"/tmp/rolang_polyglot_shared.tsv\";\n}\n\nstatic std::vector<std::string> poly_read_record_lines() {\n    std::vector<std::string> lines;\n    FILE *f = fopen(poly_store_path_str().c_str(), \"rb\");\n    if (!f) return lines;\n    std::string text;\n    char chunk[4096];\n    size_t got;\n    while ((got = fread(chunk, 1, sizeof(chunk), f)) > 0) text.append(chunk, got);\n    fclose(f);\n    size_t pos = 0;\n    while (pos < text.size()) {\n        size_t eol = text.find('\\n', pos);\n        if (eol == std::string::npos) { lines.push_back(text.substr(pos)); break; }\n        lines.push_back(text.substr(pos, eol - pos));\n        pos = eol + 1;\n    }\n    return lines;\n}\n\nstatic void poly_store_mkdir_parent_str(const std::string &path) {\n    std::string buf = path;\n    size_t slash = buf.find_last_of('/');\n    if (slash == std::string::npos || slash == 0) return;\n    buf = buf.substr(0, slash);\n    for (size_t i = 1; i < buf.size(); i++) {\n        if (buf[i] == '/') {\n            std::string part = buf.substr(0, i);\n            mkdir(part.c_str(), 0700);\n        }\n    }\n    mkdir(buf.c_str(), 0700);\n}\n\nstatic bool poly_write_record_lines_str(const std::vector<std::string> &lines) {\n    std::string path = poly_store_path_str();\n    poly_store_mkdir_parent_str(path);\n    FILE *f = fopen(path.c_str(), \"wb\");\n    if (!f) return false;\n    for (const std::string &ln : lines) fprintf(f, \"%s\\n\", ln.c_str());\n    fclose(f);\n    return true;\n}\n\nstatic int poly_find_record_str(const std::vector<std::string> &lines, const std::string &ns,\n                                const std::string &key, std::string *json_out) {\n    for (size_t i = 0; i < lines.size(); i++) {\n        size_t t1 = lines[i].find('\\t');\n        if (t1 == std::string::npos) continue;\n        size_t t2 = lines[i].find('\\t', t1 + 1);\n        if (t2 == std::string::npos) continue;\n        if (lines[i].substr(0, t1) == ns && lines[i].substr(t1 + 1, t2 - t1 - 1) == key) {\n            if (json_out) *json_out = lines[i].substr(t2 + 1);\n            return (int)i;\n        }\n    }\n    return -1;\n}\n\n/* poly_shared_get: returns the raw JSON text, or \"\" when missing. */\nstatic std::string poly_shared_get(const std::string &ns, const std::string &key) {\n    std::string json;\n    int idx = poly_find_record_str(poly_read_record_lines(), ns, key, &json);\n    return idx >= 0 ? json : std::string(\"\");\n}\n\nstatic bool poly_shared_set(const std::string &ns, const std::string &key, const std::string &json) {\n    std::vector<std::string> lines = poly_read_record_lines();\n    std::string rec = ns + \"\\t\" + key + \"\\t\" + json;\n    int idx = poly_find_record_str(lines, ns, key, NULL);\n    if (idx >= 0) lines[(size_t)idx] = rec;\n    else lines.push_back(rec);\n    return poly_write_record_lines_str(lines);\n}\n\nstatic bool poly_shared_has(const std::string &ns, const std::string &key) {\n    return poly_find_record_str(poly_read_record_lines(), ns, key, NULL) >= 0;\n}\n\nstatic bool poly_shared_delete(const std::string &ns, const std::string &key) {\n    std::vector<std::string> lines = poly_read_record_lines();\n    int idx = poly_find_record_str(lines, ns, key, NULL);\n    if (idx < 0) return false;\n    lines.erase(lines.begin() + idx);\n    return poly_write_record_lines_str(lines);\n}\n\n";
+static const char POLY_CPP_DRIVER[] = "\n#include <iostream>\n\nint main() {\n    std::string raw((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());\n    while (!raw.empty() && (raw.back() == '\\n' || raw.back() == '\\r')) raw.pop_back();\n    try {\n        std::string res = polyglot_fn(raw);\n        std::cout << res << \"\\n\";\n        return 0;\n    } catch (const std::exception &e) {\n        std::cerr << \"polyglot_error: \" << e.what() << \"\\n\";\n        return 3;\n    }\n}\n";
+
+static int g_poly_trace;
+
+/* Canonical polyglot language name (aliases + lowercase). */
+static void poly_norm_lang(const char *in, char *out, size_t cap) {
+    size_t n = 0;
+    const char *s = in ? in : "";
+    for (; s[n] && n + 1 < cap; n++) {
+        char c = s[n];
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        out[n] = c;
+    }
+    out[n] = 0;
+    const char *alias = NULL;
+    if (strcmp(out, "py") == 0 || strcmp(out, "python3") == 0) alias = "python";
+    else if (strcmp(out, "js") == 0 || strcmp(out, "javascript") == 0) alias = "node";
+    else if (strcmp(out, "go") == 0) alias = "golang";
+    else if (strcmp(out, "rs") == 0) alias = "rust";
+    else if (strcmp(out, "cpp") == 0) alias = "c++";
+    else if (strcmp(out, "rb") == 0) alias = "ruby";
+    else if (strcmp(out, "sh") == 0 || strcmp(out, "shell") == 0) alias = "bash";
+    if (alias) snprintf(out, cap, "%s", alias);
+}
+
+static const char *poly_helpers_for(const char *lang_in) {
+    char norm[64];
+    poly_norm_lang(lang_in, norm, sizeof norm);
+    if (strcmp(norm, "python") == 0) return POLY_PY_HELPERS;
+    if (strcmp(norm, "node") == 0) return POLY_NODE_HELPERS;
+    if (strcmp(norm, "golang") == 0) return POLY_GO_DRIVER;
+    if (strcmp(norm, "rust") == 0) return POLY_RUST_HELPERS;
+    if (strcmp(norm, "c") == 0) return POLY_C_HELPERS;
+    if (strcmp(norm, "c++") == 0) return POLY_CPP_HELPERS;
+    return "";
+}
+
+/* ---- shared store (ns <TAB> key <TAB> single-line JSON) -------- */
+static void poly_store_path(char *out, size_t cap) {
+    const char *p = getenv("ROLANG_POLYGLOT_STORE");
+    if (!p || !p[0]) p = getenv("ROLANG_SHARED_STORE");
+    if (p && p[0]) { snprintf(out, cap, "%s", p); return; }
+    const char *xdg = getenv("XDG_CACHE_HOME");
+    const char *home = getenv("HOME");
+    if (xdg && xdg[0]) snprintf(out, cap, "%s/rolang_polyglot/shared.tsv", xdg);
+    else if (home && home[0]) snprintf(out, cap, "%s/.cache/rolang_polyglot/shared.tsv", home);
+    else snprintf(out, cap, "/tmp/rolang_polyglot_shared.tsv");
+    char dir[1024];
+    snprintf(dir, sizeof dir, "%s", out);
+    char *slash = strrchr(dir, '/');
+    if (slash && slash != dir) { *slash = 0; code_mkdir_p(dir, 0700); }
+}
+
+/* Compact JSON text onto one line (escaping control characters
+ * inside strings) and check bracket balance. Returns 1 on success
+ * (*outp is a fresh string). */
+static int poly_json_oneline(const char *in, char **outp) {
+    StrBuf sb = {0};
+    int depth = 0, instr = 0, esc = 0, any = 0;
+    for (const unsigned char *p = (const unsigned char *)(in ? in : ""); *p; p++) {
+        unsigned char c = *p;
+        if (instr) {
+            if (esc) { sb_putc(&sb, (char)c); esc = 0; }
+            else if (c == '\\') { sb_putc(&sb, '\\'); esc = 1; }
+            else if (c == '"') { sb_putc(&sb, '"'); instr = 0; }
+            else if (c == '\n') sb_puts(&sb, "\\n");
+            else if (c == '\r') sb_puts(&sb, "\\r");
+            else if (c == '\t') sb_puts(&sb, "\\t");
+            else if (c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); sb_puts(&sb, b); }
+            else sb_putc(&sb, (char)c);
+            continue;
+        }
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') continue;
+        any = 1;
+        if (c == '"') { instr = 1; sb_putc(&sb, '"'); }
+        else if (c == '{' || c == '[') { depth++; sb_putc(&sb, (char)c); }
+        else if (c == '}' || c == ']') {
+            depth--;
+            if (depth < 0) { free(sb.buf); return 0; }
+            sb_putc(&sb, (char)c);
+        } else sb_putc(&sb, (char)c);
+    }
+    if (!any || instr || depth != 0) { free(sb.buf); return 0; }
+    *outp = sb.buf ? sb.buf : xstrdup("");
+    return 1;
+}
+
+static int poly_key_ok(const char *s) {
+    if (!s || !s[0]) return 0;
+    for (const char *p = s; *p; p++)
+        if (*p == '\t' || *p == '\n' || *p == '\r') return 0;
+    return 1;
+}
+
+/* Load the store as raw lines (no trailing \n). Caller frees. */
+static char **poly_store_load(int *np) {
+    char path[1024];
+    poly_store_path(path, sizeof path);
+    *np = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    StrBuf sb = {0};
+    char chunk[65536];
+    size_t got;
+    while ((got = fread(chunk, 1, sizeof chunk, f)) > 0) sb_putn(&sb, chunk, got);
+    fclose(f);
+    if (!sb.buf) sb_puts(&sb, "");
+    int cap = 16, n = 0;
+    char **lines = xmalloc(sizeof(char *) * cap);
+    char *p = sb.buf;
+    while (*p) {
+        char *eol = strchr(p, '\n');
+        size_t len = eol ? (size_t)(eol - p) : strlen(p);
+        if (len && p[len - 1] == '\r') len--;
+        char *copy = xmalloc(len + 1);
+        memcpy(copy, p, len);
+        copy[len] = 0;
+        if (n >= cap) { cap *= 2; lines = xrealloc(lines, sizeof(char *) * cap); }
+        lines[n++] = copy;
+        if (!eol) break;
+        p = eol + 1;
+    }
+    free(sb.buf);
+    *np = n;
+    return lines;
+}
+
+static void poly_store_free(char **lines, int n) {
+    for (int i = 0; i < n; i++) free(lines[i]);
+    free(lines);
+}
+
+static int poly_store_find(char **lines, int n, const char *ns, const char *key, const char **jsonp) {
+    size_t nsl = strlen(ns), keyl = strlen(key);
+    for (int i = 0; i < n; i++) {
+        char *t1 = strchr(lines[i], '\t');
+        if (!t1) continue;
+        char *t2 = strchr(t1 + 1, '\t');
+        if (!t2) continue;
+        if ((size_t)(t1 - lines[i]) == nsl && strncmp(lines[i], ns, nsl) == 0 &&
+            (size_t)(t2 - (t1 + 1)) == keyl && strncmp(t1 + 1, key, keyl) == 0) {
+            if (jsonp) *jsonp = t2 + 1;
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int poly_store_write(char **lines, int n, int skip_idx, const char *replace_line) {
+    char path[1024];
+    poly_store_path(path, sizeof path);
+    FILE *f = fopen(path, "wb");
+    if (!f) return 0;
+    for (int i = 0; i < n; i++) {
+        if (i == skip_idx) { if (replace_line) fprintf(f, "%s\n", replace_line); continue; }
+        if (lines[i][0]) fprintf(f, "%s\n", lines[i]);
+    }
+    if (replace_line && skip_idx < 0) fprintf(f, "%s\n", replace_line);
+    fclose(f);
+    return 1;
+}
+
+static int poly_shared_set(const char *ns, const char *key, const char *json) {
+    if (!poly_key_ok(ns) || !poly_key_ok(key)) return 0;
+    char *one = NULL;
+    if (!poly_json_oneline(json, &one)) return 0;
+    int n = 0;
+    char **lines = poly_store_load(&n);
+    int idx = poly_store_find(lines, n, ns, key, NULL);
+    StrBuf lb = {0};
+    sb_puts(&lb, ns); sb_putc(&lb, '\t'); sb_puts(&lb, key); sb_putc(&lb, '\t'); sb_puts(&lb, one);
+    int ok = poly_store_write(lines, n, idx, lb.buf ? lb.buf : "");
+    free(lb.buf);
+    free(one);
+    poly_store_free(lines, n);
+    return ok;
+}
+
+static char *poly_shared_get(const char *ns, const char *key) {
+    if (!poly_key_ok(ns) || !poly_key_ok(key)) return xstrdup("");
+    int n = 0;
+    char **lines = poly_store_load(&n);
+    const char *json = NULL;
+    int idx = poly_store_find(lines, n, ns, key, &json);
+    char *r = xstrdup(idx >= 0 && json ? json : "");
+    poly_store_free(lines, n);
+    return r;
+}
+
+static int poly_shared_has(const char *ns, const char *key) {
+    if (!poly_key_ok(ns) || !poly_key_ok(key)) return 0;
+    int n = 0;
+    char **lines = poly_store_load(&n);
+    int found = poly_store_find(lines, n, ns, key, NULL) >= 0;
+    poly_store_free(lines, n);
+    return found;
+}
+
+static int poly_shared_delete(const char *ns, const char *key) {
+    if (!poly_key_ok(ns) || !poly_key_ok(key)) return 0;
+    int n = 0;
+    char **lines = poly_store_load(&n);
+    int idx = poly_store_find(lines, n, ns, key, NULL);
+    int existed = idx >= 0;
+    if (existed) poly_store_write(lines, n, idx, NULL);
+    poly_store_free(lines, n);
+    return existed;
+}
+
+/* ---- spawn with stdin/stdout/stderr capture -------------------- */
+#if defined(_WIN32)
+static int poly_spawn_capture(const char *prog, char *const argv[], const char *input,
+                              char **outp, char **errp) {
+    /* Windows fallback: temp files + system() (same spirit as
+     * code_spawn's Windows path). */
+    const char *tmp = getenv("TEMP");
+    if (!tmp || !tmp[0]) tmp = ".";
+    char pin[640], pout[640], perr[640];
+    snprintf(pin, sizeof pin, "%s\\rolang_poly_in_%ld.txt", tmp, (long)getpid());
+    snprintf(pout, sizeof pout, "%s\\rolang_poly_out_%ld.txt", tmp, (long)getpid());
+    snprintf(perr, sizeof perr, "%s\\rolang_poly_err_%ld.txt", tmp, (long)getpid());
+    code_write_file(pin, input ? input : "");
+    char store[1024];
+    poly_store_path(store, sizeof store);
+    setenv("ROLANG_POLYGLOT_STORE", store, 1);
+    StrBuf cmd = {0};
+    sb_putc(&cmd, '"'); sb_puts(&cmd, prog); sb_putc(&cmd, '"');
+    for (int i = 1; argv && argv[i]; i++) {
+        sb_puts(&cmd, " \""); sb_puts(&cmd, argv[i]); sb_putc(&cmd, '"');
+    }
+    sb_puts(&cmd, " < \""); sb_puts(&cmd, pin);
+    sb_puts(&cmd, "\" > \""); sb_puts(&cmd, pout);
+    sb_puts(&cmd, "\" 2> \""); sb_puts(&cmd, perr); sb_putc(&cmd, '"');
+    int rc = code_spawn(prog, argv, cmd.buf ? cmd.buf : "");
+    free(cmd.buf);
+    *outp = xstrdup("");
+    *errp = xstrdup("");
+    {
+        FILE *f = fopen(pout, "rb");
+        if (f) {
+            StrBuf sb = {0}; char ch[65536]; size_t g;
+            while ((g = fread(ch, 1, sizeof ch, f)) > 0) sb_putn(&sb, ch, g);
+            fclose(f);
+            free(*outp);
+            *outp = sb.buf ? sb.buf : xstrdup("");
+        }
+        f = fopen(perr, "rb");
+        if (f) {
+            StrBuf sb = {0}; char ch[65536]; size_t g;
+            while ((g = fread(ch, 1, sizeof ch, f)) > 0) sb_putn(&sb, ch, g);
+            fclose(f);
+            free(*errp);
+            *errp = sb.buf ? sb.buf : xstrdup("");
+        }
+    }
+    unlink(pin); unlink(pout); unlink(perr);
+    return rc;
+}
+#else
+static int poly_spawn_capture(const char *prog, char *const argv[], const char *input,
+                              char **outp, char **errp) {
+    int inpipe[2], outpipe[2], errpipe[2];
+    *outp = xstrdup("");
+    *errp = xstrdup("");
+    if (pipe(inpipe) != 0 || pipe(outpipe) != 0 || pipe(errpipe) != 0) return 127;
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    if (pid < 0) return 127;
+    if (pid == 0) {
+        signal(SIGPIPE, SIG_DFL);
+        dup2(inpipe[0], 0);
+        dup2(outpipe[1], 1);
+        dup2(errpipe[1], 2);
+        close(inpipe[0]); close(inpipe[1]);
+        close(outpipe[0]); close(outpipe[1]);
+        close(errpipe[0]); close(errpipe[1]);
+        char store[1024];
+        poly_store_path(store, sizeof store);
+        setenv("ROLANG_POLYGLOT_STORE", store, 1);
+        setenv("ROLANG_SHARED_STORE", store, 1);
+        execvp(prog, argv);
+        _exit(127);
+    }
+    close(inpipe[0]);
+    close(outpipe[1]);
+    close(errpipe[1]);
+    void (*old_pipe)(int) = signal(SIGPIPE, SIG_IGN);
+    /* non-blocking parent ends */
+    int fl;
+    fl = fcntl(inpipe[1], F_GETFL, 0); if (fl >= 0) fcntl(inpipe[1], F_SETFL, fl | O_NONBLOCK);
+    fl = fcntl(outpipe[0], F_GETFL, 0); if (fl >= 0) fcntl(outpipe[0], F_SETFL, fl | O_NONBLOCK);
+    fl = fcntl(errpipe[0], F_GETFL, 0); if (fl >= 0) fcntl(errpipe[0], F_SETFL, fl | O_NONBLOCK);
+    StrBuf out = {0}, err = {0};
+    const char *inp = input ? input : "";
+    size_t inlen = strlen(inp), off = 0;
+    int in_open = 1, out_open = 1, err_open = 1;
+    if (inlen == 0) { close(inpipe[1]); in_open = 0; }
+    char chunk[16384];
+    while (out_open || err_open || in_open) {
+        struct pollfd pfds[3];
+        nfds_t nf = 0;
+        int ii = -1, oi = -1, ei = -1;
+        if (in_open) { ii = (int)nf; pfds[nf].fd = inpipe[1]; pfds[nf].events = POLLOUT; pfds[nf].revents = 0; nf++; }
+        if (out_open) { oi = (int)nf; pfds[nf].fd = outpipe[0]; pfds[nf].events = POLLIN; pfds[nf].revents = 0; nf++; }
+        if (err_open) { ei = (int)nf; pfds[nf].fd = errpipe[0]; pfds[nf].events = POLLIN; pfds[nf].revents = 0; nf++; }
+        int pr = poll(pfds, nf, 1000);
+        if (pr < 0) { if (errno == EINTR) continue; break; }
+        if (pr == 0) continue;
+        if (oi >= 0 && (pfds[oi].revents & (POLLIN | POLLHUP | POLLERR))) {
+            ssize_t r = read(outpipe[0], chunk, sizeof chunk);
+            if (r > 0) sb_putn(&out, chunk, (size_t)r);
+            else if (r == 0) { close(outpipe[0]); out_open = 0; }
+            else if (errno != EAGAIN && errno != EINTR) { close(outpipe[0]); out_open = 0; }
+        }
+        if (ei >= 0 && (pfds[ei].revents & (POLLIN | POLLHUP | POLLERR))) {
+            ssize_t r = read(errpipe[0], chunk, sizeof chunk);
+            if (r > 0) sb_putn(&err, chunk, (size_t)r);
+            else if (r == 0) { close(errpipe[0]); err_open = 0; }
+            else if (errno != EAGAIN && errno != EINTR) { close(errpipe[0]); err_open = 0; }
+        }
+        if (ii >= 0 && (pfds[ii].revents & (POLLOUT | POLLERR | POLLHUP))) {
+            if (pfds[ii].revents & POLLOUT) {
+                size_t want = inlen - off;
+                if (want > sizeof chunk) want = sizeof chunk;
+                ssize_t w = write(inpipe[1], inp + off, want);
+                if (w > 0) off += (size_t)w;
+                else if (w < 0 && errno != EAGAIN && errno != EINTR) { close(inpipe[1]); in_open = 0; }
+            } else { close(inpipe[1]); in_open = 0; }
+            if (in_open && off >= inlen) { close(inpipe[1]); in_open = 0; }
+        }
+    }
+    if (in_open) close(inpipe[1]);
+    if (out_open) close(outpipe[0]);
+    if (err_open) close(errpipe[0]);
+    signal(SIGPIPE, old_pipe);
+    int status = 0, rc;
+    do { rc = waitpid(pid, &status, 0); } while (rc < 0 && errno == EINTR);
+    free(*outp); free(*errp);
+    *outp = out.buf ? out.buf : xstrdup("");
+    *errp = err.buf ? err.buf : xstrdup("");
+    if (rc < 0) return 127;
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return 127;
+}
+#endif
+
+/* Normalized error detail from a foreign run's stderr. */
+static char *poly_error_detail(const char *errtext, int rc) {
+    if (errtext && errtext[0]) {
+        const char *m = strstr(errtext, "polyglot_error: ");
+        if (m) {
+            m += strlen("polyglot_error: ");
+            const char *eol = strchr(m, '\n');
+            size_t n = eol ? (size_t)(eol - m) : strlen(m);
+            while (n && (m[n - 1] == '\r' || m[n - 1] == ' ')) n--;
+            char *r = xmalloc(n + 1);
+            memcpy(r, m, n);
+            r[n] = 0;
+            return r;
+        }
+        const char *p = errtext;
+        while (*p) {
+            const char *eol = strchr(p, '\n');
+            size_t n = eol ? (size_t)(eol - p) : strlen(p);
+            while (n && (p[0] == ' ' || p[0] == '\t')) { p++; n--; }
+            while (n && (p[n - 1] == '\r' || p[n - 1] == ' ')) n--;
+            if (n) {
+                char *r = xmalloc(n + 1);
+                memcpy(r, p, n);
+                r[n] = 0;
+                return r;
+            }
+            if (!eol) break;
+            p = eol + 1;
+        }
+    }
+    char buf[128];
+    snprintf(buf, sizeof buf, "exited with %d", rc);
+    return xstrdup(buf);
+}
+
+static void poly_strip_trailing_newlines(char *s) {
+    size_t n = strlen(s);
+    while (n && (s[n - 1] == '\n' || s[n - 1] == '\r')) s[--n] = 0;
+}
+
+/* Write helpers+snippet+driver (or the single file when driver is
+ * NULL) into `path`. */
+static void poly_write_program(const char *path, const char *pre, const char *code, const char *post) {
+    StrBuf sb = {0};
+    if (pre) sb_puts(&sb, pre);
+    sb_puts(&sb, code ? code : "");
+    sb_putc(&sb, '\n');
+    if (post) sb_puts(&sb, post);
+    code_write_file(path, sb.buf ? sb.buf : "");
+    free(sb.buf);
+}
+
+static char *poly_hash_source(const char *code, const char *extra1, const char *extra2) {
+    StrBuf sb = {0};
+    sb_puts(&sb, code ? code : "");
+    sb_putc(&sb, '\n');
+    if (extra1) sb_puts(&sb, extra1);
+    if (extra2) sb_puts(&sb, extra2);
+    return sb.buf ? sb.buf : xstrdup("");
+}
+
+/* Build (and optionally run) one polyglot snippet.
+ * Returns 0 on success. On failure *errp is a fresh detail string
+ * (no language prefix; callers add "<lang>: "). For calls, *outp is
+ * the snippet's stdout with trailing newlines stripped. */
+static int poly_run_core(const char *lang_in, const char *code, const char *args,
+                         int build_only, char **outp, char **errp) {
+    char norm[64];
+    poly_norm_lang(lang_in, norm, sizeof norm);
+    *outp = NULL;
+    *errp = NULL;
+    const char *src = code ? code : "";
+    if (code_is_capture_lang(norm)) {
+        char buf[320];
+        snprintf(buf, sizeof buf, "'%s' is a capture-only language and cannot be called (use python, node, golang, rust, c, c++, or a script language)", norm);
+        *errp = xstrdup(buf);
+        return 127;
+    }
+    char base[256];
+    code_temp_dir(base, sizeof base);
+
+    /* ---- script languages with a generated driver ---- */
+    if (strcmp(norm, "python") == 0 || strcmp(norm, "node") == 0) {
+        const char *prog = strcmp(norm, "python") == 0 ? "python3" : "node";
+        if (!code_in_path(prog)) {
+            char buf[256];
+            snprintf(buf, sizeof buf, "%s not found on PATH", prog);
+            *errp = xstrdup(buf);
+            rmdir(base);
+            return 127;
+        }
+        const char *ext = strcmp(norm, "python") == 0 ? "py" : "js";
+        const char *helpers = strcmp(norm, "python") == 0 ? POLY_PY_HELPERS : POLY_NODE_HELPERS;
+        const char *driver = strcmp(norm, "python") == 0 ? POLY_PY_DRIVER : POLY_NODE_DRIVER;
+        char path[320];
+        snprintf(path, sizeof path, "%s/main.%s", base, ext);
+        poly_write_program(path, helpers, src, driver);
+        char *out = NULL, *err = NULL;
+        int rc;
+        if (build_only) {
+            if (strcmp(norm, "python") == 0) {
+                char *argv2[] = { "python3", "-c",
+                                  "import sys; compile(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1], 'exec')",
+                                  path, NULL };
+                rc = poly_spawn_capture("python3", argv2, "", &out, &err);
+            } else {
+                char *argv2[] = { "node", "--check", path, NULL };
+                rc = poly_spawn_capture("node", argv2, "", &out, &err);
+            }
+        } else {
+            char *argv2[] = { (char *)prog, path, NULL };
+            rc = poly_spawn_capture(prog, argv2, args ? args : "", &out, &err);
+        }
+        if (rc == 0 && !build_only) {
+            poly_strip_trailing_newlines(out ? out : "");
+            *outp = out ? out : xstrdup("");
+            free(err);
+        } else {
+            if (rc != 0) *errp = poly_error_detail(err, rc);
+            free(out);
+            free(err);
+        }
+        unlink(path);
+        rmdir(base);
+        return rc;
+    }
+
+    /* ---- compiled languages: driver + snippet, cached by hash ---- */
+    if (strcmp(norm, "golang") == 0 || strcmp(norm, "rust") == 0 ||
+        strcmp(norm, "c") == 0 || strcmp(norm, "c++") == 0) {
+        const char *cprog = NULL;
+        const char *ext = NULL;
+        char cdir[512];
+        code_cache_dir(cdir, sizeof cdir);
+        char *hashsrc = NULL;
+        const char *pre = NULL, *post = NULL;
+        static char rustc_path[512];
+        int use_rustc_fallback = 0;
+        if (strcmp(norm, "golang") == 0) { cprog = "go"; ext = "go"; hashsrc = poly_hash_source(src, POLY_GO_DRIVER, NULL); }
+        else if (strcmp(norm, "rust") == 0) {
+            ext = "rs"; pre = NULL; post = POLY_RUST_DRIVER;
+            hashsrc = poly_hash_source(src, POLY_RUST_HELPERS, POLY_RUST_DRIVER);
+            cprog = "rustc";
+            if (!code_in_path("rustc")) {
+                const char *home = getenv("HOME");
+                if (home && home[0]) {
+                    snprintf(rustc_path, sizeof rustc_path, "%s/.cargo/bin/rustc", home);
+                    if (access(rustc_path, X_OK) == 0) { cprog = rustc_path; use_rustc_fallback = 1; }
+                }
+            }
+        }
+        else if (strcmp(norm, "c") == 0) { cprog = "cc"; ext = "c"; pre = POLY_C_HELPERS; post = POLY_C_DRIVER; hashsrc = poly_hash_source(src, POLY_C_HELPERS, POLY_C_DRIVER); }
+        else { cprog = "c++"; ext = "cpp"; pre = POLY_CPP_HELPERS; post = POLY_CPP_DRIVER; hashsrc = poly_hash_source(src, POLY_CPP_HELPERS, POLY_CPP_DRIVER); }
+        (void)use_rustc_fallback;
+        char cachebin[640];
+        snprintf(cachebin, sizeof cachebin, "%s/%016llx.bin", cdir, code_hash64(norm, hashsrc ? hashsrc : src));
+        free(hashsrc);
+        char runpath_buf[640];
+        const char *runpath = cachebin;
+        int tmpused = 0;
+        if (access(cachebin, X_OK) != 0) {
+            if (!code_in_path(cprog)) {
+                char buf[320];
+                snprintf(buf, sizeof buf, "%s not found on PATH (install the %s toolchain to use %s polyglot snippets)", cprog, norm, norm);
+                *errp = xstrdup(buf);
+                rmdir(base);
+                return 127;
+            }
+            char tmpbin[704];
+            snprintf(tmpbin, sizeof tmpbin, "%s.tmp%ld", cachebin, (long)getpid());
+            char *out = NULL, *err = NULL;
+            int rc;
+            if (strcmp(norm, "golang") == 0) {
+                char upath[320], dpath[320];
+                snprintf(upath, sizeof upath, "%s/user_main.go", base);
+                snprintf(dpath, sizeof dpath, "%s/driver_main.go", base);
+                code_write_file(upath, src);
+                code_write_file(dpath, POLY_GO_DRIVER);
+                char *cargv[] = { "go", "build", "-o", tmpbin, upath, dpath, NULL };
+                rc = poly_spawn_capture("go", cargv, "", &out, &err);
+                unlink(upath);
+                unlink(dpath);
+            } else {
+                char path[320];
+                snprintf(path, sizeof path, "%s/main.%s", base, ext);
+                if (strcmp(norm, "rust") == 0) {
+                    StrBuf sb = {0};
+                    sb_puts(&sb, src); sb_putc(&sb, '\n');
+                    sb_puts(&sb, POLY_RUST_HELPERS);
+                    sb_puts(&sb, POLY_RUST_DRIVER);
+                    code_write_file(path, sb.buf ? sb.buf : "");
+                    free(sb.buf);
+                } else {
+                    poly_write_program(path, pre, src, post);
+                }
+                char *cargv[10];
+                int n = 0;
+                cargv[n++] = (char *)cprog;
+                if (strcmp(norm, "rust") == 0) { cargv[n++] = "-O"; }
+                else if (strcmp(norm, "c++") == 0) { cargv[n++] = "-O2"; cargv[n++] = "-std=c++17"; }
+                else { cargv[n++] = "-O2"; }
+                cargv[n++] = "-o";
+                cargv[n++] = tmpbin;
+                cargv[n++] = path;
+                if (strcmp(norm, "c") == 0) cargv[n++] = "-lm";
+                cargv[n] = NULL;
+                rc = poly_spawn_capture(cprog, cargv, "", &out, &err);
+                unlink(path);
+            }
+            free(out);
+            if (rc != 0) {
+                *errp = poly_error_detail(err, rc);
+                free(err);
+                unlink(tmpbin);
+                rmdir(base);
+                return rc;
+            }
+            free(err);
+            if (rename(tmpbin, cachebin) == 0) runpath = cachebin;
+            else { snprintf(runpath_buf, sizeof runpath_buf, "%s", tmpbin); runpath = runpath_buf; tmpused = 1; }
+        }
+        rmdir(base);
+        if (build_only) {
+            if (tmpused) unlink(runpath);
+            return 0;
+        }
+        char *out = NULL, *err = NULL;
+        char *rargv[] = { (char *)runpath, NULL };
+        int rc = poly_spawn_capture(runpath, rargv, args ? args : "", &out, &err);
+        if (tmpused) unlink(runpath);
+        if (rc == 0) {
+            poly_strip_trailing_newlines(out ? out : "");
+            *outp = out ? out : xstrdup("");
+            free(err);
+        } else {
+            *errp = poly_error_detail(err, rc);
+            free(out);
+            free(err);
+        }
+        return rc;
+    }
+
+    /* ---- generic script/program protocol: the snippet IS the
+     * program; it reads the args JSON on stdin and writes its JSON
+     * answer on stdout. ---- */
+    {
+        const CodeScript *sc = code_script_for(norm);
+        const char *ext, *prog, *pre = NULL;
+        if (sc) { ext = sc->ext; prog = sc->prog; pre = sc->pre; }
+        else if (code_in_path(norm)) { ext = norm; prog = norm; }
+        else {
+            char buf[512];
+            snprintf(buf, sizeof buf, "unsupported polyglot language '%s' (supported: python, node, golang, rust, c, c++, and script languages whose program reads JSON on stdin and writes JSON on stdout)", norm);
+            *errp = xstrdup(buf);
+            rmdir(base);
+            return 127;
+        }
+        if (!code_in_path(prog)) {
+            char buf[256];
+            snprintf(buf, sizeof buf, "%s not found on PATH", prog);
+            *errp = xstrdup(buf);
+            rmdir(base);
+            return 127;
+        }
+        if (build_only) { rmdir(base); return 0; }
+        char path[320];
+        snprintf(path, sizeof path, "%s/main.%s", base, ext);
+        code_write_file(path, src);
+        char *argv2[4];
+        int ai = 0;
+        argv2[ai++] = (char *)prog;
+        if (pre) argv2[ai++] = (char *)pre;
+        argv2[ai++] = path;
+        argv2[ai] = NULL;
+        char *out = NULL, *err = NULL;
+        int rc = poly_spawn_capture(prog, argv2, args ? args : "", &out, &err);
+        unlink(path);
+        rmdir(base);
+        if (rc == 0) {
+            poly_strip_trailing_newlines(out ? out : "");
+            *outp = out ? out : xstrdup("");
+            free(err);
+        } else {
+            *errp = poly_error_detail(err, rc);
+            free(out);
+            free(err);
+        }
+        return rc;
+    }
+}
+
+static char *poly_state_message(const char *langnorm, const char *detail, int rc) {
+    StrBuf sb = {0};
+    sb_puts(&sb, langnorm);
+    sb_puts(&sb, ": ");
+    sb_puts(&sb, detail ? detail : "failed");
+    (void)rc;
+    return sb.buf ? sb.buf : xstrdup("polyglot: failed");
+}
+
+static Value eval_polyglot_call(Expr *e, Frame *fr) {
+    const char *name = e->name;
+    int line = e->line;
+    if (strcmp(name, "polyglot_call") == 0) {
+        io_check_argc(name, e->argc, 3, line);
+        Value lv = eval_expr(e->args[0], fr);
+        char *lang = xstrdup(io_string_arg(&lv, name, line));
+        val_free(&lv);
+        Value cv = eval_expr(e->args[1], fr);
+        char *code = xstrdup(io_string_arg(&cv, name, line));
+        val_free(&cv);
+        Value av = eval_expr(e->args[2], fr);
+        char *args = xstrdup(io_string_arg(&av, name, line));
+        val_free(&av);
+        char norm[64];
+        poly_norm_lang(lang, norm, sizeof norm);
+        char *out = NULL, *err = NULL;
+        int rc = poly_run_core(lang, code, args, 0, &out, &err);
+        if (g_poly_trace)
+            fprintf(stderr, "[polyglot] call %s: %s -> %s\n", norm, args, rc == 0 ? "ok" : "error[state]");
+        free(lang); free(code); free(args);
+        if (rc == 0) return make_ok_result(val_string_take(out ? out : xstrdup("")));
+        char *msg = poly_state_message(norm, err, rc);
+        free(err);
+        return make_err_result("state", msg);
+    }
+    if (strcmp(name, "polyglot_build") == 0) {
+        io_check_argc(name, e->argc, 2, line);
+        Value lv = eval_expr(e->args[0], fr);
+        char *lang = xstrdup(io_string_arg(&lv, name, line));
+        val_free(&lv);
+        Value cv = eval_expr(e->args[1], fr);
+        char *code = xstrdup(io_string_arg(&cv, name, line));
+        val_free(&cv);
+        char norm[64];
+        poly_norm_lang(lang, norm, sizeof norm);
+        char *out = NULL, *err = NULL;
+        int rc = poly_run_core(lang, code, "", 1, &out, &err);
+        free(out);
+        if (g_poly_trace)
+            fprintf(stderr, "[polyglot] build %s -> %s\n", norm, rc == 0 ? "ok" : "error[state]");
+        free(lang); free(code);
+        if (rc == 0) return make_ok_result(val_bool(1));
+        char *msg = poly_state_message(norm, err, rc);
+        free(err);
+        return make_err_result("state", msg);
+    }
+    if (strcmp(name, "shared_set") == 0) {
+        io_check_argc(name, e->argc, 3, line);
+        Value a = eval_expr(e->args[0], fr);
+        char *ns = xstrdup(io_string_arg(&a, name, line)); val_free(&a);
+        Value b = eval_expr(e->args[1], fr);
+        char *key = xstrdup(io_string_arg(&b, name, line)); val_free(&b);
+        Value c = eval_expr(e->args[2], fr);
+        char *json = xstrdup(io_string_arg(&c, name, line)); val_free(&c);
+        int ok = poly_shared_set(ns, key, json);
+        free(ns); free(key); free(json);
+        return val_bool(ok);
+    }
+    if (strcmp(name, "shared_get") == 0 || strcmp(name, "shared_has") == 0 ||
+        strcmp(name, "shared_delete") == 0) {
+        io_check_argc(name, e->argc, 2, line);
+        Value a = eval_expr(e->args[0], fr);
+        char *ns = xstrdup(io_string_arg(&a, name, line)); val_free(&a);
+        Value b = eval_expr(e->args[1], fr);
+        char *key = xstrdup(io_string_arg(&b, name, line)); val_free(&b);
+        Value r;
+        if (strcmp(name, "shared_get") == 0) r = val_string_take(poly_shared_get(ns, key));
+        else if (strcmp(name, "shared_has") == 0) r = val_bool(poly_shared_has(ns, key));
+        else r = val_bool(poly_shared_delete(ns, key));
+        free(ns); free(key);
+        return r;
+    }
+    if (strcmp(name, "set_polyglot_trace") == 0) {
+        io_check_argc(name, e->argc, 1, line);
+        Value a = eval_expr(e->args[0], fr);
+        g_poly_trace = truthy(&a, line) ? 1 : 0;
+        val_free(&a);
+        return val_void();
+    }
+    /* polyglot_helpers(lang) */
+    io_check_argc(name, e->argc, 1, line);
+    Value a = eval_expr(e->args[0], fr);
+    char *lang = xstrdup(io_string_arg(&a, name, line));
+    val_free(&a);
+    char *r = xstrdup(poly_helpers_for(lang));
+    free(lang);
+    return val_string_take(r);
+}
+
+
 /* ---- Web dev mod (SPEC 10.32; mirrors the generated-C runtime in
  * emit.c exactly) -------------------------------------------------- */
 static char *g_web_preview_path;   /* `rolang preview -o` path, or $ROLANG_WEB_PREVIEW */
@@ -24935,6 +25708,7 @@ static Value eval_expr(Expr *e, Frame *fr) {
             if (is_map_builtin(e->name)) return eval_map_call(e, fr);
             if (is_compress_builtin(e->name)) return eval_compress_call(e, fr);
             if (is_http_builtin(e->name)) return eval_http_call(e, fr);
+            if (is_polyglot_builtin(e->name)) return eval_polyglot_call(e, fr);
             if (is_request_builtin(e->name)) return eval_request_call(e, fr);
             /* A user function with the same name wins over the netty
              * builtin, so existing programs keep working. */
@@ -29528,6 +30302,9 @@ static void validate_expr(Expr *e) {
     if (e->kind == EX_CALL && is_http_builtin(e->name) && !g_prog->imported_http)
         fail_at(e->line, "'%s' needs the http import; add this line at the top of the file:\n"
                          "    rolang::import::<http>", e->name);
+    if (e->kind == EX_CALL && is_polyglot_builtin(e->name) && !g_prog->imported_polyglot)
+        fail_at(e->line, "'%s' needs the polyglot import; add this line at the top of the file:\n"
+                         "    rolang::import::<polyglot>", e->name);
     if (e->kind == EX_CALL && is_request_builtin(e->name) && !g_prog->imported_request)
         fail_at(e->line, "'%s' needs the request import; add this line at the top of the file:\n"
                          "    rolang::import::<request>", e->name);
@@ -31155,6 +31932,31 @@ static char *ct_check_expr(Expr *e) {
                 for (int i = 0; i < e->argc; i++)
                     ct_check_assignable_c(at[i], "string", e->line, e->col, "argument");
                 return xstrdup(strcmp(e->name, "http_status") == 0 ? "i64" : "string");
+            }
+            if (is_polyglot_builtin(e->name)) {
+                const char *nm = e->name;
+                int want = (!strcmp(nm, "polyglot_call") || !strcmp(nm, "shared_set")) ? 3 :
+                           (!strcmp(nm, "polyglot_build") || !strcmp(nm, "shared_get") ||
+                            !strcmp(nm, "shared_has") || !strcmp(nm, "shared_delete")) ? 2 :
+                           (!strcmp(nm, "set_polyglot_trace") || !strcmp(nm, "polyglot_helpers")) ? 1 : 0;
+                if (e->argc != want)
+                    fail_at(e->line, "function '%s' takes %d argument(s) but %d were given", e->name, want, e->argc);
+                char **at = ct_check_args(e);
+                if (!strcmp(nm, "polyglot_call") || !strcmp(nm, "polyglot_build")) {
+                    ct_check_assignable_c(at[0], "string", e->line, e->col, "argument");
+                    ct_check_assignable_c(at[1], "code", e->line, e->col, "argument");
+                    if (want == 3) ct_check_assignable_c(at[2], "string", e->line, e->col, "argument");
+                } else if (!strcmp(nm, "set_polyglot_trace")) {
+                    ct_check_assignable_c(at[0], "bool", e->line, e->col, "argument");
+                } else {
+                    for (int i = 0; i < e->argc; i++)
+                        ct_check_assignable_c(at[i], "string", e->line, e->col, "argument");
+                }
+                if (!strcmp(nm, "polyglot_call")) return xstrdup("Result[string,state]");
+                if (!strcmp(nm, "polyglot_build")) return xstrdup("Result[bool,state]");
+                if (!strcmp(nm, "shared_get") || !strcmp(nm, "polyglot_helpers")) return xstrdup("string");
+                if (!strcmp(nm, "set_polyglot_trace")) return xstrdup("void");
+                return xstrdup("bool");
             }
             if (is_request_builtin(e->name)) {
                 const char *nm = e->name;
@@ -37309,6 +38111,9 @@ static void lsp_emit_completions(StrBuf *sb, const char *txt, int *first_io) {
         {"regex", 3, {"regex_match", "regex_find", "regex_groups", NULL}},
         {"compress", 3, {"compressed", "decompressed", NULL}},
         {"http", 3, {"http_get", "http_post", "http_status", NULL}},
+        {"polyglot", 3, {"polyglot_call", "polyglot_build", "shared_set", "shared_get",
+                         "shared_has", "shared_delete", "set_polyglot_trace",
+                         "polyglot_helpers", NULL}},
         {"request", 3, {"request_get", "request_post", "request_put", "request_patch",
                         "request_delete", "request_head", "request_send",
                         "make_session", "session_header", "session_timeout",
@@ -37582,6 +38387,14 @@ static void lsp_emit_signature_help(StrBuf *sb, const char *txt, size_t cursor) 
         {"http_get", "http_get(url: str) -> string", {"url: str", NULL}},
         {"http_post", "http_post(url: str, data: str) -> string", {"url: str", "data: str", NULL}},
         {"http_status", "http_status(url: str) -> i64", {"url: str", NULL}},
+        {"polyglot_call", "polyglot_call(lang: str, snippet: code, argsJson: str) -> Result[string,state]", {"lang: str", "snippet: code", "argsJson: str", NULL}},
+        {"polyglot_build", "polyglot_build(lang: str, snippet: code) -> Result[bool,state]", {"lang: str", "snippet: code", NULL}},
+        {"shared_set", "shared_set(ns: str, key: str, json: str) -> bool", {"ns: str", "key: str", "json: str", NULL}},
+        {"shared_get", "shared_get(ns: str, key: str) -> string", {"ns: str", "key: str", NULL}},
+        {"shared_has", "shared_has(ns: str, key: str) -> bool", {"ns: str", "key: str", NULL}},
+        {"shared_delete", "shared_delete(ns: str, key: str) -> bool", {"ns: str", "key: str", NULL}},
+        {"set_polyglot_trace", "set_polyglot_trace(on: bool) -> void", {"on: bool", NULL}},
+        {"polyglot_helpers", "polyglot_helpers(lang: str) -> string", {"lang: str", NULL}},
         {"request_get", "request_get(url: str) -> response", {"url: str", NULL}},
         {"request_post", "request_post(url: str, body: str) -> response", {"url: str", "body: str", NULL}},
         {"request_put", "request_put(url: str, body: str) -> response", {"url: str", "body: str", NULL}},
@@ -39848,7 +40661,8 @@ static void print_usage(FILE *out) {
         "    rolang::import::<catch_error> enables catch_error(main); ... end_catch(main); (report every error before anything runs)\n"
         "    rolang::import::<nmap>       enables map_string{\"nmap\", ...} command maps (nmap.output runs the scan)\n"
         "    rolang::import::<data_file_system> enables load csv/table in English: keep/sort/pick/summarize rows, average/total/correlation of columns, bar/line/scatter/pie/histogram/box/heat charts, fit line/teach classifier/clusters, save table and make dashboard (Pandas+NumPy+charts+stats+simple ML+dashboards, SPEC 10.34)\n"
-        "    rolang::import::<netty>      enables the networking toolkit in English: interfaces/addresses/gateway, IP and subnet analysis, name resolution, port probing and parallel scans, packet parsing/crafting, pcap capture analysis, nmap and service banners (scapy/nmap/socket/netifaces/psutil/asyncio/ipaddress/pyshark/pcapy/dpkt, SPEC 10.35)\n",
+        "    rolang::import::<netty>      enables the networking toolkit in English: interfaces/addresses/gateway, IP and subnet analysis, name resolution, port probing and parallel scans, packet parsing/crafting, pcap capture analysis, nmap and service banners (scapy/nmap/socket/netifaces/psutil/asyncio/ipaddress/pyshark/pcapy/dpkt, SPEC 10.35)\n"
+        "    rolang::import::<polyglot>    enables polyglot_call/polyglot_build/shared_set/shared_get/shared_has/shared_delete/set_polyglot_trace/polyglot_helpers (call Python/Go/Rust/C/C++/Node snippets, share data, SPEC 10.37)\n",
         ROLANG_VERSION);
 }
 

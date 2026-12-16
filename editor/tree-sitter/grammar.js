@@ -13,6 +13,10 @@ module.exports = grammar({
     $.preprocessor_line,
   ],
 
+  externals: $ => [
+    $.code_block_content,
+  ],
+
   word: $ => $.identifier,
 
   conflicts: $ => [
@@ -539,14 +543,15 @@ module.exports = grammar({
 
     preprocessor_line: $ => token(/#.*/),
 
+    /* Body is foreign source: one opaque external token, scanned
+     * brace/string/comment-aware (see src/scanner.c). */
     code_block: $ => seq(
       'start_coding',
       '(',
       $.string_literal,
       ')',
       '{',
-      repeat(choice($.identifier, $.string_literal, $.number_literal, $.float_literal, $.char_literal,
-                    '{', '}', '(', ')', ',', '.', ';', '+', '-', '*', '/', '%', '=', ':', '!', '<', '>', '&', '|', '..', '->', '==', '!=', '<=', '>=', '&&', '||', 'return')),
+      optional($.code_block_content),
       '}',
     ),
 

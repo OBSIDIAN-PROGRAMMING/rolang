@@ -134,8 +134,8 @@ cat > "$TMP/badimport.ro" <<'EOF'
 rolang::import::<fmt>
 stack->main() {}}
 EOF
-expect_error "unknown import is rejected (only the twenty-eight documented imports exist)" "$TMP/badimport.ro" \
-    "twenty-eight imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, netty, uuid, map, backend, catch_error, nmap and data_file_system"
+expect_error "unknown import is rejected (only the twenty-nine documented imports exist)" "$TMP/badimport.ro" \
+    "twenty-nine imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, netty, uuid, map, backend, catch_error, nmap, data_file_system and polyglot"
 
 # --- wifi/blues imports: name and start this machine's radios -------
 # The fake-tool tests stub nmcli/bluetoothctl, i.e. the Linux backends;
@@ -6062,6 +6062,138 @@ if command -v python3 >/dev/null 2>&1 && python3 -c 'import cryptography' >/dev/
 else
     pass "ninja_crypt: backend traffic (skipped: no python3/cryptography)"
 fi
+
+# --- polyglot import: cross-language calls + shared store -------------------
+cat > "$TMP/polyglot.ro" <<'EOF'
+rolang::import::<quickprt>
+rolang::import::<polyglot>
+rolang::mod::<code>
+build-> py_adder() -> code {
+    start_coding("text") {
+        def polyglot_fn(args):
+            shared_set("demo", "from_py", {"sum": args["a"] + args["b"]})
+            return {"sum": args["a"] + args["b"]}
+    }
+    end_code();
+  }
+}
+stack->main() {
+    let r := polyglot_call("python", py_adder(), "{\"a\": 20, \"b\": 22}");
+    if r.ok {
+        prt_("py={}", r.value);
+    }
+    } else {
+        prt_("py err kind={} msg={}", r.kind, r.message);
+    }
+    }
+    prt_("shared from_py={}", shared_get("demo", "from_py"));
+    let bad := polyglot_call("python", "def polyglot_fn(args):\n    raise ValueError(\"boom\")\n", "{}");
+    if bad.ok {
+        prt_("bad unexpectedly ok");
+    }
+    } else {
+        prt_("bad kind={} msg={}", bad.kind, bad.message);
+    }
+    }
+    prt_("set={}", shared_set("demo", "n", "[1, 2, 3]"));
+    prt_("get={} has={}", shared_get("demo", "n"), shared_has("demo", "n"));
+    prt_("del={} has={}", shared_delete("demo", "n"), shared_has("demo", "n"));
+    prt_("helpers={}", polyglot_helpers("python").len > 100);
+  }
+}
+EOF
+export ROLANG_POLYGLOT_STORE="$TMP/polyglot_store.tsv"
+rm -f "$ROLANG_POLYGLOT_STORE"
+cat > "$TMP/polyglot.expected" <<'EOF'
+py={"sum": 42}
+shared from_py={"sum": 42}
+bad kind=state msg=python: boom
+set=true
+get=[1,2,3] has=true
+del=true has=false
+helpers=true
+EOF
+if command -v python3 >/dev/null 2>&1; then
+    expect_run "polyglot: python call + unified error + shared store (interpreter)" "$TMP/polyglot.ro" "$TMP/polyglot.expected"
+    rm -f "$ROLANG_POLYGLOT_STORE"
+    if "$BIN" compile "$TMP/polyglot.ro" -o "$TMP/polyglot.bin" >/dev/null 2>&1 \
+       && timeout 60 "$TMP/polyglot.bin" >"$TMP/polyglot_native.out" 2>"$TMP/polyglot_native.err" \
+       && diff -q "$TMP/polyglot.expected" "$TMP/polyglot_native.out" >/dev/null; then
+        pass "polyglot: python call + shared store (compiled, parity)"
+    else
+        bad "polyglot: compiled parity"
+        cat "$TMP/polyglot_native.err" 2>/dev/null
+    fi
+else
+    pass "polyglot: python call (skipped: no python3)"
+fi
+cat > "$TMP/polyglot_noimport.ro" <<'EOF'
+rolang::import::<quickprt>
+stack->main() {
+    let r := polyglot_call("python", "x", "{}");
+    prt_("{}", r.ok);
+  }
+}
+EOF
+expect_error "polyglot: call without the polyglot import is rejected" "$TMP/polyglot_noimport.ro" \
+    "needs the polyglot import"
+if command -v go >/dev/null 2>&1; then
+    cat > "$TMP/polyglot_go.ro" <<'EOF'
+rolang::import::<quickprt>
+rolang::import::<polyglot>
+rolang::mod::<code>
+build-> go_adder() -> code {
+    start_coding("text") {
+        package main
+
+        import (
+            "encoding/json"
+        )
+
+        func polyglot_fn(args string) (string, error) {
+            var in struct {
+                A int `json:"a"`
+                B int `json:"b"`
+            }
+            if err := json.Unmarshal([]byte(args), &in); err != nil {
+                return "", err
+            }
+            out, _ := json.Marshal(map[string]int{"sum": in.A + in.B})
+            return string(out), nil
+        }
+    }
+    end_code();
+  }
+}
+stack->main() {
+    let b := polyglot_build("golang", go_adder());
+    if b.ok {
+        prt_("build={}", b.value);
+    }
+    } else {
+        prt_("build err kind={} msg={}", b.kind, b.message);
+    }
+    }
+    let r := polyglot_call("go", go_adder(), "{\"a\": 1, \"b\": 2}");
+    if r.ok {
+        prt_("go={}", r.value);
+    }
+    } else {
+        prt_("go err kind={} msg={}", r.kind, r.message);
+    }
+    }
+  }
+}
+EOF
+    cat > "$TMP/polyglot_go.expected" <<'EOF'
+build=true
+go={"sum":3}
+EOF
+    expect_run "polyglot: golang build + call (interpreter)" "$TMP/polyglot_go.ro" "$TMP/polyglot_go.expected"
+else
+    pass "polyglot: golang build + call (skipped: no go)"
+fi
+unset ROLANG_POLYGLOT_STORE
 
 # --- summary ------------------------------------------------------------------
 echo

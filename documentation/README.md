@@ -2,7 +2,7 @@
 
 Start with **[The RoLang Book](The_RoLang_Book.md)** — a complete,
 illustrated tour of the language built from the runnable programs
-in [`../examples/`](../examples): core syntax, all twenty-eight imports,
+in [`../examples/`](../examples): core syntax, all twenty-nine imports,
 all eight mods, the all-in-one megaproject, and how RoLang stays
 fast. Every example program is reprinted in full in its appendix.
 
@@ -21,7 +21,7 @@ The rest of the documentation set:
 Quick start:
 
 ```sh
-make install                                # build + install rolang 1.10.0
+make install                                # build + install rolang 1.11.0
 rolang run examples/hello.ro                # first program
 rolang run examples/concurrency.ro          # threads/processes/tasks
 ROLANG_GUI_HEADLESS=1 ROLANG_AI_SIM=1 \

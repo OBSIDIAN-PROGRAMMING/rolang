@@ -1,15 +1,16 @@
 # RoLang Language Specification
 
-**Version 1.10.0** — this document is the definition of the language.
+**Version 1.11.0** — this document is the definition of the language.
 The syntax frozen here is the 1.0 series syntax: changing it requires
 updating this file, the tests, and the examples together.
 
-The 1.9.0 line adds the `request` import (§10.33) — Python's
-`requests` library in English statements and typed calls, returning
-a `response` value — and the `netty` import (§10.35) — the
-networking toolkit (interfaces, IP/subnet math, DNS and probes,
-packet-capture summaries) in English — taking the language to
-twenty-eight imports. No existing syntax or semantics changed.
+The 1.11.0 line adds the `polyglot` import (§10.37) — cross-language
+calls into code-mod snippets with JSON in/out, a shared data store
+foreign code can read and write, unified `error[state]` reporting,
+trace, and managed builds — taking the language to twenty-nine
+imports. The 1.9.0 line earlier added the `request` import (§10.33)
+and the `netty` import (§10.35). No existing syntax or semantics
+changed.
 
 The 1.3.1 bugfix release made no syntax or semantics changes:
 lazy library initialization and string interning in generated
@@ -2558,6 +2559,112 @@ not hide plaintext from anyone who can inspect the running process
 headers, status lines, stdout/stderr, or traffic sent outside these
 APIs. A passphrase written in source is only as secret as the
 source. Think "encrypted traffic", not "unhackable".
+
+### 10.37 Polyglot — cross-language calls, shared data, one project
+
+Requires `rolang::import::<polyglot>` (alias: `Polyglot`). The code
+mod (§10.16) *executes* foreign blocks; polyglot *calls into* them:
+a snippet defines one function, `polyglot_fn`, RoLang passes it a
+JSON arguments string, and the snippet's JSON answer comes back as a
+`Result[string,state]` — the same value in the interpreter and in
+compiled binaries. Snippets are ordinary `code` values (capture them
+with `start_coding("text") { ... }` + `end_code()` so nothing runs
+yet, or build them as strings):
+
+```ro
+rolang::import::<polyglot>
+rolang::mod::<code>
+build-> adder() -> code {
+    start_coding("text") {
+        def polyglot_fn(args):
+            return {"sum": args["a"] + args["b"]}
+    }
+    end_code();
+  }
+}
+let r := polyglot_call("python", adder(), "{\"a\": 20, \"b\": 22}");
+if r.ok { prt_("sum={}", r.value); }   // sum={"sum": 42}
+```
+
+Builtins (all need the import; wrong counts/types are compile errors):
+
+- `polyglot_call(lang: string, snippet: code, argsJson: string) ->
+  Result[string,state]` — runs the snippet once and returns its
+  stdout (trailing newlines stripped) as the ok string value.
+- `polyglot_build(lang: string, snippet: code) -> Result[bool,state]`
+  — pre-compiles/pre-checks the snippet (the one build system:
+  compiled languages are built once per unique source+driver and
+  cached by content hash in the code mod's cache, shared by both
+  engines; scripts are syntax-checked).
+- `shared_set(ns: string, key: string, json: string) -> bool`,
+  `shared_get(ns, key) -> string` (the stored JSON text, `""` when
+  missing), `shared_has(ns, key) -> bool`,
+  `shared_delete(ns, key) -> bool` — the shared store (below).
+  `shared_set` returns `false` for empty/invalid JSON text or a
+  namespace/key containing a tab or newline.
+- `set_polyglot_trace(on: bool) -> void` — the one debugger: while
+  on, every build/call writes one deterministic line to stderr,
+  `[polyglot] call <lang>: <argsJson> -> ok` (or `-> error[state]`),
+  `[polyglot] build <lang> -> ok`.
+- `polyglot_helpers(lang: string) -> string` — the shared-store
+  helper source RoLang injects for that language (`""` when the
+  language has none), for inspection or pasting into real files.
+
+The `polyglot_fn` contract per language (the driver is generated;
+the snippet never writes `main`):
+
+- `python` (also `py`/`python3`): `def polyglot_fn(args): ...` —
+  `args` is the parsed JSON value; the return value is
+  JSON-serialized back. Echo/raise freely — helpers below are
+  already in scope.
+- `node` (also `js`/`javascript`): `function polyglot_fn(args) {...}`
+  — same JSON-in/JSON-out contract as Python.
+- `golang` (also `go`): a whole `package main` file defining
+  `func polyglot_fn(args string) (string, error)` — `args` is the raw
+  JSON text; return the raw JSON answer text (or a non-nil error).
+- `rust` (also `rs`): `fn polyglot_fn(args: &str) ->
+  Result<String, String>` — raw JSON text in, raw JSON text out.
+- `c`: `const char *polyglot_fn(const char *args, char *errbuf,
+  size_t errcap)` — return a static answer string, or `NULL` with a
+  message in `errbuf`.
+- `c++` (also `cpp`): `std::string polyglot_fn(const
+  std::string &args)` — may throw; the what() becomes the error.
+- Any other script language with a runner (`ruby`, `lua`, `bash`,
+  `perl`, …): the generic protocol — the snippet is a complete
+  program that reads the args JSON on stdin and writes its JSON
+  answer on stdout. `polyglot_build` then only checks the runner
+  exists.
+
+**Shared data / unified memory.** The store is one UTF-8 file, one
+record per line: `<namespace>\t<key>\t<single-line JSON>`. Its path
+is `$ROLANG_POLYGLOT_STORE` (alias `$ROLANG_SHARED_STORE`), else
+`$XDG_CACHE_HOME/rolang_polyglot/shared.tsv` (default
+`~/.cache/rolang_polyglot/shared.tsv`). RoLang and snippet code read
+and write the *same* file, so Python can create data that Go, Rust,
+C++ or Node read back in the same run (and across runs). Generated
+helpers are injected into every driver snippet: Python/Node get
+`shared_set/shared_get/shared_has/shared_delete` (parsed JSON
+values; Node names are the same), Go gets
+`polySharedSet/polySharedGet/polySharedHas/polySharedDelete` (raw
+JSON text), Rust and C/C++ get the `poly_shared_*` equivalents.
+Concurrent writers are not locked — calls are sequential by design;
+serialize multi-process sharing yourself.
+
+**Unified errors.** Every failure — missing toolchain, compile
+error, snippet exception/panic/throw, nonzero exit — is
+`error[state]` with one message shape, `<lang>: <detail>`, where
+detail is the snippet's own `polyglot_error:` line when present,
+else the first stderr line, else `exited with <n>`. The `?`
+operator propagates it like any other `Result[_,state]`.
+
+**One project.** A RoLang program already organizes all of this:
+snippet-capturing functions (`-> code`) sit beside RoLang functions,
+`polyglot_build` warms the cache once at startup, and calls slot
+into ordinary control flow. Honest limits: arguments and answers are
+JSON *text* (no zero-copy memory sharing — the store file is the
+controlled sharing mechanism), each call is a fresh subprocess (no
+resident foreign runtimes), and `java`/`c#` snippets are not
+supported yet (they report `error[state]`).
 
 ## 11. Static checking (`rolang check`)
 

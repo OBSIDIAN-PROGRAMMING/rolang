@@ -331,19 +331,7 @@
       "required": true,
       "types": [
         {
-          "type": "char_literal",
-          "named": true
-        },
-        {
-          "type": "float_literal",
-          "named": true
-        },
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "number_literal",
+          "type": "code_block_content",
           "named": true
         },
         {
@@ -3043,6 +3031,10 @@
   {
     "type": "clusters",
     "named": false
+  },
+  {
+    "type": "code_block_content",
+    "named": true
   },
   {
     "type": "column",

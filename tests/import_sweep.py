@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Import/mod sweep: 100 checks per import and mod.
 
-For every RoLang import (26 of the 28; the rest have their own
-suites) and mod (7), generate 100 small
+For every RoLang import (27 of the 29; the rest have their own
+suites) and mod (7 of 8), generate 100 small
 deterministic programs exercising that unit's documented surface,
 run them interpreted, and compare stdout/stderr/exit code against
 the expected result. The first 10 checks of each unit also run
@@ -1490,6 +1490,105 @@ def unit_web_dev(u):
               "", "rolang::mod::<code>", 1)
 
 
+def unit_polyglot(u):
+    import shutil as _sh
+
+    def env_for(name):
+        return {"ROLANG_POLYGLOT_STORE": os.path.join(WORK, u, f"store_{name}.tsv")}
+
+    py_snippet = ('let src: code = "def polyglot_fn(args):\\n'
+                  '    return {\\"sum\\": args[\\"a\\"] + args[\\"b\\"]}\\n";')
+    for i in range(25):
+        a, b = i * 3 - 20, i + 5
+        body = (py_snippet + f'\n    let r := polyglot_call("python", src, '
+                f'"{{\\"a\\": {a}, \\"b\\": {b}}}");\n'
+                '    prt_("{} {} {}", r.ok, r.kind, r.value);')
+        src = P(body, ["quickprt", "polyglot"], mod="code")
+        check(u, f"py{i}", src, f'true  {{"sum": {a + b}}}\n',
+              env=env_for(f"py{i}"), parity=(i < 3))
+    for i in range(15):
+        body = (f'let src: code = "def polyglot_fn(args):\\n'
+                f'    raise ValueError(\\"bad{i}\\")\\n";\n'
+                '    let r := polyglot_call("python", src, "{}");\n'
+                '    prt_("{} {} {}", r.ok, r.kind, r.message);')
+        src = P(body, ["quickprt", "polyglot"], mod="code")
+        check(u, f"pyerr{i}", src, f"false state python: bad{i}\n",
+              env=env_for(f"pyerr{i}"))
+    for i in range(20):
+        body = (f'prt_("{{}}", shared_set("sweep{i}", "k", '
+                f'"{{\\"v\\": {i}}}"));\n'
+                f'prt_("{{}} {{}}", shared_has("sweep{i}", "k"), '
+                f'shared_get("sweep{i}", "k"));\n'
+                f'prt_("{{}} {{}}", shared_delete("sweep{i}", "k"), '
+                f'shared_has("sweep{i}", "k"));')
+        src = P(body, ["quickprt", "polyglot"])
+        check(u, f"shared{i}", src,
+              f'true\ntrue {{"v":{i}}}\ntrue false\n',
+              env=env_for(f"shared{i}"), parity=(i < 2))
+    langs = ["python", "node", "golang", "rust", "c", "c++", "ruby", "brainfuck",
+             "python", "golang"]
+    for i, lang in enumerate(langs):
+        body = f'prt_("{{}}", polyglot_helpers("{lang}").len > 0);'
+        src = P(body, ["quickprt", "polyglot"])
+        want = "false\n" if lang in ("ruby", "brainfuck") else "true\n"
+        check(u, f"helpers{i}", src, want, env=env_for(f"helpers{i}"))
+    for i in range(10):
+        body = ('set_polyglot_trace(true);\n'
+                + py_snippet + '\n'
+                '    let r := polyglot_call("python", src, '
+                f'"{{\\"a\\": {i}, \\"b\\": 2}}");\n'
+                '    prt_("{} {}", r.ok, r.value);')
+        src = P(body, ["quickprt", "polyglot"], mod="code")
+        check(u, f"trace{i}", src, f'true {{"sum": {i + 2}}}\n',
+              expect_err="[polyglot] call python: -> ok" if False else "[polyglot] call python:",
+              env=env_for(f"trace{i}"), parity=(i < 2))
+    if _sh.which("go"):
+        go_src_head = (
+            "rolang::mod::<code>\n"
+            "rolang::import::<quickprt>\n"
+            "rolang::import::<polyglot>\n"
+            "build-> go_adder() -> code {\n"
+            '    start_coding("text") {\n'
+            "        package main\n"
+            "        import \"encoding/json\"\n"
+            "        func polyglot_fn(args string) (string, error) {\n"
+            "            var in struct {\n"
+            '                A int `json:"a"`\n'
+            '                B int `json:"b"`\n'
+            "            }\n"
+            "            if err := json.Unmarshal([]byte(args), &in); err != nil {\n"
+            "                return \"\", err\n"
+            "            }\n"
+            '            out, _ := json.Marshal(map[string]int{"sum": in.A + in.B})\n'
+            "            return string(out), nil\n"
+            "        }\n"
+            "    }\n"
+            "    end_code();\n"
+            "  }\n"
+            "}\n")
+        for i in range(20):
+            a, b = i, 100 - i
+            src = (go_src_head + "stack->main() {\n"
+                   f'    prt_("{{}}", polyglot_build("golang", go_adder()).ok);\n'
+                   f'    let r := polyglot_call("go", go_adder(), '
+                   f'"{{\\"a\\": {a}, \\"b\\": {b}}}");\n'
+                   '    prt_("{} {}", r.ok, r.value);\n'
+                   "}\n}\n")
+            check(u, f"go{i}", src, f'true\ntrue {{"sum":{a + b}}}\n',
+                  env=env_for(f"go{i}"), parity=(i < 2))
+    else:
+        for i in range(20):
+            body = (py_snippet + '\n'
+                    f'    prt_("{{}}", polyglot_build("python", src).ok);\n'
+                    f'    let r := polyglot_call("py", src, '
+                    f'"{{\\"a\\": {i}, \\"b\\": 1}}");\n'
+                    '    prt_("{} {}", r.ok, r.value);')
+            src = P(body, ["quickprt", "polyglot"], mod="code")
+            check(u, f"pybuild{i}", src, f'true\ntrue {{"sum": {i + 1}}}\n',
+                  env=env_for(f"pybuild{i}"))
+
+
+
 UNITS = [
     ("quickprt", unit_quickprt), ("errors", unit_errors), ("io", unit_io),
     ("linux", unit_linux), ("CLI", unit_CLI), ("GUI", unit_GUI),
@@ -1504,7 +1603,7 @@ UNITS = [
     ("esp32", unit_esp32), ("arduino", unit_arduino),
     ("raspberrypi", unit_raspberrypi), ("code", unit_code),
     ("flipper", unit_flipper), ("colorgirl", unit_colorgirl),
-    ("web_dev", unit_web_dev),
+    ("web_dev", unit_web_dev), ("polyglot", unit_polyglot),
 ]
 
 

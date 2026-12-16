@@ -1,8 +1,8 @@
 # The RoLang Book
 
-### Learn RoLang by running it: core syntax, twenty-eight imports, eight mods, and one very large program
+### Learn RoLang by running it: core syntax, twenty-nine imports, eight mods, and one very large program
 
-*RoLang 1.10.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
+*RoLang 1.11.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
 ![RoLang at a glance: core, imports, mods](images/language-map.svg)
 
@@ -30,7 +30,7 @@ is one `rolang run` away.
 ```sh
 make -C ~/Projects/rolang        # builds ./rolang (single C11 file, src/rolang.c)
 make -C ~/Projects/rolang install # installs ~/.local/bin/rolang
-rolang --version                 # rolang 1.10.0
+rolang --version                 # rolang 1.11.0
 ```
 
 ---
@@ -352,7 +352,7 @@ megaproject uses a `./report` module exactly like this.
 
 ---
 
-## Chapter 4 — The twenty-eight imports
+## Chapter 4 — The twenty-nine imports
 
 ![Core, imports and mods](images/language-map.svg)
 
@@ -989,6 +989,42 @@ Every nmap flag works (`-sV`, `-p 80,443`, `--top-ports 100`,
 `execvp` with no shell. A missing binary is `error[state]`.
 See `examples/nmap.ro` and SPEC §10.32.
 
+### 4.25 `polyglot` — call other languages, share one store
+
+The code mod executes foreign blocks; polyglot *calls into* them.
+A snippet defines `polyglot_fn`, RoLang passes JSON in and gets JSON
+back as a `Result[string,state]`:
+
+```ro
+rolang::import::<polyglot>
+rolang::mod::<code>
+build-> adder() -> code {
+    start_coding("text") {
+        def polyglot_fn(args):
+            return {"sum": args["a"] + args["b"]}
+    }
+    end_code();
+  }
+}
+let r := polyglot_call("python", adder(), "{\"a\": 20, \"b\": 22}");
+```
+
+Python and Node snippets take and return parsed JSON; Go, Rust, C
+and C++ take and return raw JSON text (`polyglot_fn(args string)
+(string, error)` in Go, `fn polyglot_fn(&str) -> Result<String,
+String>` in Rust, and so on — SPEC §10.37 has every signature).
+`polyglot_build(lang, snippet)` pre-compiles compiled snippets into
+the shared cache. `shared_set/shared_get/shared_has/shared_delete`
+are a JSON-text store (one `$ROLANG_POLYGLOT_STORE` file) that
+snippet code also reads and writes through generated helpers, so
+Python can create data Go reads back in the same run. Every failure
+— exception, panic, throw, compile error, missing toolchain —
+arrives as one `error[state]` message, `<lang>: <detail>`, and
+`set_polyglot_trace(true)` traces every call to stderr. Any other
+script language joins through the generic protocol: a program that
+reads JSON on stdin and writes JSON on stdout. The full tour is
+`examples/polyglot.ro`.
+
 ## Chapter 5 — The eight mods
 
 Mods are broader than imports: `rolang::mod::<name>`. Exactly
@@ -1393,7 +1429,7 @@ the guarantee. See SPEC §10.36.
 ## Chapter 6 — The megaproject: everything at once
 
 [`examples/megaproject/main.ro`](../examples/megaproject/main.ro)
-is a large systems program that uses **twenty-two of the twenty-eight imports, five of the eight
+is a large systems program that uses **twenty-two of the twenty-nine imports, five of the eight
 mods, and a local module** (`./report`) in one program:
 configuration from JSON, hashing, SQLite, a socket loopback
 between a worker thread and the main thread, threads/processes/
@@ -1539,6 +1575,7 @@ Every program in [`../examples/`](../examples), with the one-line purpose from i
 | [`examples/netty.ro`](../examples/netty.ro) | netty.ro -- the networking toolkit in English: interfaces, IP and |
 | [`examples/ninja_crypt.ro`](../examples/ninja_crypt.ro) | ninja_crypt.ro -- encrypt everything the program sends (SPEC 10.36) |
 | [`examples/nmap.ro`](../examples/nmap.ro) | nmap.ro -- run real nmap scans from RoLang code |
+| [`examples/polyglot.ro`](../examples/polyglot.ro) | polyglot.ro -- call Python, Go, Rust, C, C++ and Node from one |
 | [`examples/port_scanner.ro`](../examples/port_scanner.ro) | port_scanner.ro -- simple TCP port scanner |
 | [`examples/raspberrypi.ro`](../examples/raspberrypi.ro) | raspberrypi.ro -- GPIO, camera and display on a Raspberry Pi, in English |
 | [`examples/request.ro`](../examples/request.ro) | request.ro -- Python's requests library, in plain RoLang English |
@@ -5389,6 +5426,233 @@ stack->main() {
 ```
 </details>
 
+<details><summary><code>examples/polyglot.ro</code> — polyglot.ro -- call Python, Go, Rust, C, C++ and Node from one</summary>
+
+```ro
+// polyglot.ro -- call Python, Go, Rust, C, C++ and Node from one
+// RoLang program, share data between them, and get every error back
+// in one format (polyglot import, SPEC 10.37).
+// Run it with: rolang run examples/polyglot.ro
+// (or compile it: rolang compile examples/polyglot.ro -o polyglot)
+// Snippets define one function, polyglot_fn; RoLang generates the
+// driver main() around them. Capture with start_coding("text") so
+// nothing runs until polyglot_call says so.
+rolang::import::<quickprt>
+rolang::import::<polyglot>
+rolang::mod::<code>
+
+build-> py_adder() -> code {
+    start_coding("text") {
+        def polyglot_fn(args):
+            # Python creates the data...
+            shared_set("scores", "from_python", {"py_sum": args["a"] + args["b"]})
+            return {"sum": args["a"] + args["b"]}
+    }
+    end_code();
+  }
+}
+
+build-> go_adder() -> code {
+    start_coding("text") {
+        package main
+
+        import "encoding/json"
+
+        func polyglot_fn(args string) (string, error) {
+            var in struct {
+                A int `json:"a"`
+                B int `json:"b"`
+            }
+            if err := json.Unmarshal([]byte(args), &in); err != nil {
+                return "", err
+            }
+            // ...and Go reads what Python wrote, same store.
+            from_py, _ := polySharedGet("scores", "from_python")
+            out, _ := json.Marshal(map[string]any{
+                "sum": in.A + in.B, "python_said": json.RawMessage(from_py),
+            })
+            return string(out), nil
+        }
+    }
+    end_code();
+  }
+}
+
+build-> rust_adder() -> code {
+    start_coding("text") {
+        fn polyglot_fn(args: &str) -> Result<String, String> {
+            let mut nums: Vec<i64> = Vec::new();
+            let mut cur = String::new();
+            for ch in args.chars() {
+                if ch.is_ascii_digit() || (ch == '-' && cur.is_empty()) {
+                    cur.push(ch);
+                } else if !cur.is_empty() {
+                    if let Ok(n) = cur.parse::<i64>() { nums.push(n); }
+                    cur.clear();
+                }
+            }
+            if !cur.is_empty() {
+                if let Ok(n) = cur.parse::<i64>() { nums.push(n); }
+            }
+            let sum: i64 = nums.iter().sum();
+            Ok(format!("{{\"sum\": {}}}", sum))
+        }
+    }
+    end_code();
+  }
+}
+
+build-> c_adder() -> code {
+    start_coding("text") {
+        #include <stdlib.h>
+        #include <string.h>
+        static long next_num(const char **pp) {
+            const char *p = *pp;
+            while (*p && !((*p >= '0' && *p <= '9') || *p == '-')) p++;
+            char *end = NULL;
+            long v = strtol(p, &end, 10);
+            *pp = end;
+            return v;
+        }
+        const char *polyglot_fn(const char *args, char *errbuf, size_t errcap) {
+            static char out[128];
+            const char *p = args;
+            long a = next_num(&p);
+            long b = next_num(&p);
+            (void)errbuf; (void)errcap;
+            snprintf(out, sizeof out, "{\"sum\": %ld}", a + b);
+            return out;
+        }
+    }
+    end_code();
+  }
+}
+
+build-> cpp_adder() -> code {
+    start_coding("text") {
+        #include <string>
+        #include <cstdlib>
+        std::string polyglot_fn(const std::string &args) {
+            const char *p = args.c_str();
+            while (*p && !((*p >= '0' && *p <= '9') || *p == '-')) p++;
+            char *end = NULL;
+            long a = strtol(p, &end, 10);
+            p = end;
+            while (*p && !((*p >= '0' && *p <= '9') || *p == '-')) p++;
+            long b = strtol(p, NULL, 10);
+            poly_shared_set("scores", "from_cpp", "{\"cpp_sum\": 42}");
+            return std::string("{\"sum\": ") + std::to_string(a + b) + "}";
+        }
+    }
+    end_code();
+  }
+}
+
+build-> node_adder() -> code {
+    start_coding("text") {
+        function polyglot_fn(args) {
+            return { sum: args.a + args.b };
+        }
+    }
+    end_code();
+  }
+}
+
+build-> py_divider() -> code {
+    start_coding("text") {
+        def polyglot_fn(args):
+            return {"quotient": args["a"] / args["b"]}
+    }
+    end_code();
+  }
+}
+
+stack->main() {
+    let args: string = "{\"a\": 20, \"b\": 22}";
+
+    // One build system: warm the cache for every compiled snippet.
+    let b := polyglot_build("golang", go_adder());
+    if b.ok {
+        prt_("build golang ok");
+    }
+    } else {
+        prt_("build golang failed: {}", b.message);
+    }
+    }
+
+    // One debugger: trace every cross-language call.
+    set_polyglot_trace(true);
+    let rp := polyglot_call("python", py_adder(), args);
+    if rp.ok {
+        prt_("python  -> {}", rp.value);
+    }
+    } else {
+        prt_("python failed [{}]: {}", rp.kind, rp.message);
+    }
+    }
+    let rg := polyglot_call("golang", go_adder(), args);
+    if rg.ok {
+        prt_("golang  -> {}", rg.value);
+    }
+    } else {
+        prt_("golang failed [{}]: {}", rg.kind, rg.message);
+    }
+    }
+    set_polyglot_trace(false);
+
+    let rr := polyglot_call("rust", rust_adder(), args);
+    if rr.ok {
+        prt_("rust    -> {}", rr.value);
+    }
+    } else {
+        prt_("rust failed [{}]: {}", rr.kind, rr.message);
+    }
+    }
+    let rc := polyglot_call("c", c_adder(), args);
+    if rc.ok {
+        prt_("c       -> {}", rc.value);
+    }
+    } else {
+        prt_("c failed [{}]: {}", rc.kind, rc.message);
+    }
+    }
+    let rpp := polyglot_call("c++", cpp_adder(), args);
+    if rpp.ok {
+        prt_("c++     -> {}", rpp.value);
+    }
+    } else {
+        prt_("c++ failed [{}]: {}", rpp.kind, rpp.message);
+    }
+    }
+    let rn := polyglot_call("node", node_adder(), args);
+    if rn.ok {
+        prt_("node    -> {}", rn.value);
+    }
+    } else {
+        prt_("node failed [{}]: {}", rn.kind, rn.message);
+    }
+    }
+
+    // Unified errors: Python's ZeroDivisionError arrives as one
+    // error[state] with the same shape as every other language.
+    let rd := polyglot_call("python", py_divider(), "{\"a\": 1, \"b\": 0}");
+    if rd.ok {
+        prt_("divide  -> {}", rd.value);
+    }
+    } else {
+        prt_("divide failed [{}]: {}", rd.kind, rd.message);
+    }
+    }
+
+    // Shared data: written by Python and C++ snippets, read in RoLang.
+    prt_("shared from_python = {}", shared_get("scores", "from_python"));
+    prt_("shared from_cpp     = {}", shared_get("scores", "from_cpp"));
+    prt_("shared has from_cpp = {}", shared_has("scores", "from_cpp"));
+  }
+}
+```
+</details>
+
 <details><summary><code>examples/port_scanner.ro</code> — port_scanner.ro -- simple TCP port scanner</summary>
 
 ```ro
@@ -6859,7 +7123,7 @@ rolang debug <file.ro>      run under the RoStudio debugger protocol
                              ROSTUDIO_DEBUG_BREAKPOINTS,
                              ROSTUDIO_DEBUG_STOP_ON_ENTRY=1,
                              ROSTUDIO_DEBUG_BREAK_ON_ERROR=1)
-rolang --version            print the version (1.10.0)
+rolang --version            print the version (1.11.0)
 rolang --help               the built-in help, including the import list
 ```
 

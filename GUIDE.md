@@ -1,6 +1,6 @@
 # ![RoLang icon](assets/rolang.svg) RoLang Crash Course
 
-Learn RoLang 1.10.0 by running tiny programs. Every snippet below is a
+Learn RoLang 1.11.0 by running tiny programs. Every snippet below is a
 complete file you can copy, check, and run as-is — one snippet in the
 mutability section (§3) is *intentionally* wrong and shows the real
 compiler error, and one in §9 exits at runtime on purpose, because seeing
@@ -29,7 +29,7 @@ RoLang mixes three languages you may know:
 | Rust | immutable `let`, `let mut`, `fn`-style typed signatures with `->`, ranges `0..10`, `{}` placeholders |
 | Go | `:=` short declarations, `defer`, `for init; cond; post`, the `string` type |
 | C | semicolons, `++`/`--`, `+=`, operator precedence, `main`'s return value as exit code |
-| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build->class` (Rust `impl`, renamed), exactly twenty-eight imports |
+| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build->class` (Rust `impl`, renamed), exactly twenty-nine imports |
 
 ### Your first program
 
@@ -55,7 +55,7 @@ Rules baked into those 5 lines:
 
 ---
 
-## 1. Imports — there are only twenty-eight
+## 1. Imports — there are only twenty-nine
 
 ```ro
 rolang::import::<quickprt>  // prt_, prt, eprt_, eprt
@@ -86,6 +86,7 @@ rolang::import::<map>        // make_map/map_put/map_get/map_keys (§10.28)
 rolang::import::<backend>    // REST servers + microservice clients: create_backend/on_get/listen_on/request_*/reply_* (§10.31)
 rolang::import::<catch_error> // catch_error(main); ... end_catch(main); — report EVERY error before running (§10.29)
 rolang::import::<nmap>       // map_string{"nmap", ...} command maps; nmap.output runs the scan (§10.31)
+rolang::import::<polyglot>   // polyglot_call/polyglot_build + shared_* cross-language store (§10.37)
 rolang::import::<./lib>     // a module file (§11)
 ```
 
@@ -2032,6 +2033,55 @@ stack->main() {
   the `NINJA1:` prefix if you need the guarantee.
 
 See SPEC §10.36 for the full list of what is protected.
+
+---
+
+## Polyglot — call other languages, share data (`rolang::import::<polyglot>`)
+
+Instead of only *executing* foreign code blocks, RoLang can *call
+into* them. A snippet defines one function, `polyglot_fn`; RoLang
+passes it a JSON string and gets a JSON string back as a
+`Result[string,state]`. Capture snippets with `start_coding("text")`
+so nothing runs until you call:
+
+```ro
+rolang::import::<polyglot>
+rolang::mod::<code>
+build-> adder() -> code {
+    start_coding("text") {
+        def polyglot_fn(args):
+            return {"sum": args["a"] + args["b"]}
+    }
+    end_code();
+  }
+}
+let r := polyglot_call("python", adder(), "{\"a\": 20, \"b\": 22}");
+```
+
+- **Cross-language calls:** `polyglot_call("python"|"node"|"golang"|
+  "rust"|"c"|"c++", snippet, argsJson)` — Python/Node snippets take
+  and return parsed JSON values; Go/Rust/C/C++ take and return raw
+  JSON text with the signatures in SPEC §10.37. Any other script
+  language uses the generic stdin/stdout JSON program protocol.
+- **Shared data:** `shared_set(ns, key, json)`, `shared_get(ns, key)`,
+  `shared_has`, `shared_delete` — one store file (see
+  `$ROLANG_POLYGLOT_STORE`) that snippet code reads and writes too
+  through generated helpers (`shared_set(...)` in Python/Node,
+  `polySharedSet(...)` in Go, `poly_shared_set(...)` in Rust/C/C++).
+  Python writes, Go reads, in the same run.
+- **Unified errors:** every failure is `error[state]` with message
+  `<lang>: <detail>` — a Python exception, a Go error, a Rust
+  `Err`, a C++ throw all arrive in the same shape.
+- **One debugger:** `set_polyglot_trace(true)` prints one
+  `[polyglot] call <lang>: <args> -> ok` line per call to stderr.
+- **One build system:** `polyglot_build(lang, snippet)` pre-compiles
+  compiled-language snippets into the shared content-hash cache
+  before the first call.
+- **One project:** snippets are just `code`-returning functions
+  sitting next to your RoLang code — see `examples/polyglot.ro`
+  for the whole tour (Python, Go, Rust, C, C++, Node in one file).
+
+See SPEC §10.37 for the per-language contracts and limits.
 
 ---
 

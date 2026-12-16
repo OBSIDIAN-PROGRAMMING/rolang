@@ -10,9 +10,6 @@ stack->main() {
         for f in found {
             lens += f.len;
           }
-        }
       }
-    }
     prt_("total={} lens={}", total, lens);
   }
-}

@@ -9,7 +9,5 @@ stack->main() {
         let body := http_get(url);
         t += body.len;
       }
-    }
     prt_("t={}", t);
   }
-}

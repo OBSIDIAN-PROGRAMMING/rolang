@@ -8,7 +8,5 @@ stack->main() {
         t += s.len;
         k++;
       }
-    }
     prt_("t={}", t);
-}
 }

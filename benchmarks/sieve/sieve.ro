@@ -15,7 +15,6 @@ stack->main() {
         comp.push(false);
         i += 1;
       }
-    }
     comp[0] = true;
     let mut p: i64 = 3;
     while p * p <= n {
@@ -25,12 +24,9 @@ stack->main() {
                 comp[m] = true;
                 m += p;
               }
-            }
           }
-        }
         p += 2;
       }
-    }
     let mut count: i64 = 1;
     let mut sum: u64 = 2;
     let mut largest: i64 = 2;
@@ -42,10 +38,7 @@ stack->main() {
             sum += v;
             largest = v;
           }
-        }
         k += 1;
       }
-    }
     prt_("count={} sum={} largest={}", count, sum, largest);
   }
-}

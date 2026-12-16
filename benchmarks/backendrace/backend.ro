@@ -7,17 +7,14 @@ rolang::import::<json>
 build-> fast() -> void {
     reply_text(200, "ok");
   }
-}
 build-> get_user() -> void {
     let id = request_param("id");
     reply_json(200, json { "id": id, "name": "user-" + id });
   }
-}
 build-> echo() -> void {
     reply_header("Content-Type", "application/json");
     reply_text(200, request_body());
   }
-}
 stack->main() {
     let app = create_backend();
     on_get(app, "/fast", fast);
@@ -26,4 +23,3 @@ stack->main() {
     add_health_check(app);
     listen_on(app, 18081);
   }
-}

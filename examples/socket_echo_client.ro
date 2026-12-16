@@ -15,7 +15,5 @@ stack->main() {
         prt_("client got2: {}", reply2);
         close;
       }
-    }
     prt_("client done");
   }
-}

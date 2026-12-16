@@ -17,24 +17,19 @@ build-> itoa(n0: i64) -> string {
     if n == 0 {
         d = "0";
       }
-    }
     let neg: bool = n < 0;
     if neg {
         n = -n;
       }
-    }
     while n > 0 {
         d = chr(48 + n % 10) + d;
         n /= 10;
       }
-    }
     if neg {
         d = "-" + d;
       }
-    }
     return d;
   }
-}
 
 stack->main() {
     let path := "/tmp/opencode/metrics.csv";
@@ -42,7 +37,6 @@ stack->main() {
     if args.len > 0 {
         path = args[0];
       }
-    }
     let rc := read_file(path);
     let text := rc.value;
     let n: i64 = text.byte_len();
@@ -60,7 +54,6 @@ stack->main() {
         errs.push(0);
         gi += 1;
       }
-    }
     let mut total: i64 = 0;
     let mut total_errs: i64 = 0;
     let mut pos: i64 = 0;
@@ -69,7 +62,6 @@ stack->main() {
         if nl < 0 {
             nl = n;
           }
-        }
         if nl > pos {
             let c1: i64 = text.find_byte(",", pos);
             let c2: i64 = text.find_byte(",", c1 + 1);
@@ -84,11 +76,9 @@ stack->main() {
                     if d < 0 || d > 9 {
                         ok = false;
                       }
-                    }
                     hid = hid * 10 + d;
                     k += 1;
                   }
-                }
                 let mlen: i64 = c2 - c1 - 1;
                 let mc: i64 = text.byte_at(c1 + 1);
                 let mut mid: i64 = -1;
@@ -96,40 +86,30 @@ stack->main() {
                     if mlen == 12 {
                         mid = 1;
                       }
-                    }
                     if mid < 0 && mlen >= 2 && text.byte_at(c1 + 2) == 112 {
                         mid = 0;
                       }
-                    }
                     if mid < 0 {
                         mid = 7;
                       }
-                    }
                   }
-                }
                 if mc == 100 {
                     mid = 2;
                   }
-                }
                 if mc == 99 {
                     mid = 3;
                   }
-                }
                 if mc == 119 {
                     mid = 4;
                   }
-                }
                 if mc == 110 && mlen >= 5 {
                     if text.byte_at(c1 + 5) == 114 {
                         mid = 5;
                       }
-                    }
                     if mid < 0 {
                         mid = 6;
                       }
-                    }
                   }
-                }
                 if ok && mid >= 0 && hid >= 0 && hid < 120 {
                     let mut value: i64 = 0;
                     let mut okv: bool = true;
@@ -139,46 +119,35 @@ stack->main() {
                         if d < 0 || d > 9 {
                             okv = false;
                           }
-                        }
                         value = value * 10 + d;
                         k += 1;
                       }
-                    }
                     if okv {
                         let g: i64 = hid * 8 + mid;
                         if counts[g] == 0 {
                             mins[g] = value;
                             maxs[g] = value;
                           }
-                        }
                         counts[g] += 1;
                         sums[g] += value;
                         if value < mins[g] {
                             mins[g] = value;
                           }
-                        }
                         if value > maxs[g] {
                             maxs[g] = value;
                           }
-                        }
                         total += 1;
                         let is_err: bool = nl == c3 + 4 && text.byte_at(c3 + 1) == 101 && text.byte_at(c3 + 2) == 114 && text.byte_at(c3 + 3) == 114;
                         if is_err {
                             errs[g] += 1;
                             total_errs += 1;
                           }
-                        }
                       }
-                    }
                   }
-                }
               }
-            }
           }
-        }
         pos = nl + 1;
       }
-    }
     let metric_names: [string] = ["api.latency", "api.requests", "db.query_ms", "cache.hit_ms", "worker.jobs", "net.recv_kb", "net.send_kb", "auth.logins"];
     let mut keys: [string] = [];
     gi = 0;
@@ -188,7 +157,6 @@ stack->main() {
         keys.push("host-" + chr(48 + hid / 100) + chr(48 + (hid / 10) % 10) + chr(48 + hid % 10) + "," + metric_names[mid]);
         gi += 1;
       }
-    }
     let mut report := "{\"total\":" + itoa(total) + ",\"errors\":" + itoa(total_errs) + ",\"rows\":[";
     let mut printed: i64 = 0;
     let mut used: [bool] = [];
@@ -197,7 +165,6 @@ stack->main() {
         used.push(false);
         u += 1;
       }
-    }
     while printed < 10 {
         let mut best: i64 = -1;
         let mut i: i64 = 0;
@@ -205,22 +172,17 @@ stack->main() {
             if counts[i] > 0 && !used[i] && (best < 0 || counts[i] > counts[best] || (counts[i] == counts[best] && keys[i] < keys[best])) {
                 best = i;
               }
-            }
             i += 1;
           }
-        }
         used[best] = true;
         if printed > 0 {
             report += ",";
           }
-        }
         report += "{\"key\":\"" + keys[best] + "\",\"count\":" + itoa(counts[best]) + ",\"sum\":" + itoa(sums[best]) + ",\"min\":" + itoa(mins[best]) + ",\"max\":" + itoa(maxs[best]) + ",\"errors\":" + itoa(errs[best]) + ",\"avg\":" + itoa(sums[best] / counts[best]) + "}";
         printed += 1;
       }
-    }
     report += "]}";
     prt_("{}", report);
     hash "sha256" of report as digest;
     prt_("sha256={}", digest);
   }
-}

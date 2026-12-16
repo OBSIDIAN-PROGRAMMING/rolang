@@ -9,7 +9,5 @@ stack->main() {
         let r := j.replace("beta", "B");
         t += r.len;
       }
-    }
     prt_("t={}", t);
-}
 }

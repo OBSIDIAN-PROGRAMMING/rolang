@@ -1,6 +1,6 @@
 rolang::import::<quickprt>
 
-build-> first<T>(xs: [T]) -> T { return xs[0]; }}
+build-> first<T>(xs: [T]) -> T { return xs[0]; }
 stack->main() {
     let nums: [i64] = [10, 20, 30];
     let words: [string] = ["aa", "bbb", "c"];
@@ -8,12 +8,9 @@ stack->main() {
     for i in 0..100000 {
         s += first(nums);
       }
-    }
     let mut t: i64 = 0;
     for i in 0..100000 {
         t += first(words).len;
       }
-    }
     prt_("s={} t={}", s, t);
-}
 }

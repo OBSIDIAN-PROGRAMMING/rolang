@@ -3,14 +3,11 @@ rolang::import::<quickprt>
 build-> inc(x: i64) -> i64 {
     return x + 1;
   }
-}
 
 stack->main() {
     let mut s: i64 = 0;
     for i in 0..2000000 {
         s = inc(s);
       }
-    }
     prt_("s={}", s);
-}
 }

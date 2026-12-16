@@ -5,7 +5,6 @@ stack->main() {
     esp32 {
         set analog pin 34 to 3000;
       }
-    }
     for i in 0..2000000 {
         esp32 {
             set analog pin 34 to 3000;
@@ -14,9 +13,6 @@ stack->main() {
             s += raw;
             led off pin 2;
           }
-        }
       }
-    }
     prt_("s={}", s);
   }
-}

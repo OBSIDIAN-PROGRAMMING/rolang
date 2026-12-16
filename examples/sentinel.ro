@@ -22,7 +22,7 @@ rolang::import::<io>
 // STATUS (was: enum SystemStatus -- now a real RoLang enum, B7)
 // ==========================================
 
-enum SystemStatus { Operational, Warning, Offline }}
+enum SystemStatus { Operational, Warning, Offline }
 
 // ==========================================
 // CLASSES (were: structs)
@@ -35,14 +35,12 @@ class Network {
     encryption: bool;
     connection: bool;
   }
-}
 
 class SystemCheck {
     firewall_ok: bool;
     encryption_ok: bool;
     connection_ok: bool;
   }
-}
 
 // ==========================================
 // BUILD NETWORK
@@ -51,7 +49,6 @@ class SystemCheck {
 build-> build_network() -> Network {
     return Network("SENTINEL-NODE", "192.168.1.100", true, true, true);
   }
-}
 
 // ==========================================
 // SECURITY CHECKS
@@ -60,17 +57,14 @@ build-> build_network() -> Network {
 build-> check_firewall(network: Network) -> bool {
     return network.firewall;
   }
-}
 
 build-> check_encryption(network: Network) -> bool {
     return network.encryption;
   }
-}
 
 build-> check_connection(network: Network) -> bool {
     return network.connection;
   }
-}
 
 // ==========================================
 // AGGREGATE CHECK
@@ -83,7 +77,6 @@ build-> run_checks(network: Network) -> SystemCheck {
     check_connection(network)
     );
   }
-}
 
 // ==========================================
 // CENTRAL STATUS (was: get_status returning SystemStatus)
@@ -93,15 +86,13 @@ build-> get_status(checks: SystemCheck) -> SystemStatus {
     if !checks.connection_ok {
         return SystemStatus::Offline;
       }
-    } else if !checks.firewall_ok || !checks.encryption_ok {
+     else if !checks.firewall_ok || !checks.encryption_ok {
         return SystemStatus::Warning;
       }
-    } else {
+     else {
         return SystemStatus::Operational;
       }
-    }
   }
-}
 
 // ==========================================
 // STRING HELPERS (now builtins, 0.9/B11)
@@ -113,13 +104,11 @@ build-> get_status(checks: SystemCheck) -> SystemStatus {
 // describe_status via consultate:: (Rust: match on the enum)
 build-> describe_status(st: SystemStatus) {
     consultate::(st) {
-        SystemStatus::Operational => { prt_("  -> all systems nominal"); }}
-        SystemStatus::Warning => { prt_("  -> degraded: check firewall/encryption"); }}
-        SystemStatus::Offline => { prt_("  -> OFFLINE: connection lost"); }}
+        SystemStatus::Operational => { prt_("  -> all systems nominal"); }
+        SystemStatus::Warning => { prt_("  -> degraded: check firewall/encryption"); }
+        SystemStatus::Offline => { prt_("  -> OFFLINE: connection lost"); }
       }
-    }
   }
-}
 
 // ==========================================
 // DISPLAY DASHBOARD
@@ -138,7 +127,6 @@ build-> display_network(network: Network, checks: SystemCheck) {
     prt_("STATUS:      {}", get_status(checks));
     prt_("================================");
   }
-}
 
 // ==========================================
 // FOR LOOP DEMO (was: array of tuples + for-in destructuring)
@@ -156,9 +144,7 @@ build-> for_loop_demo(checks: SystemCheck) {
     for i in 0..names.len {
         prt_("{}: {}", names[i], results[i]);
       }
-    }
   }
-}
 
 // ==========================================
 // WHILE LOOP DEMO
@@ -170,9 +156,7 @@ build-> while_loop_demo() {
         prt_("Monitoring cycle: {}", scan);
         scan += 1;
       }
-    }
   }
-}
 
 // ==========================================
 // STRING LAB
@@ -198,7 +182,6 @@ build-> string_lab() {
     prt_("split:        {}", hostname.trim().split('-'));
     prt_("slice[2..9]:  '{}'", hostname[2..9]);
   }
-}
 
 // ==========================================
 // MAIN MENU (was: loop + match on stdin line)
@@ -226,13 +209,12 @@ stack->main() {
         if trimmed.len == 1 {
             choice = trimmed[0];
           }
-        }
 
         if choice == '1' {
             let checks := run_checks(network);
             display_network(network, checks);
           }
-        } else if choice == '2' {
+         else if choice == '2' {
             let checks := run_checks(network);
             prt_("\nSecurity checks completed.");
             prt_("Firewall: {}", checks.firewall_ok);
@@ -241,30 +223,27 @@ stack->main() {
             prt_("Status: {}", get_status(checks));
             describe_status(get_status(checks));
           }
-        } else if choice == '3' {
+         else if choice == '3' {
             let checks := run_checks(network);
             for_loop_demo(checks);
           }
-        } else if choice == '4' {
+         else if choice == '4' {
             while_loop_demo();
           }
-        } else if choice == '5' {
+         else if choice == '5' {
             string_lab();
           }
-        } else if choice == '0' {
+         else if choice == '0' {
             prt_("Shutting down SENTINEL//NET...");
             running = false;
           }
-        } else if trimmed.len == 0 {
+         else if trimmed.len == 0 {
             // EOF on stdin (scripted runs): exit cleanly instead of looping.
             prt_("Shutting down SENTINEL//NET...");
             running = false;
           }
-        } else {
+         else {
             prt_("Invalid selection.");
           }
-        }
       }
-    }
   }
-}

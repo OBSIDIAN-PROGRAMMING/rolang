@@ -21,7 +21,7 @@ rolang::import::<io>
 // STATUS (was: enum SystemStatus -- now a real RoLang enum, B7)
 // ==========================================
 
-enum StationStatus { Operational, Warning, Offline }}
+enum StationStatus { Operational, Warning, Offline }
 
 // ==========================================
 // CLASSES (were: structs)
@@ -34,14 +34,12 @@ class Station {
     oxygen: bool;
     comms: bool;
   }
-}
 
 class StationCheck {
     hull_ok: bool;
     oxygen_ok: bool;
     comms_ok: bool;
   }
-}
 
 // ==========================================
 // BUILD STATION
@@ -50,7 +48,6 @@ class StationCheck {
 build-> build_station() -> Station {
     return Station("STARWATCH-LEO", "alt 408km", true, true, true);
   }
-}
 
 // ==========================================
 // INTEGRITY CHECKS
@@ -59,17 +56,14 @@ build-> build_station() -> Station {
 build-> check_hull(station: Station) -> bool {
     return station.hull;
   }
-}
 
 build-> check_oxygen(station: Station) -> bool {
     return station.oxygen;
   }
-}
 
 build-> check_comms(station: Station) -> bool {
     return station.comms;
   }
-}
 
 // ==========================================
 // AGGREGATE CHECK
@@ -82,7 +76,6 @@ build-> run_checks(station: Station) -> StationCheck {
     check_comms(station)
     );
   }
-}
 
 // ==========================================
 // CENTRAL STATUS (was: get_status returning StationStatus)
@@ -92,15 +85,13 @@ build-> get_status(checks: StationCheck) -> StationStatus {
     if !checks.comms_ok {
         return StationStatus::Offline;
       }
-    } else if !checks.hull_ok || !checks.oxygen_ok {
+     else if !checks.hull_ok || !checks.oxygen_ok {
         return StationStatus::Warning;
       }
-    } else {
+     else {
         return StationStatus::Operational;
       }
-    }
   }
-}
 
 // ==========================================
 // STRING HELPERS (now builtins, 0.9/B11)
@@ -112,13 +103,11 @@ build-> get_status(checks: StationCheck) -> StationStatus {
 // describe_status via consultate:: (Rust: match on the enum)
 build-> describe_status(st: StationStatus) {
     consultate::(st) {
-        StationStatus::Operational => { prt_("  -> all decks nominal, crew green"); }}
-        StationStatus::Warning => { prt_("  -> degraded: inspect hull/oxygen"); }}
-        StationStatus::Offline => { prt_("  -> DARK: comms lost, drifting silent"); }}
+        StationStatus::Operational => { prt_("  -> all decks nominal, crew green"); }
+        StationStatus::Warning => { prt_("  -> degraded: inspect hull/oxygen"); }
+        StationStatus::Offline => { prt_("  -> DARK: comms lost, drifting silent"); }
       }
-    }
   }
-}
 
 // ==========================================
 // DISPLAY DASHBOARD
@@ -137,7 +126,6 @@ build-> display_station(station: Station, checks: StationCheck) {
     prt_("STATUS:      {}", get_status(checks));
     prt_("================================");
   }
-}
 
 // ==========================================
 // FOR LOOP DEMO (was: array of tuples + for-in destructuring)
@@ -155,9 +143,7 @@ build-> for_loop_demo(checks: StationCheck) {
     for i in 0..names.len {
         prt_("{}: {}", names[i], results[i]);
       }
-    }
   }
-}
 
 // ==========================================
 // WHILE LOOP DEMO
@@ -169,9 +155,7 @@ build-> while_loop_demo() {
         prt_("Orbit pass: {}", orbit);
         orbit += 1;
       }
-    }
   }
-}
 
 // ==========================================
 // STRING LAB
@@ -197,7 +181,6 @@ build-> string_lab() {
     prt_("split:        {}", callsign.trim().split('-'));
     prt_("slice[2..11]: '{}'", callsign[2..11]);
   }
-}
 
 // ==========================================
 // MAIN MENU (was: loop + match on stdin line)
@@ -225,13 +208,12 @@ stack->main() {
         if trimmed.len == 1 {
             choice = trimmed[0];
           }
-        }
 
         if choice == '1' {
             let checks := run_checks(station);
             display_station(station, checks);
           }
-        } else if choice == '2' {
+         else if choice == '2' {
             let checks := run_checks(station);
             prt_("\nIntegrity checks completed.");
             prt_("Hull: {}", checks.hull_ok);
@@ -240,30 +222,27 @@ stack->main() {
             prt_("Status: {}", get_status(checks));
             describe_status(get_status(checks));
           }
-        } else if choice == '3' {
+         else if choice == '3' {
             let checks := run_checks(station);
             for_loop_demo(checks);
           }
-        } else if choice == '4' {
+         else if choice == '4' {
             while_loop_demo();
           }
-        } else if choice == '5' {
+         else if choice == '5' {
             string_lab();
           }
-        } else if choice == '0' {
+         else if choice == '0' {
             prt_("Returning control to Mission Console...");
             running = false;
           }
-        } else if trimmed.len == 0 {
+         else if trimmed.len == 0 {
             // EOF on stdin (scripted runs): exit cleanly instead of looping.
             prt_("Returning control to Mission Console...");
             running = false;
           }
-        } else {
+         else {
             prt_("Invalid selection.");
           }
-        }
       }
-    }
   }
-}

@@ -8,7 +8,5 @@ stack->main() {
         map_put(m, "key", i);
         s += map_get_or(m, "key", -1);
       }
-    }
     prt_("s={}", s);
-}
 }

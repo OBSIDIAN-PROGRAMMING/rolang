@@ -7,12 +7,9 @@ stack->main() {
     for i in 0..150000 {
         insert into t values(i, sprint("n{}", i), i % 100);
       }
-    }
     commit transaction;
     select sum(age) as total, count(*) as n from t {
         prt_("total={} n={}", total, n);
       }
-    }
     close_database;
   }
-}

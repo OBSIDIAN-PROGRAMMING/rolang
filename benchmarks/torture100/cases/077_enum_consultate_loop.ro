@@ -1,32 +1,25 @@
 rolang::import::<quickprt>
 
 enum Event { Hit(i64), Miss, Respawn(i64) }
-}
 build-> pick(i: i64) -> Event {
     if i % 3 == 0 {
         return Event::Hit(i);
       }
-    }
     if i % 3 == 1 {
         return Event::Miss;
       }
-    }
     return Event::Respawn(i * 2);
   }
-}
 
 stack->main() {
     let mut s: i64 = 0;
     for i in 0..1000000 {
         let ev := pick(i);
         consultate::(ev) {
-            Event::Hit(n) => { s += n; }}
-            Event::Miss => { s += 1; }}
-            Event::Respawn(at) => { s += at; }}
+            Event::Hit(n) => { s += n; }
+            Event::Miss => { s += 1; }
+            Event::Respawn(at) => { s += at; }
           }
-        }
       }
-    }
     prt_("s={}", s);
-}
 }

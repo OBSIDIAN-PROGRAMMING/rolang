@@ -5,7 +5,5 @@ stack->main() {
     for i in 0..60000 {
         s = s + "x";
       }
-    }
     prt_("len={}", s.len);
-}
 }

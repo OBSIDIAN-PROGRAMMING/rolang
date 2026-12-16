@@ -14,34 +14,31 @@ build-> pick() -> code {
             print("python says", 6 * 7)
         }
       }
-    } else if n == 1 {
+     else if n == 1 {
         start_coding("ruby") {
             puts "ruby says #{6 * 7}"
         }
       }
-    } else if n == 2 {
+     else if n == 2 {
         start_coding("lua") {
             print("lua says " .. 6 * 7)
         }
       }
-    } else if n == 3 {
+     else if n == 3 {
         start_coding("bash") {
             echo "bash says $((6 * 7))"
         }
       }
-    } else {
+     else {
         start_coding("awk") {
             BEGIN { print "awk says", 6 * 7 }
         }
       }
-    }
     end_code();
   }
-}
 
 stack->main() {
     let src := pick();
     prt_("--- the code that ran ---");
     prt_("{}", src);
   }
-}

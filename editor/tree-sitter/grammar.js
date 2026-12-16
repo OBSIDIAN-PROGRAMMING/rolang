@@ -20,6 +20,19 @@ module.exports = grammar({
   word: $ => $.identifier,
 
   conflicts: $ => [
+    [$.block],
+    [$.class_definition],
+    [$.build_class_block],
+    [$.enum_definition],
+    [$.interface_definition],
+    [$.cli_statement],
+    [$.cli_command],
+    [$.gui_statement],
+    [$.socket_statement],
+    [$.esp32_statement],
+    [$.flipper_statement],
+    [$.match_statement],
+    [$.consultate_statement],
     [$.for_statement],
     [$.expression],
     [$.primary_expression, $.enum_value],
@@ -192,7 +205,7 @@ module.exports = grammar({
       '{',
       repeat(choice($.field_definition, $.comment)),
       '}',
-      '}',
+      optional('}'),
     ),
 
     field_definition: $ => seq(
@@ -210,7 +223,7 @@ module.exports = grammar({
       '{',
       repeat($.method_definition),
       '}',
-      '}',
+      optional('}'),
     ),
 
     enum_definition: $ => seq(
@@ -222,7 +235,7 @@ module.exports = grammar({
       commaSep($.variant),
       optional(','),
       '}',
-      '}',
+      optional('}'),
     ),
 
     variant: $ => seq(
@@ -238,7 +251,7 @@ module.exports = grammar({
       '{',
       repeat($.interface_method),
       '}',
-      '}',
+      optional('}'),
     ),
 
     interface_method: $ => seq(
@@ -344,7 +357,7 @@ module.exports = grammar({
       '{',
       repeat($.cli_command),
       '}',
-      '}',
+      optional('}'),
     ),
 
     cli_command: $ => seq(
@@ -354,7 +367,7 @@ module.exports = grammar({
       '{',
       repeat(choice($.cli_param, $.statement)),
       '}',
-      '}',
+      optional('}'),
     ),
 
     cli_param: $ => seq(
@@ -371,7 +384,7 @@ module.exports = grammar({
       '{',
       repeat($.gui_widget),
       '}',
-      '}',
+      optional('}'),
     ),
 
     socket_statement: $ => seq(
@@ -383,7 +396,7 @@ module.exports = grammar({
       '{',
       repeat($.statement),
       '}',
-      '}',
+      optional('}'),
     ),
 
     socket_send: $ => seq(
@@ -434,7 +447,7 @@ module.exports = grammar({
       '{',
       repeat($.statement),
       '}',
-      '}',
+      optional('}'),
     ),
 
     esp_every: $ => seq(
@@ -624,7 +637,7 @@ module.exports = grammar({
       '{',
       repeat($.statement),
       '}',
-      '}',
+      optional('}'),
     ),
 
     flipper_op: $ => prec(3, seq(
@@ -694,7 +707,7 @@ module.exports = grammar({
       '{',
       repeat($.statement),
       '}',
-      '}',
+      optional('}'),
     ),
 
     let_statement: $ => seq(
@@ -829,7 +842,7 @@ module.exports = grammar({
       '{',
       repeat($.match_arm),
       '}',
-      '}',
+      optional('}'),
     ),
 
     match_arm: $ => seq(
@@ -858,7 +871,7 @@ module.exports = grammar({
       '{',
       repeat($.consultate_arm),
       '}',
-      '}',
+      optional('}'),
     ),
 
     consultate_arm: $ => seq(

@@ -5,15 +5,11 @@ stack->main() {
     for i in 0..100000 {
         xs.push(i * 3);
       }
-    }
     let mut found: i64 = 0;
     for i in 0..40 {
         if xs.contains(i * 97777) {
             found += 1;
           }
-        }
       }
-    }
     prt_("found={}", found);
-}
 }

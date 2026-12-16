@@ -15,7 +15,6 @@ stack->main() {
     if args.len > 0 {
         path = args[0];
       }
-    }
     let rc := read_file(path);
     let text := rc.value;
     let n: i64 = text.byte_len();
@@ -25,14 +24,12 @@ stack->main() {
         agg.push(0);
         gi += 1;
       }
-    }
     let mut pos: i64 = 0;
     while pos < n {
         let mut nl: i64 = text.find_byte("\n", pos);
         if nl < 0 {
             nl = n;
           }
-        }
         if nl > pos + 30 && text.byte_at(pos) == 123 && text.byte_at(nl - 1) == 125 {
             let a1: i64 = text.find_byte("\"action\":\"", pos);
             let aend: i64 = text.find_byte("\"", a1 + 10);
@@ -45,35 +42,27 @@ stack->main() {
                 if alen == 5 && fc == 108 {
                     aid = 0;
                   }
-                }
                 if alen == 6 && fc == 108 {
                     aid = 1;
                   }
-                }
                 if alen == 5 && fc == 99 {
                     aid = 2;
                   }
-                }
                 if alen == 4 && fc == 118 {
                     aid = 3;
                   }
-                }
                 if alen == 3 && fc == 98 {
                     aid = 4;
                   }
-                }
                 if alen == 6 && fc == 114 {
                     aid = 5;
                   }
-                }
                 if alen == 4 && fc == 115 {
                     aid = 6;
                   }
-                }
                 if alen == 7 && fc == 115 {
                     aid = 7;
                   }
-                }
                 let mut val: i64 = 0;
                 let mut ok: bool = aid >= 0;
                 let mut k: i64 = v1 + 8;
@@ -82,23 +71,17 @@ stack->main() {
                     if d < 0 || d > 9 {
                         ok = false;
                       }
-                    }
                     val = val * 10 + d;
                     k += 1;
                   }
-                }
                 if ok {
                     agg[aid * 2] += 1;
                     agg[aid * 2 + 1] += val;
                   }
-                }
               }
-            }
           }
-        }
         pos = nl + 1;
       }
-    }
     let names: [string] = ["login", "logout", "click", "view", "buy", "refund", "ship", "support"];
     let order: [i64] = [4, 2, 0, 1, 5, 6, 7, 3];
     let mut out: string = "";
@@ -111,8 +94,6 @@ stack->main() {
         out += "\n";
         oi += 1;
       }
-    }
     hash "sha256" of out as digest;
     prt_("sha256={}", digest);
   }
-}

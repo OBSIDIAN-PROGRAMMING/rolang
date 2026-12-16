@@ -9,7 +9,6 @@ stack->main() {
             pin 13 as output;
             serial begin 9600;
           }
-        }
         loop {
             led on pin 13;
             wait 1 milliseconds;
@@ -22,11 +21,7 @@ stack->main() {
             if n >= 2 {
                 deep sleep;
               }
-            }
           }
-        }
       }
-    }
     prt_("stopped {}", n);
   }
-}

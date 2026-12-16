@@ -5,12 +5,9 @@ stack->main() {
     for i in 0..200000 {
         parts.push(sprint("{}red {} on blue{} and bright {}", color_red, color_bg_blue, color_reset, color_bright_yellow));
       }
-    }
     let mut t: i64 = 0;
     for p in parts {
         t += p.len;
       }
-    }
     prt_("t={}", t);
   }
-}

@@ -9,15 +9,11 @@ stack->main() {
             if level {
                 s += 1;
               }
-            }
             set temperature to 52.25;
             read temperature as cpu;
             let ci: i64 = cpu;
             s += ci;
           }
-        }
       }
-    }
     prt_("s={}", s);
   }
-}

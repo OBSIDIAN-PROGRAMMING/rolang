@@ -6,13 +6,11 @@ if pcall(vim.treesitter.language.add, "rolang") then
   pcall(vim.treesitter.start, 0, "rolang")
 end
 
--- RoLang blocks are closed by *two* braces: { ... } }  (or }} on one line).
--- Vim's '%' counts every '}' as a separate close, so it jumps into the middle
--- of a block. Pair the two closing braces as one unit instead.
---
--- Braces inside strings/comments, "{}" format placeholders and ex_lang brace
--- paths ({./file.py}) are not block braces; syntax highlighting tells us which
--- is which, so '%' on those still falls back to the normal Vim behaviour.
+-- RoLang blocks close with one '}': { ... }. Vim's '%' would still count
+-- braces inside strings/comments, "{}" format placeholders and ex_lang
+-- brace paths ({./file.py}) as block braces, so pair only real code
+-- braces instead (syntax highlighting tells us which is which); '%'
+-- on any other brace falls back to the normal Vim behaviour.
 
 local function ignored(row, col)
   local name = vim.fn.synIDattr(vim.fn.synID(row, col + 1, 1), "name"):lower()
@@ -41,8 +39,7 @@ local function brace_tokens()
   return tokens
 end
 
--- Map "row:col" -> matching brace.  A pair of '}' closes one block, whether
--- they are written "}}" or on separate lines.
+-- Map "row:col" -> matching brace: one '}' closes one block.
 local cached_tick, cached_pairs
 local function brace_pairs()
   local tick = vim.api.nvim_buf_get_changedtick(0)
@@ -51,25 +48,16 @@ local function brace_pairs()
   end
   local pairs = {}
   local stack = {}
-  local tokens = brace_tokens()
-  local i = 1
-  while i <= #tokens do
-    local tok = tokens[i]
+  for _, tok in ipairs(brace_tokens()) do
     if tok.char == "{" then
       stack[#stack + 1] = tok
     else
-      local second = tokens[i + 1]
-      if second and second.char == "}" then
-        local open = table.remove(stack)
-        if open then
-          pairs[open.row .. ":" .. open.col] = { tok.row, tok.col }
-          pairs[tok.row .. ":" .. tok.col] = { open.row, open.col }
-          pairs[second.row .. ":" .. second.col] = { open.row, open.col }
-        end
-        i = i + 1
+      local open = table.remove(stack)
+      if open then
+        pairs[open.row .. ":" .. open.col] = { tok.row, tok.col }
+        pairs[tok.row .. ":" .. tok.col] = { open.row, open.col }
       end
     end
-    i = i + 1
   end
   cached_tick, cached_pairs = tick, pairs
   return pairs

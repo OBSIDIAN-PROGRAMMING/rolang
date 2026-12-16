@@ -7,15 +7,12 @@ class Point {
     x: i64;
     y: i64;
   }
-}
 
 build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
-    }
   }
-}
 
 // typed array parameters: [i64] is "an array of i64", any length
 build-> sum(xs: [i64]) -> i64 {
@@ -23,27 +20,21 @@ build-> sum(xs: [i64]) -> i64 {
     for x in xs {
         total += x;
       }
-    }
     return total;
   }
-}
 
 build-> max(xs: [i64]) -> i64 {
     if xs.len == 0 {
         eprt_range? ("max of an empty array");  // exit code 5 if reached
       }
-    }
     let mut best: i64 = xs[0];
     for i in 1..xs.len {
         if xs[i] > best {
             best = xs[i];
           }
-        }
       }
-    }
     return best;
   }
-}
 
 stack->main() {
     // array literals + .len + printing whole arrays
@@ -77,7 +68,6 @@ stack->main() {
     for p in points {
         total2 += p.dist2();
       }
-    }
     prt_("sum of dist2 = {}", total2);
 
     // nested arrays
@@ -92,10 +82,7 @@ stack->main() {
         if ch == 'o' || ch == 'a' {
             vowels++;
           }
-        }
       }
-    }
     prt_("vowels in {} = {}", word, vowels);
     prt_("len() call form = {} / {}", scores.len(), word.len());
   }
-}

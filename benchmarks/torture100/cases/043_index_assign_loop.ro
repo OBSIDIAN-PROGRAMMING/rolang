@@ -5,16 +5,12 @@ stack->main() {
     for i in 0..200000 {
         xs.push(0);
       }
-    }
     for i in 0..2000000 {
         xs[i % 200000] += 1;
       }
-    }
     let mut s: i64 = 0;
     for i in 0..xs.len {
         s += xs[i] * (i + 1);
       }
-    }
     prt_("s={}", s % 1000000007);
-}
 }

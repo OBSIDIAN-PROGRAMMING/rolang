@@ -331,7 +331,7 @@ static int win32_munmap(void *addr, size_t len) {
 #define munmap win32_munmap
 #endif
 
-#define ROLANG_VERSION "1.11.0"
+#define ROLANG_VERSION "1.12.0"
 
 /* REPL interrupt flag: SIGINT sets it; exec_stmt converts it into a
  * trapped "interrupted" error so the REPL can recover. */
@@ -428,6 +428,8 @@ static const char *error_filename(void) {
 
 static int g_diag_json;                 /* --json on `check` */
 static jmp_buf *g_diag_trap;            /* REPL/LSP error trap (diag_at longjmps) */
+static int g_block_single;              /* block-close style for this parse:
+                                         * 1 = one '}' (current syntax), 0 = legacy '}}' */
 static int g_diag_trap_code;
 static int g_diag_trap_line;
 static int g_diag_trap_col;
@@ -3434,9 +3436,14 @@ static Stmt *parse_assign_like(Parser *p, int consume_semi) {
     return s;
 }
 
-/* Blocks close with TWO closing braces (`}}`): one per nesting
- * level is not enough -- RoLang requires the pair (see SPEC). */
+/* Blocks close with ONE closing brace (current syntax). The legacy
+ * form closed every block with a pair (`}}`); parse_program_both
+ * still accepts it as a fallback (see there). */
 static void expect_block_close(Parser *p) {
+    if (g_block_single) {
+        expect(p, T_RBRACE, "'}' to close the block");
+        return;
+    }
     expect(p, T_RBRACE, "'}}' to close the block (RoLang blocks end with two closing braces)");
     expect(p, T_RBRACE, "'}}' to close the block (a second closing brace is required)");
 }
@@ -8959,6 +8966,78 @@ static Program parse_program(Parser *p) {
         g_diag_trap = save_trap_top;
     }
     return prog;
+}
+
+/* Reset transient parser state after a trapped failed parse, so the
+ * same Parser (and its prescanned class/enum/interface tables) can
+ * be retried from the saved position. */
+static void parser_reset_for_retry(Parser *p, int pos) {
+    p->pos = pos;
+    p->depth = 0;
+    p->last_pub = 0;
+    p->in_gui = 0;
+    p->close_ctx = 0;
+    p->in_esp = 0;
+    p->dev_kind = 0;
+    p->lambda_counter = 0;
+    p->cur_type_params = NULL;
+    p->cur_type_param_count = 0;
+    p->prog = NULL;
+}
+
+/* Parse a whole program in the current block syntax (one '}' closes
+ * a block). On any parse error, retry once in the legacy syntax
+ * (blocks close with '}}') so pre-1.12 sources keep working. The
+ * failed first attempt's allocations are abandoned (bounded by one
+ * parse). In catch/recovery mode (catch_error diagnostics, LSP
+ * collection) the clean single-close attempt runs without recovery
+ * first; only if it fails do we re-parse legacy WITH recovery, so
+ * multi-error diagnostics keep their existing behavior. */
+static Program parse_program_both(Parser *p) {
+    /* Style overrides for tests/migration checks:
+     * ROLANG_BLOCK_SINGLE_ONLY=1 / ROLANG_BLOCK_LEGACY_ONLY=1. */
+    const char *only_single = getenv("ROLANG_BLOCK_SINGLE_ONLY");
+    const char *only_legacy = getenv("ROLANG_BLOCK_LEGACY_ONLY");
+    if (only_single && only_single[0] == '1' && only_single[1] == '\0') {
+        g_block_single = 1;
+        Program prog = parse_program(p);
+        g_block_single = 0;
+        return prog;
+    }
+    if (only_legacy && only_legacy[0] == '1' && only_legacy[1] == '\0') {
+        g_block_single = 0;
+        return parse_program(p);
+    }
+    jmp_buf *save_trap = g_diag_trap;
+    jmp_buf jb;
+    int saved_pos = p->pos;
+    int saved_catch = g_catch_parse;
+    int saved_diags = g_ct_diag_count;
+    g_block_single = 1;
+    g_catch_parse = 0;
+    g_diag_trap = &jb;
+    if (setjmp(jb) == 0) {
+        Program prog = parse_program(p);
+        g_diag_trap = save_trap;
+        g_catch_parse = saved_catch;
+        g_block_single = 0;
+        if (g_ct_diag_count != saved_diags) {
+            /* The trial absorbed errors through catch recovery (the
+             * catch_error import switches recovery on mid-parse):
+             * its AST is untrustworthy, so re-parse legacy WITH
+             * recovery below instead of returning it. */
+            g_ct_diag_count = saved_diags;
+            parser_reset_for_retry(p, saved_pos);
+            return parse_program(p);
+        }
+        return prog;
+    }
+    g_diag_trap = save_trap;
+    g_catch_parse = saved_catch;
+    g_block_single = 0;
+    g_ct_diag_count = saved_diags;   /* drop diags recorded by the failed trial */
+    parser_reset_for_retry(p, saved_pos);
+    return parse_program(p);
 }
 
 /* ------------------------------------------------------------------ */
@@ -35339,7 +35418,7 @@ static Program parse_one_file(const char *path, const char *provenance) {
      * program -- parse it as-is (module imports already inlined). */
     TokenVec tv = lex(src);
     Parser p; memset(&p, 0, sizeof p); p.toks = tv.toks; p.pos = 0; p.count = tv.count;
-    Program prog = parse_program(&p);
+    Program prog = parse_program_both(&p);
     g_filename = saved_name;
     g_current_file = saved_cur;
     return prog;
@@ -36092,7 +36171,14 @@ static int fmt_is_keyword(const char *s) {
     return 0;
 }
 
+static char *fmt_format_source_mode(const char *src, int *err_line, int *err_open, int single);
 static char *fmt_format_source(const char *src, int *err_line, int *err_open) {
+    char *r = fmt_format_source_mode(src, err_line, err_open, 1);
+    if (r) return r;
+    return fmt_format_source_mode(src, err_line, err_open, 0);
+}
+
+static char *fmt_format_source_mode(const char *src, int *err_line, int *err_open, int single) {
     int n = 0;
     FmtTok *toks = fmt_scan_tokens(src, &n);
     *err_line = 0;
@@ -36107,9 +36193,11 @@ static char *fmt_format_source(const char *src, int *err_line, int *err_open) {
     char *empty_lam = fmt_calloc((size_t)n);
     char *brace_tight = fmt_calloc((size_t)n);
     char *close_second = fmt_calloc((size_t)n);
-    /* Blocks close with }}: every second consecutive } is the dummy
-     * half of a pair and does not change depth. */
-    {
+    /* Legacy blocks close with }}: every second consecutive } is the
+     * dummy half of a pair and does not change depth (and is dropped
+     * from the output: formatted RoLang uses one '}' per block).
+     * In single-close mode every } is a real close. */
+    if (!single) {
         int run = 0;
         for (int i = 0; i < n; i++) {
             if (toks[i].kind == FT_OP && fmt_tok_is(&toks[i], "}")) {
@@ -36285,13 +36373,23 @@ static char *fmt_format_source(const char *src, int *err_line, int *err_open) {
     int in_import = 0;
     int prev_end_line = toks[0].line;
 #define FMT_PUSH_LINE() do { \
-        if (nlines >= lcap) { \
-            lcap = lcap ? lcap * 2 : 64; \
-            flines = xrealloc(flines, (size_t)lcap * sizeof(FmtLine)); \
+        int fmt_blank_line = 1; \
+        if (line_comment) fmt_blank_line = 0; \
+        if (fmt_blank_line && linebuf.buf) { \
+            for (size_t fki = 0; fki < linebuf.len; fki++) \
+                if (linebuf.buf[fki] != ' ' && linebuf.buf[fki] != '\t') { fmt_blank_line = 0; break; } \
         } \
-        flines[nlines].code = linebuf.buf ? linebuf.buf : xstrdup(""); \
-        flines[nlines].comment = line_comment; \
-        nlines++; \
+        if (!fmt_blank_line) { \
+            if (nlines >= lcap) { \
+                lcap = lcap ? lcap * 2 : 64; \
+                flines = xrealloc(flines, (size_t)lcap * sizeof(FmtLine)); \
+            } \
+            flines[nlines].code = linebuf.buf ? linebuf.buf : xstrdup(""); \
+            flines[nlines].comment = line_comment; \
+            nlines++; \
+        } else { \
+            free(linebuf.buf); \
+        } \
         linebuf.buf = NULL; linebuf.len = linebuf.cap = 0; line_comment = NULL; \
     } while (0)
     /* first-line indent (leading closers dedent) */
@@ -36318,9 +36416,10 @@ static char *fmt_format_source(const char *src, int *err_line, int *err_open) {
          * spaces deeper than the second. Force the break when the
          * previous } started its line, so one-line blocks such as
          * `build-> get(self) { return x; }}` stay on one line. */
-        int force_break = i > 0 && prev_at_line_start &&
+        int force_break = !single && i > 0 && prev_at_line_start &&
             fmt_tok_is(cur, "}") && fmt_tok_is(&toks[i - 1], "}") &&
-            !brace_tight[i] && !brace_tight[i - 1];
+            !brace_tight[i] && !brace_tight[i - 1] &&
+            !(i + 1 < n && fmt_tok_is(&toks[i + 1], "else"));
         if (i > 0 && (cur->line != prev_end_line || force_break)) {
             FMT_PUSH_LINE();
             started_line = 1;
@@ -36346,9 +36445,7 @@ static char *fmt_format_source(const char *src, int *err_line, int *err_open) {
                 goto fail;
             }
             for (int k = 0; k < indent; k++) sb_puts(&linebuf, "    ");
-            /* Close-pair style: the first } of a }} pair sits two
-             * spaces in from the block's own level (second at level). */
-            if (leading > 0) sb_puts(&linebuf, "  ");
+            /* (Legacy close-pair +2 indent dropped: output is single-`}`.) */
         } else if (i > 0) {
             FmtTok *prev = &toks[i - 1];
             int space = 1;
@@ -36427,6 +36524,8 @@ static char *fmt_format_source(const char *src, int *err_line, int *err_open) {
         }
         if (cur->kind == FT_COMMENT && cur->text[0] == '/' && cur->text[1] == '/') {
             line_comment = xstrdup(cur->text);
+        } else if (close_second[i]) {
+            /* legacy dummy terminator: dropped (one '}' per block) */
         } else {
             sb_puts(&linebuf, cur->text);
         }
@@ -36709,7 +36808,7 @@ static Program repl_parse_chunk(const char *src) {
     source_register("repl", src);
     TokenVec tv = lex(src);
     Parser p = repl_make_parser(tv);
-    return parse_program(&p);
+    return parse_program_both(&p);
 }
 
 /* Try to parse the chunk as a single expression (for echo). Returns
@@ -37636,7 +37735,7 @@ static void lsp_publish_diagnostics(const char *uri, const char *text) {
         p.pos = 0;
         p.count = tv.count;
         Program *prog = xmalloc(sizeof *prog);
-        *prog = parse_program(&p);
+        *prog = parse_program_both(&p);
         g_prog = prog;
         if (prog->mod_req_count > 0)
             fail_at(prog->mod_req_lines[0],

@@ -2,7 +2,7 @@
 # Arch Linux package for RoLang, built from the tagged source tarball.
 # Copy to an AUR checkout or build locally with `makepkg -si`.
 pkgname=rolang
-pkgver=1.11.0
+pkgver=1.12.0
 pkgrel=1
 pkgdesc="A tiny programming language built in C, mixing C, Rust and Go syntax"
 arch=('x86_64' 'aarch64')

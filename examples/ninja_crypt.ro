@@ -18,16 +18,13 @@ rolang::import::<thread/multiproc/asyncio>
 build-> echo() -> void {
     reply_text(200, request_body());
   }
-}
 build-> serve(app: i64, port: i64) -> i64 {
     serve_requests(app, port, 1);
     return 0;
   }
-}
 build-> seal(x: string) -> string {
     return ninja_encrypt(x);
   }
-}
 
 stack->main() {
     go_ninja("demo-passphrase");
@@ -51,10 +48,9 @@ stack->main() {
     let mut up := false;
     for tries in 0..50 {
         probe "127.0.0.1:18431" as now_up;
-        if now_up { up = true; break; }}
+        if now_up { up = true; break; }
         sleep for 100 milliseconds;
       }
-    }
     let reply := http_post("http://127.0.0.1:18431/echo", "top secret payload");
     prt_("echo reply: {}", reply);
 
@@ -62,4 +58,3 @@ stack->main() {
     no_ninja();
     prt_("ninja off={}", !ninja_on());
   }
-}

@@ -20,4 +20,3 @@ stack->main() {
     // helper() and secret_note are private to modules_lib.ro --
     // using them here would be a compile error.
   }
-}

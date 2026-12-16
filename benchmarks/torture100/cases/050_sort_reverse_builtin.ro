@@ -7,17 +7,13 @@ stack->main() {
         x = (x * 6364136223846793005 + 1442695040888963407) >> 12;
         xs.push(x % 1000003);
       }
-    }
     xs.sort();
     let mut s: i64 = 0;
     for i in 0..xs.len {
         if i % 997 == 0 {
             s += xs[i];
           }
-        }
       }
-    }
     xs.reverse();
     prt_("s={} first={} last={}", s, xs[0], xs[xs.len - 1]);
-}
 }

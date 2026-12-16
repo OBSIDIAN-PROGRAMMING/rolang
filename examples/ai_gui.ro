@@ -14,12 +14,8 @@ stack->main() {
             ask question as reply;
             answer = reply;
           }
-        }
         button "Quit" {
             close;
           }
-        }
       }
-    }
   }
-}

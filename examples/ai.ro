@@ -23,4 +23,3 @@ stack->main() {
     ask "What did I say before?" as again;
     prt_("after forget: {}", again);
   }
-}

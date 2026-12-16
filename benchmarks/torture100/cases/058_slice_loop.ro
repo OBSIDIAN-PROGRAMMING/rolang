@@ -8,7 +8,5 @@ stack->main() {
         let p := s[k..k + 8];
         t += p.len + ord(p[0]);
       }
-    }
     prt_("t={}", t);
-}
 }

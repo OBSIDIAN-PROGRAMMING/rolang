@@ -24,35 +24,27 @@ build-> series(j: i64, n: i64) -> f64 {
                 while res >= mi {
                     res -= mi;
                   }
-                }
                 while res < 0 {
                     res += mi;
                   }
-                }
               }
-            }
             let prod2: i64 = base * base;
             let q2: i64 = prod2 * inv_m;
             base = prod2 - q2 * mi;
             while base >= mi {
                 base -= mi;
               }
-            }
             while base < 0 {
                 base += mi;
               }
-            }
             e /= 2;
           }
-        }
         s += res / m;
         if s >= 1.0 {
             s -= 1.0;
           }
-        }
         k += 1;
       }
-    }
     let mut p: f64 = 1.0 / 16.0;
     k = n + 1;
     while p >= 1.0e-17 {
@@ -61,14 +53,11 @@ build-> series(j: i64, n: i64) -> f64 {
         if s >= 1.0 {
             s -= 1.0;
           }
-        }
         p /= 16.0;
         k += 1;
       }
-    }
     return s;
   }
-}
 
 stack->main() {
     let hexd: string = "0123456789abcdef";
@@ -81,9 +70,7 @@ stack->main() {
         out += chr(ord(hexd[d]));
         n += 1;
       }
-    }
     prt_("{}", out);
     hash "sha256" of out as digest;
     prt_("sha256={}", digest);
   }
-}

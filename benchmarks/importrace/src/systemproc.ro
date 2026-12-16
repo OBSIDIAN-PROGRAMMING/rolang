@@ -8,7 +8,5 @@ stack->main() {
         file name of joined as base;
         t += joined.len + dir.len + base.len;
       }
-    }
     prt_("t={}", t);
   }
-}

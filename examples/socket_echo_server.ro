@@ -13,7 +13,5 @@ stack->main() {
         send "bye";
         close;
       }
-    }
     prt_("server done");
   }
-}

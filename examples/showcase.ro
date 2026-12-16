@@ -28,24 +28,20 @@ build-> factorial(n: i64) -> i64 {
     if n <= 1 {
         return 1;
       }
-    }
     return n * factorial(n - 1);  // recursion works
   }
-}
 
 build-> grade(points: i64) -> string {
     if points >= 90 {
         return "A";
       }
-    } else if points >= 60 {
+     else if points >= 60 {
         return "B";
       }
-    } else {
+     else {
         return "C";
       }
-    }
   }
-}
 
 // a `mut` parameter (Rust) can be modified inside the function
 build-> countdown(mut n: i64) {
@@ -53,38 +49,32 @@ build-> countdown(mut n: i64) {
         prt("{} ", n);
         n--;  // C-style --
       }
-    }
     prt_("-> blast off!");
   }
-}
 
 build-> add_score(amount: i64) {
     score += amount;  // compound assignment on a global
   }
-}
 
 // --- generics: interface, class, generic method, enum, bounds ---
 interface Getter<T> {
     build-> get(self) -> T;
   }
-}
 
 class Box<T>: Getter<T> {
     mut value: T;
   }
-}
 
 build->class Box {
-    build-> get(self) -> T { return self.value; }}
-    build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
+    build-> get(self) -> T { return self.value; }
+    build-> wrap<U>(x: U) -> Box<U> { return Box(x); }
   }
-}
 
-enum Option<T> { Some(T), None }}
+enum Option<T> { Some(T), None }
 
-build-> unwrap_get<T, G: Getter<T>>(g: G) -> T { return g.get(); }}
+build-> unwrap_get<T, G: Getter<T>>(g: G) -> T { return g.get(); }
 
-build-> apply1(f: (i64) -> i64, x: i64) -> i64 { return f(x); }}
+build-> apply1(f: (i64) -> i64, x: i64) -> i64 { return f(x); }
 
 // --- CLI + GUI demos (defined, not called: see cli.ro / gui.ro) ---
 build-> cli_demo() {
@@ -92,22 +82,16 @@ build-> cli_demo() {
         command "go" about "say go" {
             prt_("go!");
           }
-        }
       }
-    }
   }
-}
 build-> gui_demo() {
     window "Demo" {
         label "Demo window" as note
         button "Close" {
             close;
           }
-        }
       }
-    }
   }
-}
 
 // Socket demo (defined, not called: runnable version is socket.ro).
 build-> sock_demo() {
@@ -118,9 +102,7 @@ build-> sock_demo() {
         prt_("reply: {}", reply);
         close;
       }
-    }
   }
-}
 
 // Request demo (defined, not called: runnable version is request.ro).
 build-> request_demo() {
@@ -129,14 +111,12 @@ build-> request_demo() {
     let r := request_post("https://example.com/submit", "hello");
     prt_("posted={}", r.status_code);
   }
-}
 
 // Netty demo (defined, not called: runnable version is netty.ro).
 build-> netty_demo() {
     prt_("interfaces={}", network_interfaces());
     prt_("private={} subnet={}", ip_is_private("10.0.0.1"), cidr_network("192.168.1.77/24"));
   }
-}
 
 // ESP32 demo (defined, not called: runnable version is esp32.ro).
 build-> esp_demo() {
@@ -148,9 +128,7 @@ build-> esp_demo() {
         prt_("analog={}", raw);
         deep sleep;
       }
-    }
   }
-}
 
 // Arduino + Raspberry Pi demos (defined, not called: see arduino.ro
 // and raspberrypi.ro for the runnable versions).
@@ -159,25 +137,19 @@ build-> arduino_demo() {
         setup {
             pin 13 as output;
           }
-        }
         loop {
             led on pin 13;
             deep sleep;
           }
-        }
       }
-    }
   }
-}
 build-> pi_demo() {
     raspberrypi {
         pin 17 as output;
         led on pin 17;
         deep sleep;
       }
-    }
   }
-}
 
 // Filesys demo (defined, not called: runnable version is filesys.ro).
 build-> filesys_demo() {
@@ -188,7 +160,6 @@ build-> filesys_demo() {
     read_text("/tmp/opencode/filesys_demo/demo.txt") as content;
     prt_("demo='{}'", content);
   }
-}
 
 // AI demo (defined, not called: runnable versions are ai.ro,
 // ai_cli.ro and ai_gui.ro).
@@ -196,7 +167,6 @@ build-> ai_demo() {
     ask "Say hello" as reply;
     prt_("AI: {}", reply);
   }
-}
 
 // SQL demo (defined, not called: runnable version is sql.ro).
 build-> sql_demo() {
@@ -206,10 +176,8 @@ build-> sql_demo() {
     select text from notes {
         prt_("note: {}", text);
       }
-    }
     close_database;
   }
-}
 
 // Systemproc demo (defined, not called: runnable version is systemproc.ro).
 build-> sysproc_demo() {
@@ -217,14 +185,12 @@ build-> sysproc_demo() {
     processor count as cpus;
     prt_("{} on {} cores", p, cpus);
   }
-}
 
 // Hashit demo (defined, not called: runnable version is hashit.ro).
 build-> hash_demo() {
     hash "sha256" of "hello" as h;
     prt_("sha256={}", h);
   }
-}
 
 // JSON demo (defined, not called: runnable version is json.ro).
 build-> json_demo() {
@@ -232,25 +198,21 @@ build-> json_demo() {
     to json lit as text;
     prt_("json={}", text);
   }
-}
 // Concurrency demo (defined, not called: runnable version is concurrency.ro).
 build-> conc_square(x: i64) -> i64 {
     return x * x;
   }
-}
 build-> conc_demo() {
     start thread conc_square(3) as j;
     result of j as r;
     prt_("square={}", r);
   }
-}
 // Time demo (defined, not called: runnable version is time.ro).
 build-> time_demo() {
     parse time "%Y-%m-%d" from "2026-06-15" as t;
     year of t as y;
     prt_("year={}", y);
   }
-}
 
 // Code demo (defined, not called: runnable version is code.ro).
 build-> code_demo() -> code {
@@ -259,7 +221,6 @@ build-> code_demo() -> code {
     }
     end_code();
   }
-}
 
 // --- closures: capture-by-value + stored generic lambda (below) ---
 
@@ -293,7 +254,6 @@ stack->main() {
     if greeting == "Hello, Ada!" {
         prt_(greeting);
       }
-    }
 
     // --- functions, globals, if / else-if / else ---
     add_score(30);
@@ -306,20 +266,17 @@ stack->main() {
     if alive && hp > 0 || !alive {
         prt_("still in the game (alive={}, hp={})", alive, hp);
       }
-    }
 
     // --- loops: Rust range-for (exclusive and inclusive) ---
     prt("range 1..4:   ");
     for i in 1..4 {
         prt("{} ", i);
       }
-    }
     prt_("");
     prt("range 1..=3:  ");
     for i in 1..=3 {
         prt("{} ", i);
       }
-    }
     prt_("");
 
     // --- loops: C/Go for init;cond;post, with break/continue ---
@@ -328,14 +285,11 @@ stack->main() {
         if j == 2 {
             continue;  // skip 2
           }
-        }
         if j == 5 {
             break;  // stop at 5
           }
-        }
         total += j;
       }
-    }
     prt_("for loop total (0+1+3+4) = {}", total);
 
     // --- loops: Go-style condition-only for ---
@@ -344,7 +298,6 @@ stack->main() {
         prt_("condition-for: k={}", k);
         k++;
       }
-    }
 
     // --- generics: inference, interfaces, bounds, generic methods ---
     let bx := Box(42);
@@ -354,16 +307,15 @@ stack->main() {
 
     // --- closures: capture-by-value and a stored generic lambda ---
     let base := 10;
-    let add := |x: i64| -> i64 { return x + base; }};
-    let id := |<T>|x: T| -> T { return x; }};
+    let add := |x: i64| -> i64 { return x + base; };
+    let id := |<T>|x: T| -> T { return x; };
     prt_("closure={} generic-id={} {}", apply1(add, 5), id(1), id("s"));
 
     // --- enums + consultate:: ---
     consultate::(opt) {
-        Option::Some(v) => { prt_("some {}", v); }}
-        Option::None => { prt_("none"); }}
+        Option::Some(v) => { prt_("some {}", v); }
+        Option::None => { prt_("none"); }
       }
-    }
 
     // --- linux: run a command ---
     ex_cmd = ["echo", "ran via ex_cmd"];
@@ -381,4 +333,3 @@ stack->main() {
     // --- mut parameter in action ---
     countdown(3);
   }
-}

@@ -100,7 +100,5 @@ stack->main() {
         prt_("transmissions={}", txs);
         wait 1 milliseconds;
       }
-    }
     prt_("flipper zero tour done");
   }
-}

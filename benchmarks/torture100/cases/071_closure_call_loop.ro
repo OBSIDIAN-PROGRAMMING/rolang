@@ -2,12 +2,10 @@ rolang::import::<quickprt>
 
 stack->main() {
     let base := 10;
-    let add := |x: i64| -> i64 { return x + base; }};
+    let add := |x: i64| -> i64 { return x + base; };
     let mut s: i64 = 0;
     for i in 0..1000000 {
         s += add(i % 1000);
       }
-    }
     prt_("s={}", s);
-}
 }

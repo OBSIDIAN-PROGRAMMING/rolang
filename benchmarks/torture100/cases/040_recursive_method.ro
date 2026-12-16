@@ -3,18 +3,14 @@ rolang::import::<quickprt>
 class Down {
     base: i64;
   }
-}
 build->class Down {
     build-> go(self, n: i64) -> i64 {
         if n <= 0 {
             return self.base;
           }
-        }
         return self.go(n - 1) + 1;
       }
-    }
   }
-}
 
 stack->main() {
     let d := Down(100);
@@ -22,7 +18,5 @@ stack->main() {
     for i in 0..20000 {
         s += d.go(50);
       }
-    }
     prt_("s={}", s);
-}
 }

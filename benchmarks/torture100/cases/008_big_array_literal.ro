@@ -6,7 +6,5 @@ stack->main() {
     for x in xs {
         s += x;
       }
-    }
     prt_("s={} len={}", s, xs.len);
-}
 }

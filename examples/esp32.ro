@@ -52,11 +52,8 @@ stack->main() {
         every 1 milliseconds 2 times {
             prt_("tick");
           }
-        }
         deep sleep;
         prt_("unreachable");
       }
-    }
     prt_("done");
   }
-}

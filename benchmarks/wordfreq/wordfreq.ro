@@ -15,7 +15,6 @@ stack->main() {
     if args.len > 0 {
         path = args[0];
       }
-    }
     let rc := read_file(path);
     let text := rc.value;
     let n: i64 = text.byte_len();
@@ -25,21 +24,18 @@ stack->main() {
         counts.push(0);
         gi += 1;
       }
-    }
     let mut pos: i64 = 0;
     while pos < n {
         let mut nl: i64 = text.find_byte("\n", pos);
         if nl < 0 {
             nl = n;
           }
-        }
         while pos < nl {
             let sp: i64 = text.find_byte(" ", pos);
             let mut end: i64 = nl;
             if sp >= 0 && sp < end {
                 end = sp;
               }
-            }
             if end > pos {
                 let len: i64 = end - pos;
                 let c0: i64 = text.byte_at(pos);
@@ -48,184 +44,136 @@ stack->main() {
                     if c0 == 100 {
                         wid = 11;
                       }
-                    }
                   }
-                }
                 if len == 3 {
                     if c0 == 104 {
                         wid = 8;
                       }
-                    }
                     if c0 == 106 {
                         wid = 19;
                       }
-                    }
                   }
-                }
                 if len == 4 {
                     if c0 == 109 {
                         wid = 7;
                       }
-                    }
                     if c0 == 115 {
                         wid = 9;
                       }
-                    }
                     if c0 == 108 {
                         wid = 12;
                       }
-                    }
                     if c0 == 97 {
                         wid = 25;
                       }
-                    }
                     if c0 == 117 {
                         wid = 26;
                       }
-                    }
                   }
-                }
                 if len == 5 {
                     let c1: i64 = text.byte_at(pos + 1);
                     if c0 == 114 {
                         wid = 4;
                       }
-                    }
                     if c0 == 113 {
                         if text.byte_at(pos + 3) == 117 {
                             wid = 5;
                           }
-                        }
                         if text.byte_at(pos + 3) == 114 {
                             wid = 22;
                           }
-                        }
                       }
-                    }
                     if c0 == 99 && c1 == 97 {
                         wid = 6;
                       }
-                    }
                     if c0 == 99 && c1 == 104 {
                         wid = 34;
                       }
-                    }
                     if c0 == 116 {
                         wid = 13;
                       }
-                    }
                     if c0 == 98 {
                         wid = 20;
                       }
-                    }
                     if c0 == 105 {
                         wid = 21;
                       }
-                    }
                     if c0 == 109 {
                         wid = 28;
                       }
-                    }
                     if c0 == 97 {
                         wid = 30;
                       }
-                    }
                   }
-                }
                 if len == 6 {
                     if c0 == 102 {
                         wid = 2;
                       }
-                    }
                     if c0 == 119 {
                         wid = 18;
                       }
-                    }
                     if c0 == 115 {
                         wid = 29;
                       }
-                    }
                     if c0 == 99 {
                         wid = 31;
                       }
-                    }
                     if c0 == 100 {
                         wid = 32;
                       }
-                    }
                     if c0 == 104 {
                         wid = 33;
                       }
-                    }
                     if c0 == 112 {
                         wid = 35;
                       }
-                    }
                   }
-                }
                 if len == 7 {
                     let c1: i64 = text.byte_at(pos + 1);
                     if c0 == 114 {
                         wid = 0;
                       }
-                    }
                     if c0 == 116 {
                         wid = 3;
                       }
-                    }
                     if c0 == 115 {
                         wid = 14;
                       }
-                    }
                     if c0 == 112 && c1 == 97 {
                         wid = 15;
                       }
-                    }
                     if c0 == 112 && c1 == 114 {
                         wid = 27;
                       }
-                    }
                     if c0 == 105 {
                         wid = 16;
                       }
-                    }
                     if c0 == 103 {
                         wid = 24;
                       }
-                    }
                   }
-                }
                 if len == 8 {
                     if c0 == 117 {
                         wid = 10;
                       }
-                    }
                     if c0 == 100 {
                         wid = 17;
                       }
-                    }
                   }
-                }
                 if len == 9 && c0 == 99 {
                     wid = 1;
                   }
-                }
                 if len == 10 && c0 == 99 {
                     wid = 23;
                   }
-                }
                 if wid >= 0 {
                     counts[wid] += 1;
                   }
-                }
               }
-            }
             pos = end + 1;
           }
-        }
         pos = nl + 1;
       }
-    }
     let vocab: [string] = ["request", "completed", "failed", "timeout", "retry", "queue", "cache", "miss", "hit", "slow", "upstream", "db", "lock", "token", "session", "payment", "invoice", "delivery", "worker", "job", "batch", "index", "query", "connection", "gateway", "auth", "user", "profile", "media", "static", "asset", "config", "deploy", "health", "check", "packet"];
     let mut out: string = "";
     let mut i: i64 = 0;
@@ -236,8 +184,6 @@ stack->main() {
         out += "\n";
         i += 1;
       }
-    }
     hash "sha256" of out as digest;
     prt_("sha256={}", digest);
   }
-}

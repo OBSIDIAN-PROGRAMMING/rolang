@@ -2,19 +2,15 @@
 // Run it with: rolang run examples/generics.ro
 rolang::import::<quickprt>
 interface Getter<T> { build-> get(self) -> T; }
-}
 class Box<T>: Getter<T> { mut value: T; }
-}
 build->class Box {
-    build-> get(self) -> T { return self.value; }}
-    build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
+    build-> get(self) -> T { return self.value; }
+    build-> wrap<U>(x: U) -> Box<U> { return Box(x); }
   }
-}
 enum Option<T> { Some(T), None }
-}
-build-> first<T>(xs: [T]) -> T { return xs[0]; }}
-build-> unwrap_get<T, G: Getter<T>>(g: G) -> T { return g.get(); }}
-build-> id<T>(x: T) -> T { return x; }}
+build-> first<T>(xs: [T]) -> T { return xs[0]; }
+build-> unwrap_get<T, G: Getter<T>>(g: G) -> T { return g.get(); }
+build-> id<T>(x: T) -> T { return x; }
 stack->main() {
     let b := Box(42);
     let s: Box<string> = Box("hello");
@@ -22,13 +18,11 @@ stack->main() {
     prt_("{} {} {} {} {}", b.get(), s.get(), g.get(), first([10, 20, 30]), first(["a", "b"]));
     prt_("wrap={} id={} {}", b.wrap("hi").get(), id(7), id(2.5));
     prt_("explicit={}", id<i64>(9));
-    let bid := |<T>|x: T| -> T { return x; }};
+    let bid := |<T>|x: T| -> T { return x; };
     prt_("lambda={} {}", bid(1), bid("z"));
     let o := Option::Some(11);
     consultate::(o) {
-        Option::Some(v) => { prt_("some {}", v); }}
-        _ => { prt_("none"); }}
+        Option::Some(v) => { prt_("some {}", v); }
+        _ => { prt_("none"); }
       }
-    }
   }
-}

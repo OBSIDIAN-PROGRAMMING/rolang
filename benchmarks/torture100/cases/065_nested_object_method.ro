@@ -4,21 +4,17 @@ class P {
     x: i64;
     y: i64;
   }
-}
 class Line {
     a: P;
     b: P;
   }
-}
 build->class Line {
     build-> length2(self) -> i64 {
         let dx: i64 = self.b.x - self.a.x;
         let dy: i64 = self.b.y - self.a.y;
         return dx * dx + dy * dy;
       }
-    }
   }
-}
 
 stack->main() {
     let mut s: i64 = 0;
@@ -26,7 +22,5 @@ stack->main() {
         let ln := Line(P(i % 100, 0), P(0, i % 100));
         s += ln.length2();
       }
-    }
     prt_("s={}", s);
-}
 }

@@ -19,24 +19,19 @@ build-> itoa(n0: i64) -> string {
     if n == 0 {
         d = "0";
       }
-    }
     let neg: bool = n < 0;
     if neg {
         n = -n;
       }
-    }
     while n > 0 {
         d = chr(48 + n % 10) + d;
         n /= 10;
       }
-    }
     if neg {
         d = "-" + d;
       }
-    }
     return d;
   }
-}
 
 stack->main() {
     let path := "/tmp/opencode/tickets.log";
@@ -44,7 +39,6 @@ stack->main() {
     if args.len > 0 {
         path = args[0];
       }
-    }
     let rc := read_file(path);
     let text := rc.value;
     let n: i64 = text.byte_len();
@@ -55,7 +49,6 @@ stack->main() {
         agg.push(0);
         gi += 1;
       }
-    }
     let mut total: i64 = 0;
     let mut pos: i64 = 0;
     while pos < n {
@@ -63,7 +56,6 @@ stack->main() {
         if nl < 0 {
             nl = n;
           }
-        }
         if nl > pos {
             let dash: i64 = text.find_byte("-", pos + 1);
             let rb: i64 = text.find_byte("]", dash + 1);
@@ -77,59 +69,44 @@ stack->main() {
                     if fc == 68 {
                         cid = 4;
                       }
-                    }
                     if fc == 85 {
                         cid = 10;
                       }
-                    }
                   }
-                }
                 if clen == 3 && fc == 65 {
                     cid = 0;
                   }
-                }
                 if clen == 4 {
                     if fc == 65 {
                         cid = 1;
                       }
-                    }
                     if fc == 66 {
                         cid = 2;
                       }
-                    }
                     if fc == 67 {
                         cid = 3;
                       }
-                    }
                     if fc == 69 {
                         cid = 5;
                       }
-                    }
                     if fc == 77 {
                         cid = 6;
                       }
-                    }
                     if fc == 83 {
                         cid = 9;
                       }
-                    }
                   }
-                }
                 if clen == 5 && fc == 81 {
                     cid = 7;
                   }
-                }
                 if clen == 6 {
                     if fc == 83 {
                         cid = 8;
                       }
-                    }
                     if fc == 87 {
                         cid = 11;
                       }
-                    }
                   }
-                }
                 if cid >= 0 {
                     total += 1;
                     let b: i64 = cid * 6;
@@ -140,28 +117,20 @@ stack->main() {
                         agg[b + 1] += 1;
                         agg[b + 5] += nl - pos;
                       }
-                    }
                     if llen == 4 && text.byte_at(ls) == 87 && text.byte_at(ls + 1) == 65 && text.byte_at(ls + 2) == 82 && text.byte_at(ls + 3) == 78 {
                         agg[b + 2] += 1;
                       }
-                    }
                     if llen == 4 && text.byte_at(ls) == 73 && text.byte_at(ls + 1) == 78 && text.byte_at(ls + 2) == 70 && text.byte_at(ls + 3) == 79 {
                         agg[b + 3] += 1;
                       }
-                    }
                     if llen == 5 && text.byte_at(ls) == 68 && text.byte_at(ls + 1) == 69 && text.byte_at(ls + 2) == 66 && text.byte_at(ls + 3) == 85 && text.byte_at(ls + 4) == 71 {
                         agg[b + 4] += 1;
                       }
-                    }
                   }
-                }
               }
-            }
           }
-        }
         pos = nl + 1;
       }
-    }
     let mut report := "{\"total\":" + itoa(total) + ",\"components\":[";
     let mut printed: i64 = 0;
     let mut used: [bool] = [];
@@ -170,7 +139,6 @@ stack->main() {
         used.push(false);
         u += 1;
       }
-    }
     while printed < 10 {
         let mut best: i64 = -1;
         let mut i: i64 = 0;
@@ -178,23 +146,18 @@ stack->main() {
             if agg[i * 6] > 0 && !used[i] && (best < 0 || agg[i * 6] > agg[best * 6] || (agg[i * 6] == agg[best * 6] && comp_names[i] < comp_names[best])) {
                 best = i;
               }
-            }
             i += 1;
           }
-        }
         used[best] = true;
         if printed > 0 {
             report += ",";
           }
-        }
         let bb: i64 = best * 6;
         report += "{\"comp\":\"" + comp_names[best] + "\",\"total\":" + itoa(agg[bb]) + ",\"error\":" + itoa(agg[bb + 1]) + ",\"warn\":" + itoa(agg[bb + 2]) + ",\"info\":" + itoa(agg[bb + 3]) + ",\"debug\":" + itoa(agg[bb + 4]) + ",\"error_bytes\":" + itoa(agg[bb + 5]) + "}";
         printed += 1;
       }
-    }
     report += "]}";
     prt_("{}", report);
     hash "sha256" of report as digest;
     prt_("sha256={}", digest);
   }
-}

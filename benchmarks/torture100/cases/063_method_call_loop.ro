@@ -3,18 +3,14 @@ rolang::import::<quickprt>
 class Counter {
     mut value: i64;
   }
-}
 build->class Counter {
     build-> inc(self) {
         self.value += 1;
       }
-    }
     build-> get(self) -> i64 {
         return self.value;
       }
-    }
   }
-}
 
 stack->main() {
     let c := Counter(0);
@@ -23,7 +19,5 @@ stack->main() {
         c.inc();
         s += c.get();
       }
-    }
     prt_("s={}", s);
-}
 }

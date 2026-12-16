@@ -1,10 +1,12 @@
 # RoLang Language Specification
 
-**Version 1.11.0** — this document is the definition of the language.
+**Version 1.12.0** — this document is the definition of the language.
 The syntax frozen here is the 1.0 series syntax: changing it requires
 updating this file, the tests, and the examples together.
 
-The 1.11.0 line adds the `polyglot` import (§10.37) — cross-language
+The 1.12.0 line changes block closes from `}}` pairs to a single `}`
+(like C, Rust and Go); pair-closed sources are still accepted.
+The 1.11.0 line earlier added the `polyglot` import (§10.37) — cross-language
 calls into code-mod snippets with JSON in/out, a shared data store
 foreign code can read and write, unified `error[state]` reporting,
 trace, and managed builds — taking the language to twenty-nine
@@ -61,9 +63,9 @@ function     := ["pub"] "build->" name "(" params ")" ["->" type] block
               | "stack->main" "(" ")" ["->" type] block
 params       := [ param { "," param } [","] ]
 param        := ["mut"] name ":" type
-class_decl   := ["pub"] "class" name "{" { field } "}}"
+class_decl   := ["pub"] "class" name "{" { field } "}"
 field        := ["mut"] name ":" type ";"
-build_class_block  := "build->class" name "{" { method } "}}"
+build_class_block  := "build->class" name "{" { method } "}"
 method       := "build->" name "(" method_params ")" ["->" type] block
 method_params:= [ ["mut"] "self" [":" type] ] [ "," params ]
 statement    := block
@@ -84,7 +86,7 @@ range_for    := name "in" expr (".." | "..=") expr block
 each_for     := name "in" expr block            (* array or string *)
 c_for        := [simple_stmt ";"] [expr] ";" [simple_stmt] block
 target       := expr "." name                            (* a field *)
-block        := "{" { statement } "}}"
+block        := "{" { statement } "}"
 expr         := or_expr
 or_expr      := and_expr { "||" and_expr }
 and_expr     := bitor_expr { "&&" bitor_expr }
@@ -112,21 +114,24 @@ type         := scalar_type | class_name | "[" type "]"
 ```
 
 Amended by later sections (normative there): generic parameter lists
-with optional bounds `build-> f<T: B>(...)`, `class Box<T> { ... }}`,
-`enum Option<T> { ... }}`, `interface Getter<T> { ... }}`, generic
+with optional bounds `build-> f<T: B>(...)`, `class Box<T> { ... }`,
+`enum Option<T> { ... }`, `interface Getter<T> { ... }`, generic
 methods `build-> m<T>(...)` (§6c); lambda literals
-`|x: T| [-> R] { ... }}` and generic lambdas
-`|<T>|x: T| [-> R] { ... }}`, postfix invoke
+`|x: T| [-> R] { ... }` and generic lambdas
+`|<T>|x: T| [-> R] { ... }`, postfix invoke
 `expr(args)` on closure values, and `Enum<T>::Variant` construction
-(§6b, §6c); `interface I { build-> m(...) -> T; ... }}` and
+(§6b, §6c); `interface I { build-> m(...) -> T; ... }` and
 `class B : A, I` lineage (§6a); `consultate::(expr) { Variant => {
-... }} _ => { ... }} }}` statements (§7a). `postfix` also includes
+... } _ => { ... } }` statements (§7a). `postfix` also includes
 slices `x[a..b]` (§7) and the `?` Result postfix (§10.2).
 
 Notes: braces are required for `if`/`while`/`for` bodies; conditions
 need no parentheses. Semicolons terminate simple statements (C-style).
-Every block closes with **two** closing braces (`}}`); the single
-exceptions are ex_lang brace paths (`{./file.py}`), which keep one.
+Every block closes with **one** closing brace (`}`), like C, Rust and
+Go. Sources written in the pre-1.12 style (every block closed with a
+pair, `}}`) are still accepted: the parser tries the current syntax
+first and falls back to the legacy pair form per file. The formatter
+always emits the single-brace form.
 Precedence (low→high): `||`, `&&`, `|`, `^`, `&`, `== !=`,
 `< <= > >=`, `<< >>`, `+ -`, `* / %`, unary, postfix `.`.
 Compound assignment operators are `+= -= *= /= %= &= |= ^=` (there
@@ -229,9 +234,9 @@ are compile errors; non-numeric arguments are `error[type]`
 
 ## 5. Functions and the entry point
 
-- `build-> name(p: T, ...) -> R { ... }}` defines a function.
+- `build-> name(p: T, ...) -> R { ... }` defines a function.
   Without `-> R` the function returns `void`.
-- `stack->main() { ... }}` is the **only** entry point (`stack->` with
+- `stack->main() { ... }` is the **only** entry point (`stack->` with
   any other name, and `build->main`, are errors). `main` takes no
   arguments. If it declares `-> i64`, its return value (mod 256)
   becomes the process exit code.
@@ -245,10 +250,10 @@ are compile errors; non-numeric arguments are `error[type]`
 ## 6. Classes and build->class
 
 ```ro
-class Point { x: i64; y: i64; }}            // fields (data)
+class Point { x: i64; y: i64; }            // fields (data)
 build->class Point { build-> dist2(self) -> i64 {  // methods (behavior)
         return self.x * self.x + self.y * self.y;
-      }} }}
+      } }
 ```
 
 - A `class` block declares fields only: `[mut] name: type;`.
@@ -297,7 +302,7 @@ build->class Point { build-> dist2(self) -> i64 {  // methods (behavior)
   and `push`/`pop` require the **root variable** of the access
   chain to be mutable (`let mut xs` or `xs := ...`); assigning to an
   element of an immutable array variable is a compile error.
-- `for x in xs { ... }}` iterates an array's elements (or a string's
+- `for x in xs { ... }` iterates an array's elements (or a string's
   characters); the loop variable is immutable and typed as the
   element type.
 - **Strings** are UTF-8 byte sequences (0.8) indexed by
@@ -336,18 +341,17 @@ build->class Point { build-> dist2(self) -> i64 {  // methods (behavior)
 ## 6a. Inheritance and interfaces (1.0, B8)
 
 ```ro
-class Animal { name: string; mut legs: i64; }}
-build->class Animal { build-> describe(self) -> string { return self.name + " has legs"; }} }}
+class Animal { name: string; mut legs: i64; }
+build->class Animal { build-> describe(self) -> string { return self.name + " has legs"; } }
 
-class Dog: Animal { good: bool; }}  // subclass: inherits fields + methods
+class Dog: Animal { good: bool; }  // subclass: inherits fields + methods
 build->class Dog {
-    build-> describe(self) -> string { return super.describe() + " (good dog)"; }}
+    build-> describe(self) -> string { return super.describe() + " (good dog)"; }
   }
-}
 
-interface Speaker { build-> speak(self) -> string; }}
-class Cat: Animal, Speaker { indoor: bool; }}
-build->class Cat { build-> speak(self) -> string { return "meow"; }} }}
+interface Speaker { build-> speak(self) -> string; }
+class Cat: Animal, Speaker { indoor: bool; }
+build->class Cat { build-> speak(self) -> string { return "meow"; } }
 ```
 
 - `class B : A` — B has A's fields first (constructor order), then
@@ -355,7 +359,7 @@ build->class Cat { build-> speak(self) -> string { return "meow"; }} }}
   definition wins, even through an `A`-typed variable.
   `super.m()` / `super.field` start lookup at the parent of the
   defining class (the class whose `build->class` block contains the code).
-- `interface I { build-> m(self, ...) -> T; ... }}` declares
+- `interface I { build-> m(self, ...) -> T; ... }` declares
   signatures only. `class C : A, I` (parent optional) must implement
   every interface method with a matching signature — checked
   statically. Interface-typed parameters dispatch virtually.
@@ -370,9 +374,9 @@ build->class Cat { build-> speak(self) -> string { return "meow"; }} }}
 
 ```ro
 let base := 10;
-let add := |x: i64| -> i64 { return x + base; }};  // capture-by-value
-let fs: [(i64) -> i64] = [add, |x: i64| -> i64 { return x * 2; }}];
-build-> apply(f: (i64) -> i64, x: i64) -> i64 { return f(x); }}
+let add := |x: i64| -> i64 { return x + base; };  // capture-by-value
+let fs: [(i64) -> i64] = [add, |x: i64| -> i64 { return x * 2; }];
+build-> apply(f: (i64) -> i64, x: i64) -> i64 { return f(x); }
 ```
 
 - Lambda literals `|name: T, ...| [-> R] { body }` (`||` for zero
@@ -404,9 +408,9 @@ build-> apply(f: (i64) -> i64, x: i64) -> i64 { return f(x); }}
   closure captures itself. Recursion also works through named
   functions: a plain function name used as a value lifts to a
   closure (`let f := fib;`), and named functions recurse normally.
-- Lambda parameter types may be omitted (`|x| { ... }}`) when an
+- Lambda parameter types may be omitted (`|x| { ... }`) when an
   expected function type is available from a typed declaration,
-  assignment, or return (`let f: (i64) -> i64 = |x| { ... }};`);
+  assignment, or return (`let f: (i64) -> i64 = |x| { ... };`);
   otherwise a type is required for every parameter.
 - Closures support `==`/`!=` by identity, are truthy, and print as
   `<closure>`. Deferred closure calls capture the callee and
@@ -415,25 +419,25 @@ build-> apply(f: (i64) -> i64, x: i64) -> i64 { return f(x); }}
 ## 6c. Generics (1.0, B10)
 
 ```ro
-build-> first<T>(xs: [T]) -> T { return xs[0]; }}
-class Box<T> { mut value: T; }}
-build->class Box { build-> get(self) -> T { return self.value; }} }}
-enum Option<T> { Some(T), None }}
+build-> first<T>(xs: [T]) -> T { return xs[0]; }
+class Box<T> { mut value: T; }
+build->class Box { build-> get(self) -> T { return self.value; } }
+enum Option<T> { Some(T), None }
 ```
 
 - Generic functions (`build-> f<T, U>(...)`), generic methods
   (`build-> m<T>(...)`, called `obj.m<i64>(...)` or inferred),
-  classes (`class Box<T> { ... }}`, including `build->class` methods and
+  classes (`class Box<T> { ... }`, including `build->class` methods and
   generic superclasses `class Fancy<T> : Box<T>`), enums
-  (`enum Option<T> { Some(T), None }}`), and interfaces
-  (`interface Getter<T> { ... }}`, implemented as
+  (`enum Option<T> { Some(T), None }`), and interfaces
+  (`interface Getter<T> { ... }`, implemented as
   `class Box<T> : Getter<T>`; values typed `Getter<i64>` dispatch to
   the object's implementation) take type parameters (uppercase
   identifiers). Type arguments are written in type position:
   `Box<i64>`, `[Box<T>]`, `fn(T) -> T`, `Result[T, parse]`.
 - Bounds: a parameter may carry `: Bound`, where Bound is a type
   (usually an interface application): `build-> f<T: Getter<i64>>(...)`,
-  `class Hold<T: Getter<i64>> { ... }}`, `enum Maybe<T: Getter<i64>>`,
+  `class Hold<T: Getter<i64>> { ... }`, `enum Maybe<T: Getter<i64>>`,
   `interface Wrap<T: Getter<i64>>`, generic methods and lambdas
   likewise. Bounds are checked at each instantiation: the type
   argument must equal the bound or be a class subtype of it
@@ -453,15 +457,15 @@ enum Option<T> { Some(T), None }}
   `[i64]` instantiations). Explicit type arguments must match the
   declared count. Generic values print with their instantiation
   (`Box<i64>{value: 42}`, `Option<i64>::Some(1)`).
-- Generic lambdas (B10+): `|<T>|x: T| -> T { ... }}` declares its own
+- Generic lambdas (B10+): `|<T>|x: T| -> T { ... }` declares its own
   parameters (bounds allowed; the separator bar after `<...>` may be
   omitted, and `|<T>||` is the zero-parameter form). A lambda inside
   a generic function, method, or class may also use the enclosing
   parameters in its signature (`|x: T|`) and captures. Generic
   lambdas are monomorphized from an expected function type
-  (`let f: (i64) -> i64 = |<T>|x: T| -> T { ... }};`, assignment, or
-  return), from a direct call (`(|<T>|x: T| -> T { ... }})(42)`), or
-  per call when stored untyped: `let f := |<T>|x: T| -> T { ... }};`
+  (`let f: (i64) -> i64 = |<T>|x: T| -> T { ... };`, assignment, or
+  return), from a direct call (`(|<T>|x: T| -> T { ... })(42)`), or
+  per call when stored untyped: `let f := |<T>|x: T| -> T { ... };`
   keeps the template and each call (`f(42)`, `f("hi")`,
   `f<i64>(7)`) instantiates a clone from the argument types (in
   compiled code via per-instantiation dispatchers). Passing or
@@ -478,27 +482,25 @@ enum Option<T> { Some(T), None }}
 ## 7a. Enums and `consultate::` (1.0, B7)
 
 ```ro
-enum Status { Operational, Warning, Offline }}
-enum Event { Hit(i64), Miss, Respawn(string) }}
+enum Status { Operational, Warning, Offline }
+enum Event { Hit(i64), Miss, Respawn(string) }
 
 let st := Status::Warning;
 consultate::(st) {
-    Status::Operational => { prt_("ok"); }}
-    Status::Warning => { prt_("warn"); }}
-    Status::Offline => { prt_("down"); }}
+    Status::Operational => { prt_("ok"); }
+    Status::Warning => { prt_("warn"); }
+    Status::Offline => { prt_("down"); }
   }
-}
 consultate::(ev) {
-    Event::Hit(n) => { prt_("hit {}", n); }}  // payload bindings
-    _ => { prt_("other"); }}                  // wildcard
+    Event::Hit(n) => { prt_("hit {}", n); }  // payload bindings
+    _ => { prt_("other"); }                  // wildcard
   }
-}
 ```
 
 - Variants are unit (`Warning`) or payload-carrying
   (`Hit(i64)`, multiple fields allowed). Construction is
   `Enum::Variant` / `Enum::Variant(args...)`, type-checked.
-- `consultate::(expr) { arms }}` dispatches on the variant; arm
+- `consultate::(expr) { arms }` dispatches on the variant; arm
   patterns are `Enum::Variant`, bare `Variant`, or `_`, with
   optional `(binding, ...)` payload destructuring (immutable
   bindings). Patterns execute first-match-wins.
@@ -513,11 +515,11 @@ consultate::(ev) {
 `if`/`else if`/`else`, `while`, and three `for` forms: Rust ranges
 (`for i in 0..10`, `0..=10` inclusive; bounds are evaluated once and
 must be integers), C/Go three-part (`for init; cond; post`), and
-Go condition-only (`for cond { ... }}`). `break`/`continue` are only
+Go condition-only (`for cond { ... }`). `break`/`continue` are only
 valid inside loops (compile error otherwise). `break`/`continue`
 outside a loop, and `return` at top level, are compile errors.
 
-- `match expr { pattern => { ... }}` dispatches on the value of
+- `match expr { pattern => { ... }` dispatches on the value of
   `expr` (evaluated once). A literal pattern (integer, float,
   string, char, bool) matches when it compares equal with `==`;
   a bare identifier pattern binds the whole value to that name
@@ -661,7 +663,7 @@ rolang::import::<linux>
 ex_cmd = ["ls", "-l"];                   // run a command (argv array)
 let rc := ex_cmd(["false"]);             // -> i64 exit code (1)
 ex_lang({./scripts/hello.py});           // run a code file (by extension)
-ex_lang = [{./main.go}}];                // array form
+ex_lang = [{./main.go}];                // array form
 ex_lang ={./run.sh};                     // bare-brace form
 ex_cmd_&_lang = ["ls", "{./hello.py}"];  // command(s), then file(s), in order
 ```
@@ -734,11 +736,8 @@ cli "deploy" about "ship things" {
         if force {
             prt_("push {} to {}", target, env);
           }
-        }
       }
-    }
   }
-}
 ```
 
 - `flag "name"` is a boolean (`--name`, default false);
@@ -772,13 +771,10 @@ window "Counter" about "a tiny greeter" {
     button "Greet" {
         greeting = "Hello, " + name + "!";
       }
-    }
     button "Quit" {
         close;
       }
-    }
   }
-}
 ```
 
 Widgets (top to bottom, in declaration order):
@@ -824,14 +820,12 @@ set_client("127.0.0.1:9000") {
     receive as reply;
     close;
   }
-}
 set_server("127.0.0.1:9000") {
     accept;
     receive as msg;
     send "pong";
     close;
   }
-}
 ```
 
 - The address may be any `string` expression, evaluated on block
@@ -893,7 +887,6 @@ esp32 {
     set analog pin 34 to 2048;
     read analog pin 34 as raw;
   }
-}
 ```
 
 Device operations (inside `esp32 { ... }` only):
@@ -1123,7 +1116,6 @@ build-> code_editor() -> code {
     }
     end_code();
   }
-}
 let src: code = code_editor();   // runs the Python, returns its source
 ```
 
@@ -1142,8 +1134,8 @@ the file). Compile failures are `error[state]`
 `could not compile <lang> code`; a nonzero foreign exit is
 `error[state]` `<lang> code exited with <n>` (both exit 10).
 The foreign block's own braces are balanced as written; the
-closing brace of `start_coding { }` is a single `}` (the one
-place the `}}` pair does not apply), and Python indentation is
+closing brace of `start_coding { }` is a single `}` (as
+elsewhere in the language now), and Python indentation is
 recovered by dedent.
 
 ### 10.17 Hashit — hashlib in English
@@ -1384,7 +1376,6 @@ flipper {
     analyze access control as acrep;
     transmission count as txs;
   }
-}
 ```
 
 Flipper One (Linux computer and networking):
@@ -1458,7 +1449,6 @@ flipper one {
     play media "show.mp4" on plex as prep2;
     measure power consumption as watts;         // power monitoring
   }
-}
 ```
 
 Both blocks also share: BLE (`scan for bluetooth devices`,
@@ -1494,7 +1484,6 @@ stack->main() {
     let bt: bool = name_and_start_blues("My Blues").create_password("1234");
     prt_("{} {} {}", open_ok, secured, bt);
   }
-}
 ```
 
 - `name_and_start_wifi(name) -> bool` — delete any previous
@@ -1690,7 +1679,6 @@ stack->main() {
     // ... the whole program body ...
     end_catch(main);
   }
-}
 ```
 
 Placement is strict and checked: `catch_error(main);` must be the
@@ -1811,14 +1799,12 @@ build-> get_user() -> void {
     let id = request_param("id");
     reply_json(200, json { "id": id, "name": "user-" + id });
   }
-}
 stack->main() {
     let app = create_backend();
     on_get(app, "/users/:id", get_user);
     add_health_check(app);
     listen_on(app, 8080);
   }
-}
 ```
 
 - `create_backend() -> i64` — a new empty server (its handle).
@@ -1912,21 +1898,18 @@ build-> html() -> code {
     }
     end_code();
   }
-}
 build-> css() -> code {
     start_coding("css") {
         #title { color: #e07a2f; }
     }
     end_code();
   }
-}
 build-> javascript() -> code {
     start_coding("javascript") {
         document.getElementById("btn").onclick = () => { };
     }
     end_code();
   }
-}
 stack->main() {
     let page_html := html();
     let page_css := css();
@@ -1934,7 +1917,6 @@ stack->main() {
     let page := build_web_page(page_html, page_css, page_js);
     prt_("{}", page);
   }
-}
 ```
 
 Binding rules (identical in the interpreter and compiled binaries):
@@ -1986,7 +1968,7 @@ stack->main() {
     map_string{"nmap", "-A", "192.168.1.1"};
     nmap = map_string;
     prt_("{}", nmap.output);
-}}
+}
 ```
 
 - `map_string{<expr>, ...}` — a `map` value flagged as a command
@@ -2494,7 +2476,6 @@ stack->main() {
     ...                      // protection on, for the whole program
     no_ninja();              // optional: wipe the key, protection off
   }
-}
 ```
 
 - `go_ninja()` / `go_ninja(passphrase)` — direct statements of
@@ -2581,7 +2562,6 @@ build-> adder() -> code {
     }
     end_code();
   }
-}
 let r := polyglot_call("python", adder(), "{\"a\": 20, \"b\": 22}");
 if r.ok { prt_("sum={}", r.value); }   // sum={"sum": 42}
 ```
@@ -2710,7 +2690,7 @@ by total allocations. Known limitations: (1) reference **cycles**
 self-recursive let-lambdas whose environment captures
 themselves) are not collected and leak until exit; (2) in
 compiled code, a few nested temporaries still leak until exit
-(fresh values consumed only for truthiness, e.g. `if f() { }}`).
+(fresh values consumed only for truthiness, e.g. `if f() { }`).
 Strings, enums, and `Result`s are otherwise fully
 reference counted in both engines: compiled strings are
 refcounted boxes (literals are interned immortals), payloads
@@ -2753,7 +2733,7 @@ convert both operands to the promoted type before comparing
 token-stream formatter — 4 spaces per brace level, block closings in the
 close-pair staircase (the first `}` sits two spaces deeper than the
 second, each on its own line; one-line blocks such as
-`build-> get(self) { return self.x; }}` stay intact), normalized
+`build-> get(self) { return self.x; }` stay intact), normalized
 spacing around operators/commas/colons (generic `Box<T>` and
 `build->`/`stack->` kept tight, lambda bars tight inside), trailing
 `//` comments aligned within consecutive-line groups, blank runs

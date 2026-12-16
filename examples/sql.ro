@@ -13,18 +13,14 @@ stack->main() {
     select name, age from users where age > 21 order by age {
         prt_("row {} {}", name, age);
       }
-    }
     update users set age = 37 where id = 1;
     select age from users where name = "Ada" {
         prt_("ada age={}", age);
       }
-    }
     delete from users where age < 18;
     select count(*) as n from users {
         prt_("count={}", n);
       }
-    }
     close_database;
     prt_("done");
   }
-}

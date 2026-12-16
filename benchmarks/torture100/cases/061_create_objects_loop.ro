@@ -4,14 +4,11 @@ class P {
     x: i64;
     y: i64;
   }
-}
 build->class P {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
-    }
   }
-}
 
 stack->main() {
     let mut s: i64 = 0;
@@ -19,7 +16,5 @@ stack->main() {
         let p := P(i % 1000, i % 997);
         s += p.dist2();
       }
-    }
     prt_("s={}", s);
-}
 }

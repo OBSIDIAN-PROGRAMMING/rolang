@@ -11,17 +11,12 @@ stack->main() {
                 prime = false;
                 d = n;
               }
-            }
             d++;
           }
-        }
         if prime {
             cnt++;
             sum += n;
           }
-        }
       }
-    }
     prt_("cnt={} sum={}", cnt, sum);
-}
 }

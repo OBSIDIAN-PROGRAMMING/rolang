@@ -27,4 +27,3 @@ stack->main() {
     hash "blake2b" of "hello" as b2;
     prt_("blake2b={}", b2);
   }
-}

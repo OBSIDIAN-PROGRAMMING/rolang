@@ -20,4 +20,3 @@ stack->main() {
     prt_("{}hidden{}", style_hidden + "secret" + style_no_hidden, color_reset);
     prt_("{}blink{} / {}rapid{} / {}reverse{} / {}strike{} / {}double{}", style_blink, color_reset, style_blink_rapid, color_reset, style_reverse, color_reset, style_strikethrough, color_reset, style_double_underline + color_cyan, color_reset);
   }
-}

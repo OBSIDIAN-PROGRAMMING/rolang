@@ -1,23 +1,22 @@
 // closures.ro -- capture-by-value, mutable cells, recursive lambdas.
 // Run it with: rolang run examples/closures.ro
 rolang::import::<quickprt>
-build-> apply(f: (i64) -> i64, x: i64) -> i64 { return f(x); }}
-build-> twice(f: (i64) -> i64, x: i64) -> i64 { return f(f(x)); }}
+build-> apply(f: (i64) -> i64, x: i64) -> i64 { return f(x); }
+build-> twice(f: (i64) -> i64, x: i64) -> i64 { return f(f(x)); }
 stack->main() {
     let base := 10;
-    let add := |x: i64| -> i64 { return x + base; }};
+    let add := |x: i64| -> i64 { return x + base; };
     let mut cnt: i64 = 0;
-    let bump := || -> i64 { cnt += 1; return cnt; }};
+    let bump := || -> i64 { cnt += 1; return cnt; };
     prt_("bump={} {} {} outer={}", bump(), bump(), bump(), cnt);
     let fib := |n: i64| -> i64 {
-        if n < 2 { return n; }}
+        if n < 2 { return n; }
         return fib(n - 1) + fib(n - 2);
-      }};
+      };
     prt_("fib10={} add={} apply={} twice={}", fib(10), add(5), apply(add, 7), twice(add, 1));
-    let fns: [(i64) -> i64] = [add, |x: i64| -> i64 { return x * 3; }}];
+    let fns: [(i64) -> i64] = [add, |x: i64| -> i64 { return x * 3; }];
     prt_("fns={} {}", fns[0](1), fns[1](2));
     let snap_src := 100;
-    let get := || -> i64 { return snap_src; }};
+    let get := || -> i64 { return snap_src; };
     prt_("snap={}", get());
   }
-}

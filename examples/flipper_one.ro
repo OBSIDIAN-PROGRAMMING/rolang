@@ -134,7 +134,5 @@ stack->main() {
         list data files as one_files;
         prt_("stored={} files={}", saved_one, one_files);
       }
-    }
     prt_("flipper one tour done");
   }
-}

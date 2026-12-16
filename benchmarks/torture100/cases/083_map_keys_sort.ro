@@ -6,9 +6,7 @@ stack->main() {
     for i in 0..20000 {
         map_put(m, sprint("k{:05}", i), i);
       }
-    }
     let keys := map_keys(m);
     keys.sort();
     prt_("len={} joinedlen={} first={} last={}", keys.len, keys.join(",").len, keys[0], keys[keys.len - 1]);
-}
 }

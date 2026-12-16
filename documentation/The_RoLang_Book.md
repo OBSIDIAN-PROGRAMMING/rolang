@@ -2,7 +2,7 @@
 
 ### Learn RoLang by running it: core syntax, twenty-nine imports, eight mods, and one very large program
 
-*RoLang 1.11.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
+*RoLang 1.12.0 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
 ![RoLang at a glance: core, imports, mods](images/language-map.svg)
 
@@ -30,7 +30,7 @@ is one `rolang run` away.
 ```sh
 make -C ~/Projects/rolang        # builds ./rolang (single C11 file, src/rolang.c)
 make -C ~/Projects/rolang install # installs ~/.local/bin/rolang
-rolang --version                 # rolang 1.11.0
+rolang --version                 # rolang 1.12.0
 ```
 
 ---
@@ -54,7 +54,6 @@ stack->main() {
     prt_("answer in hex = {:#x}", 255);
     prt_("padded = {:05}", 42);
   }
-}
 ```
 
 Run it — interpreted, checked, compiled, formatted:
@@ -108,11 +107,9 @@ return type (omit it for `void`, written with no return type):
 build-> square(x: i64) -> i64 {
     return x * x;
   }
-}
 build-> greet(name: string) {          // no return type = void
     prt_("hello, {}", name);
   }
-}
 ```
 
 Try it: `examples/fib.ro` (recursion), `examples/control.ro`
@@ -155,9 +152,7 @@ strings repeat with `s.repeat(n)`.
 ```ro
 for j := 0; j < 20; j++ {        // C-style loop
     if j == 3 { continue; }
-    }
     if j == 7 { break; }
-    }
   }
 while n > 0 { prt_("while {}", n); n--; }
 for i in 0..10 { ... }           // ranges (0..10, 0..=9, a..b)
@@ -234,18 +229,14 @@ class Point {
     x: i64;
     y: i64;
   }
-}
 class Counter {
     mut value: i64;  // a `mut` field can be assigned later
   }
-}
 build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
-    }
   }
-}
 let p := Point(3, 4);
 prt_("dist2={}", p.dist2());
 ```
@@ -260,16 +251,13 @@ Construction is `Point(3, 4)` or `Point.new(3, 4)`. See
 
 ```ro
 enum Status { Operational, Warning, Offline }
-}
 enum Event { Hit(i64), Miss, Respawn(string) }
-}
 let ev := Event::Hit(42);
 consultate::(ev) {
-    Event::Hit(n) => { prt_("hit {}", n); }}
-    Event::Miss => { prt_("miss"); }}
-    Event::Respawn(at) => { prt_("respawn {}", at); }}
+    Event::Hit(n) => { prt_("hit {}", n); }
+    Event::Miss => { prt_("miss"); }
+    Event::Respawn(at) => { prt_("respawn {}", at); }
   }
-}
 ```
 
 `consultate::` is exhaustive: forgetting a variant is a compile
@@ -280,13 +268,13 @@ error unless you add a `_` arm. Payloads bind in the arm.
 
 ```ro
 let base := 10;
-let add := |x: i64| -> i64 { return x + base; }};
+let add := |x: i64| -> i64 { return x + base; };
 let mut cnt: i64 = 0;
-let bump := || -> i64 { cnt += 1; return cnt; }};   // mutable capture cell
+let bump := || -> i64 { cnt += 1; return cnt; };   // mutable capture cell
 let fib := |n: i64| -> i64 {
-    if n < 2 { return n; }}
+    if n < 2 { return n; }
     return fib(n - 1) + fib(n - 2);
-  }};
+  };
 prt_("{} {} {}", add(5), bump(), fib(10));
 ```
 
@@ -299,13 +287,10 @@ stay in sync). Function types are written `(i64) -> i64`.
 
 ```ro
 interface Getter<T> { build-> get(self) -> T; }
-}
 class Box<T>: Getter<T> { mut value: T; }
-}
 enum Option<T> { Some(T), None }
-}
-build-> first<T>(xs: [T]) -> T { return xs[0]; }}
-build-> id<T>(x: T) -> T { return x; }}
+build-> first<T>(xs: [T]) -> T { return xs[0]; }
+build-> id<T>(x: T) -> T { return x; }
 let b := Box(42);
 let s: Box<string> = Box("hello");
 prt_("{} {} {}", b.get(), s.get(), first(["a", "b"]));
@@ -330,7 +315,6 @@ pub let mut counter: i64 = 0;
 pub build-> greeting(name: string) -> string {
     return "hello, " + name + "!";
   }
-}
 ```
 
 ```ro
@@ -340,7 +324,6 @@ stack->main() {
     prt_("greeting: {}", greeting("Ada"));
     prt_("counter now {}", counter);
   }
-}
 ```
 
 Private helpers and globals stay inside their file — using them
@@ -383,17 +366,13 @@ build-> double_it(s: string) -> Result[i64, parse] {
     let n := parse_i64(s)?;
     return ok(n * 2);
   }
-}
 stack->main() {
     let r := double_it("21");
     if r.ok { prt_("double={}", r.value); }
-    }
     let bad := double_it("xyz");
     if bad.ok { prt_("bad={}", bad.value); }
-    } else { eprt_parse("handled: {}", bad.message); }
-    }
+     else { eprt_parse("handled: {}", bad.message); }
   }
-}
 ```
 
 Exit codes are part of the language: `main` returning an error
@@ -511,7 +490,6 @@ rolang::import::<socket>
         send "pong";
         close;
       }
-    }
     // client side:
     set_client("127.0.0.1:19121") {
         connect;
@@ -519,7 +497,6 @@ rolang::import::<socket>
         receive as reply;
         close;
       }
-    }
     // append `udp` after the address for datagrams
     prt_("host={}", hostname());
 ```
@@ -544,14 +521,12 @@ rolang::import::<sql>
     select name, age from users where age > 21 order by age {
         prt_("row {} {}", name, age);
       }
-    }
     update users set age = 37 where id = 1;
     delete from users where age < 18;
     execute "create table r(a integer)";
     select count(*) as n from users {
         prt_("count={}", n);
       }
-    }
     close_database;
 ```
 
@@ -597,18 +572,14 @@ rolang::import::<CLI>
             if force {
                 prt_("FORCE push {} to {}", target, env);
               }
-            } else {
+             else {
                 prt_("push {} to {}", target, env);
               }
-            }
           }
-        }
         command "status" about "show status" {
             prt_("all systems go");
           }
-        }
       }
-    }
 ```
 
 Generated `--help`, usage errors exit 2, identical in both
@@ -626,13 +597,10 @@ rolang::import::<GUI>
         button "Greet" {
             greeting = "Hello, " + name + "!";
           }
-        }
         button "Quit" {
             close;
           }
-        }
       }
-    }
 ```
 
 With a display this opens a real window (X11 via dlopen). With
@@ -672,7 +640,6 @@ rolang::import::<thread/multiproc/asyncio>
 build-> square(x: i64) -> i64 {
     return x * x;
   }
-}
     start thread square(7) as tj;       // real thread
     start process square(9) as pj;      // forked child process
     start task square(11) as aj;        // async task
@@ -748,7 +715,6 @@ rolang::import::<quickprt>
 stack->main() {
     prt_("hotspot started={}", name_and_start_wifi("Home Net"));
   }
-}
 ```
 
 `name_and_start_wifi(name: str) -> bool` validates the name (1-32 bytes,
@@ -779,7 +745,6 @@ rolang::import::<quickprt>
 stack->main() {
     prt_("bluetooth started={}", name_and_start_blues("My Blues"));
   }
-}
 ```
 
 `name_and_start_blues(name: str) -> bool` validates the name (1-248 bytes),
@@ -1005,7 +970,6 @@ build-> adder() -> code {
     }
     end_code();
   }
-}
 let r := polyglot_call("python", adder(), "{\"a\": 20, \"b\": 22}");
 ```
 
@@ -1066,10 +1030,8 @@ rolang::mod::<esp32>
         every 1 milliseconds 2 times {
             prt_("tick");
           }
-        }
         deep sleep;
       }
-    }
 ```
 
 On this machine the device is simulated identically in both
@@ -1086,7 +1048,6 @@ let mut n: i64 = 0;
             pin 13 as output;
             serial begin 9600;
           }
-        }
         loop {
             led on pin 13;
             wait 1 milliseconds;
@@ -1098,11 +1059,8 @@ let mut n: i64 = 0;
             if n >= 2 {
                 deep sleep;
               }
-            }
           }
-        }
       }
-    }
 ```
 
 `setup` runs once, `loop` repeats until `deep sleep;`.
@@ -1128,7 +1086,6 @@ rolang::mod::<raspberrypi>
         bluetooth advertise "RoLangPi";
         deep sleep;
       }
-    }
 ```
 
 `examples/raspberrypi.ro`.
@@ -1153,7 +1110,6 @@ build-> python_snippet() -> code {
     }
     end_code();
   }
-}
     let src: code = python_snippet();
     start_coding("c") {
         #include <stdio.h>
@@ -1236,7 +1192,6 @@ rolang::mod::<flipper>
         analyze access control as acrep;
         transmission count as txs;
       }
-    }
 ```
 
 Flipper One is the Linux computer: terminal and SSH, writing
@@ -1321,7 +1276,6 @@ Plex playback, and power measurement:
         play media "show.mp4" on plex as prep2;
         measure power consumption as watts;
       }
-    }
 ```
 
 Zero-only operations in a `flipper one` block (and vice versa)
@@ -1362,26 +1316,22 @@ build-> html() -> code {
     }
     end_code();
   }
-}
 build-> css() -> code {
     start_coding("css") {
         #title { color: #e07a2f; }
     }
     end_code();
   }
-}
 build-> javascript() -> code {
     start_coding("javascript") {
         console.log("hello");
     }
     end_code();
   }
-}
 stack->main() {
     let page := build_web_page(html(), css(), javascript());
     prt_("{}", page);
   }
-}
 ```
 
 `build_web_page` binds the three: the CSS becomes a `<style>`
@@ -1410,7 +1360,6 @@ stack->main() {
     no_ninja();
     prt_("{}", ninja_on());
   }
-}
 ```
 
 `go_ninja(passphrase)` derives the key with PBKDF2; without an
@@ -1626,7 +1575,6 @@ stack->main() {
     ask "What did I say before?" as again;
     prt_("after forget: {}", again);
   }
-}
 ```
 </details>
 
@@ -1648,16 +1596,12 @@ stack->main() {
             ask question as reply;
             prt_("AI: {}", reply);
           }
-        }
         command "status" about "is the model reachable?" {
             status as s;
             prt_("ai={}", s);
           }
-        }
       }
-    }
   }
-}
 ```
 </details>
 
@@ -1680,15 +1624,11 @@ stack->main() {
             ask question as reply;
             answer = reply;
           }
-        }
         button "Quit" {
             close;
           }
-        }
       }
-    }
   }
-}
 ```
 </details>
 
@@ -1706,7 +1646,6 @@ stack->main() {
             pin 13 as output;
             serial begin 9600;
           }
-        }
         loop {
             led on pin 13;
             wait 1 milliseconds;
@@ -1719,14 +1658,10 @@ stack->main() {
             if n >= 2 {
                 deep sleep;
               }
-            }
           }
-        }
       }
-    }
     prt_("stopped {}", n);
   }
-}
 ```
 </details>
 
@@ -1742,15 +1677,12 @@ class Point {
     x: i64;
     y: i64;
   }
-}
 
 build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
-    }
   }
-}
 
 // typed array parameters: [i64] is "an array of i64", any length
 build-> sum(xs: [i64]) -> i64 {
@@ -1758,27 +1690,21 @@ build-> sum(xs: [i64]) -> i64 {
     for x in xs {
         total += x;
       }
-    }
     return total;
   }
-}
 
 build-> max(xs: [i64]) -> i64 {
     if xs.len == 0 {
         eprt_range? ("max of an empty array");  // exit code 5 if reached
       }
-    }
     let mut best: i64 = xs[0];
     for i in 1..xs.len {
         if xs[i] > best {
             best = xs[i];
           }
-        }
       }
-    }
     return best;
   }
-}
 
 stack->main() {
     // array literals + .len + printing whole arrays
@@ -1812,7 +1738,6 @@ stack->main() {
     for p in points {
         total2 += p.dist2();
       }
-    }
     prt_("sum of dist2 = {}", total2);
 
     // nested arrays
@@ -1827,13 +1752,10 @@ stack->main() {
         if ch == 'o' || ch == 'a' {
             vowels++;
           }
-        }
       }
-    }
     prt_("vowels in {} = {}", word, vowels);
     prt_("len() call form = {} / {}", scores.len(), word.len());
   }
-}
 ```
 </details>
 
@@ -1856,12 +1778,10 @@ build-> get_user() -> void {
     let greeting = request_query("greeting");
     reply_json(200, json { "id": id, "name": "user-" + id, "greeting": greeting });
   }
-}
 build-> echo() -> void {
     reply_header("Content-Type", "application/json");
     reply_text(201, request_body());
   }
-}
 stack->main() {
     let app = create_backend();
     on_get(app, "/users/:id", get_user);
@@ -1872,7 +1792,6 @@ stack->main() {
     serve_requests(app, 18080, 3);
     prt_("\nbackend handled 3 requests and stopped");
   }
-}
 ```
 </details>
 
@@ -1901,10 +1820,8 @@ build-> average(xs: [i64]) -> i64 {
     for x in xs {
         total += x;
       }
-    }
     return total / xs.len;
   }
-}
 
 stack->main() {
     catch_error(main);
@@ -1913,7 +1830,6 @@ stack->main() {
     prt_("checked clean, now running");
     end_catch(main);
   }
-}
 ```
 </details>
 
@@ -1931,33 +1847,27 @@ class Point {
     x: i64;
     y: i64;
   }
-}
 
 class Line {
     a: Point;  // a field whose type is another class
     b: Point;
   }
-}
 
 class Counter {
     mut value: i64;  // a `mut` field can be assigned later
   }
-}
 
 class BankAccount {
     mut balance: i64;
     owner: string;
   }
-}
 
 // --- the build->class block: methods only, `self` is the object ---
 build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
-    }
   }
-}
 
 build->class Line {
     build-> length2(self) -> i64 {
@@ -1965,37 +1875,28 @@ build->class Line {
         let dy: i64 = self.b.y - self.a.y;
         return dx * dx + dy * dy;
       }
-    }
   }
-}
 
 build->class Counter {
     build-> inc(self) {
         self.value += 1;  // mut field: fine through a plain `self`
       }
-    }
     build-> add(mut self, by: i64) {
         self.value += by;
       }
-    }
     build-> get(self) -> i64 {
         return self.value;
       }
-    }
   }
-}
 
 build->class BankAccount {
     build-> deposit(mut self, amount: i64) {
         self.balance += amount;
       }
-    }
     build-> balance_now(self) -> i64 {
         return self.balance;
       }
-    }
   }
-}
 
 stack->main() {
     // construction: ClassName(args) in field order, or ClassName.new(args)
@@ -2023,7 +1924,6 @@ stack->main() {
     acct.deposit(50);
     prt_("{} balance = {}", acct.owner, acct.balance_now());
   }
-}
 ```
 </details>
 
@@ -2046,20 +1946,15 @@ stack->main() {
             if force {
                 prt_("FORCE push {} to {}", target, env);
               }
-            } else {
+             else {
                 prt_("push {} to {}", target, env);
               }
-            }
           }
-        }
         command "status" about "show status" {
             prt_("all systems go");
           }
-        }
       }
-    }
   }
-}
 ```
 </details>
 
@@ -2069,26 +1964,25 @@ stack->main() {
 // closures.ro -- capture-by-value, mutable cells, recursive lambdas.
 // Run it with: rolang run examples/closures.ro
 rolang::import::<quickprt>
-build-> apply(f: (i64) -> i64, x: i64) -> i64 { return f(x); }}
-build-> twice(f: (i64) -> i64, x: i64) -> i64 { return f(f(x)); }}
+build-> apply(f: (i64) -> i64, x: i64) -> i64 { return f(x); }
+build-> twice(f: (i64) -> i64, x: i64) -> i64 { return f(f(x)); }
 stack->main() {
     let base := 10;
-    let add := |x: i64| -> i64 { return x + base; }};
+    let add := |x: i64| -> i64 { return x + base; };
     let mut cnt: i64 = 0;
-    let bump := || -> i64 { cnt += 1; return cnt; }};
+    let bump := || -> i64 { cnt += 1; return cnt; };
     prt_("bump={} {} {} outer={}", bump(), bump(), bump(), cnt);
     let fib := |n: i64| -> i64 {
-        if n < 2 { return n; }}
+        if n < 2 { return n; }
         return fib(n - 1) + fib(n - 2);
-      }};
+      };
     prt_("fib10={} add={} apply={} twice={}", fib(10), add(5), apply(add, 7), twice(add, 1));
-    let fns: [(i64) -> i64] = [add, |x: i64| -> i64 { return x * 3; }}];
+    let fns: [(i64) -> i64] = [add, |x: i64| -> i64 { return x * 3; }];
     prt_("fns={} {}", fns[0](1), fns[1](2));
     let snap_src := 100;
-    let get := || -> i64 { return snap_src; }};
+    let get := || -> i64 { return snap_src; };
     prt_("snap={}", get());
   }
-}
 ```
 </details>
 
@@ -2110,7 +2004,6 @@ build-> code_editor() -> code {
     }
     end_code();
   }
-}
 stack->main() {
     let src: code = code_editor();
     prt_("returned {} chars of source:", src.len);
@@ -2132,7 +2025,6 @@ stack->main() {
     }
     prt_("done");
   }
-}
 ```
 </details>
 
@@ -2155,37 +2047,34 @@ build-> pick() -> code {
             print("python says", 6 * 7)
         }
       }
-    } else if n == 1 {
+     else if n == 1 {
         start_coding("ruby") {
             puts "ruby says #{6 * 7}"
         }
       }
-    } else if n == 2 {
+     else if n == 2 {
         start_coding("lua") {
             print("lua says " .. 6 * 7)
         }
       }
-    } else if n == 3 {
+     else if n == 3 {
         start_coding("bash") {
             echo "bash says $((6 * 7))"
         }
       }
-    } else {
+     else {
         start_coding("awk") {
             BEGIN { print "awk says", 6 * 7 }
         }
       }
-    }
     end_code();
   }
-}
 
 stack->main() {
     let src := pick();
     prt_("--- the code that ran ---");
     prt_("{}", src);
   }
-}
 ```
 </details>
 
@@ -2214,7 +2103,6 @@ stack->main() {
     prt_("{}hidden{}", style_hidden + "secret" + style_no_hidden, color_reset);
     prt_("{}blink{} / {}rapid{} / {}reverse{} / {}strike{} / {}double{}", style_blink, color_reset, style_blink_rapid, color_reset, style_reverse, color_reset, style_strikethrough, color_reset, style_double_underline + color_cyan, color_reset);
   }
-}
 ```
 </details>
 
@@ -2237,46 +2125,37 @@ make barrier gate = 2;
 build-> square(x: i64) -> i64 {
     return x * x;
   }
-}
 build-> bump_locked(n: i64) -> i64 {
     for i in 0..n {
         lock guard;
         increase total by 1;
         unlock guard;
       }
-    }
     return 0;
   }
-}
 build-> producer(n: i64) -> i64 {
     for i in 0..n {
         put i into jobs;
       }
-    }
     return 0;
   }
-}
 build-> announce() -> i64 {
     signal ready;
     return 1;
   }
-}
 build-> take_perm() -> i64 {
     acquire permits;
     release permits;
     return 1;
   }
-}
 build-> meet() -> i64 {
     wait at barrier gate;
     return 1;
   }
-}
 build-> nap() -> i64 {
     sleep for 20 milliseconds;
     return 5;
   }
-}
 stack->main() {
     start thread square(7) as t1;
     result of t1 as a;
@@ -2322,7 +2201,6 @@ stack->main() {
     worker count as cpus;
     prt_("cpus positive={}", cpus > 0);
   }
-}
 ```
 </details>
 
@@ -2332,46 +2210,35 @@ stack->main() {
 // control.ro -- every loop form, break/continue, defer ordering, deep recursion.
 // Run it with: rolang run examples/control.ro
 rolang::import::<quickprt>
-build-> cleanup(tag: string) { prt_("cleanup {}", tag); }}
+build-> cleanup(tag: string) { prt_("cleanup {}", tag); }
 build-> early(n: i64) -> i64 {
     defer cleanup("early");
     if n > 0 { return 1; }
-    }
     return 2;
   }
-}
 build-> deep(n: i64) -> i64 {
     if n <= 0 { return 0; }
-    }
     return deep(n - 1) + 1;
   }
-}
 stack->main() {
     defer prt_("main defer B");
     defer prt_("main defer A");
     let mut total: i64 = 0;
     for j := 0; j < 20; j++ {
         if j == 3 { continue; }
-        }
         if j == 7 { break; }
-        }
         total += j;
       }
-    }
     prt_("cfor={}", total);
     let mut k: i64 = 0;
     for k < 3 { prt_("cond {}", k); k++; }
-    }
     let mut n: i64 = 3;
     while n > 0 { prt_("while {}", n); n--; }
-    }
     for i in 1..=3 { prt_("range {}", i); }
-    }
     prt_("early={} {} deep={}", early(1), early(0), deep(900));
     defer cleanup("last registered runs first");
     prt_("body done");
   }
-}
 ```
 </details>
 
@@ -2403,13 +2270,10 @@ stack->main() {
     prt_("math={:.2} {:.2} {:.2} {:.2} {} {} {}", sqrt(81.0), pow(2.0, 10.0), floor(3.7), ceil(3.2), abs(-7), min(4, 9), max(4, 9));
     prt_("bit-scale={}", 1_000_000 + 0x10 + 5);
     if 0 { prt_("zero-true"); }
-    } else { prt_("zero-falsy"); }
-    }
+     else { prt_("zero-falsy"); }
     if "" { prt_("empty-true"); }
-    } else { prt_("empty-falsy"); }
-    }
+     else { prt_("empty-falsy"); }
   }
-}
 ```
 </details>
 
@@ -2456,7 +2320,6 @@ stack->main() {
     save table by_region to "region_revenue.csv";
     prt_("wrote sales_by_region.svg, sales_dashboard.html and region_revenue.csv");
   }
-}
 ```
 </details>
 
@@ -2467,35 +2330,28 @@ stack->main() {
 // Run it with: rolang run examples/enums.ro
 rolang::import::<quickprt>
 enum Status { Operational, Warning, Offline }
-}
 enum Event { Hit(i64), Miss, Respawn(string) }
-}
 enum Shape { Circle(f64), Rect(f64, f64) }
-}
 stack->main() {
     let st := Status::Warning;
     let ev := Event::Hit(42);
     prt_("status={} ev={} eq={}", st, ev, Status::Warning == st);
     consultate::(ev) {
-        Event::Hit(n) => { prt_("hit {}", n); }}
-        Event::Miss => { prt_("miss"); }}
-        Event::Respawn(at) => { prt_("respawn {}", at); }}
+        Event::Hit(n) => { prt_("hit {}", n); }
+        Event::Miss => { prt_("miss"); }
+        Event::Respawn(at) => { prt_("respawn {}", at); }
       }
-    }
     let sh := Shape::Rect(3.0, 4.0);
     consultate::(sh) {
-        Shape::Circle(r) => { prt_("circle r={:.1}", r); }}
-        Shape::Rect(w, h) => { prt_("rect {}x{}", w, h); }}
+        Shape::Circle(r) => { prt_("circle r={:.1}", r); }
+        Shape::Rect(w, h) => { prt_("rect {}x{}", w, h); }
       }
-    }
     let st2 := Status::Operational;
     consultate::(st2) {
-        Status::Operational => { prt_("operational"); }}
-        _ => { prt_("other"); }}
+        Status::Operational => { prt_("operational"); }
+        _ => { prt_("other"); }
       }
-    }
   }
-}
 ```
 </details>
 
@@ -2518,23 +2374,18 @@ build-> load(name: string) -> string {
         eprt_file("no config name given, using defaults");  // warning only (no ?)
         return "defaults";
       }
-    }
     if name == "missing" {
         eprt_file? ("could not open '{}'", name);  // fatal: exits with code 2
       }
-    }
     return "loaded " + name;
   }
-}
 
 build-> divide(a: i64, b: i64) -> i64 {
     if b == 0 {
         eprt_divzero? ("cannot divide {} by {}", a, b);  // fatal: exits with code 3
       }
-    }
     return a / b;
   }
-}
 
 stack->main() {
     eprt_state("demo started (this warning does not stop the program)");
@@ -2545,12 +2396,10 @@ stack->main() {
     if hp < 0 {
         eprt_assert? ("hp must not be negative, got {}", hp);  // would exit with code 11
       }
-    }
 
     prt_("now loading the missing file...");
     prt_("result: {}", load("missing"));  // never prints: eprt_file? exits first (code 2)
   }
-}
 ```
 </details>
 
@@ -2566,20 +2415,16 @@ build-> double_it(s: string) -> Result[i64, parse] {
     let n := parse_i64(s)?;
     return ok(n * 2);
   }
-}
 stack->main() -> Result[i64, file] {
     eprt_file("warn: using defaults");
     eprt_state("state note (continues)");
     let r := double_it("21");
     if r.ok { prt_("double={}", r.value); }
-    }
     let bad := double_it("xyz");
     if bad.ok { prt_("bad={}", bad.value); }
-    } else { eprt_parse("handled: {} [kind={}]", bad.message, bad.kind); }
-    }
+     else { eprt_parse("handled: {} [kind={}]", bad.message, bad.kind); }
     let w := write_file("/tmp/opencode/bigtest_note.txt", "hello io\n");
     if w.ok { prt_("wrote exists={}", file_exists("/tmp/opencode/bigtest_note.txt")); }
-    }
     let content := read_file("/tmp/opencode/bigtest_note.txt")?;
     prt_("read='{}' len={}", content, content.len);
     prt("name? ");
@@ -2587,10 +2432,8 @@ stack->main() -> Result[i64, file] {
     prt_("got line='{}'", line);
     let f := parse_f64("2.5");
     if f.ok { prt_("f={:.1}", f.value); }
-    }
     return ok(0);
   }
-}
 ```
 </details>
 
@@ -2651,14 +2494,11 @@ stack->main() {
         every 1 milliseconds 2 times {
             prt_("tick");
           }
-        }
         deep sleep;
         prt_("unreachable");
       }
-    }
     prt_("done");
   }
-}
 ```
 </details>
 
@@ -2716,82 +2556,67 @@ class Point {
     x: i64;
     y: i64;
   }
-}
 
 build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
-    }
   }
-}
 
 class BankAccount {
     mut balance: i64;
     owner: string;
     history: [i64];  // a field typed as an array of i64
   }
-}
 
 build->class BankAccount {
     build-> deposit(mut self, amount: i64) {
         self.balance += amount;
         self.history.push(amount);
       }
-    }
     build-> withdraw(mut self, amount: i64) -> Result[bool, assert] {
         if amount > self.balance {
             return err_assert("insufficient funds");
           }
-        }
         self.balance -= amount;
         self.history.push(-amount);
         return ok(true);
       }
-    }
   }
-}
 
 // ---------- generics: interface, class, generic method, enum, bounds ----------
 interface Getter<T> {
     build-> get(self) -> T;
   }
-}
 
 class Box<T>: Getter<T> {
     mut value: T;
   }
-}
 
 build->class Box {
-    build-> get(self) -> T { return self.value; }}
-    build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
+    build-> get(self) -> T { return self.value; }
+    build-> wrap<U>(x: U) -> Box<U> { return Box(x); }
   }
-}
 
-enum Option<T> { Some(T), None }}
+enum Option<T> { Some(T), None }
 
-build-> unwrap_get<T, G: Getter<T>>(g: G) -> T { return g.get(); }}
+build-> unwrap_get<T, G: Getter<T>>(g: G) -> T { return g.get(); }
 
 // ---------- functions: build-> with typed params and -> return ----------
 build-> factorial(n: i64) -> i64 {
     if n <= 1 {
         return 1;
       }
-    }
     return n * factorial(n - 1);  // recursion
   }
-}
 
 build-> sum(xs: [i64]) -> i64 {
     let mut total: i64 = 0;
     for x in xs {
         total += x;
       }
-    }
     return total;
   }
-}
 
 // ---------- Result helpers with `?` propagation ----------
 build-> parse_positive(s: string) -> Result[i64, parse] {
@@ -2799,10 +2624,8 @@ build-> parse_positive(s: string) -> Result[i64, parse] {
     if n < 0 {
         return err_parse("negative number");
       }
-    }
     return ok(n);
   }
-}
 
 build-> load_score(path: string) -> Result[i64, file] {
     let content := read_file(path)?;
@@ -2810,20 +2633,16 @@ build-> load_score(path: string) -> Result[i64, file] {
     if parsed.ok {
         return ok(parsed.value);
       }
-    }
     return err_file(parsed.message);
   }
-}
 
 build-> load_score_wrap(path: string) -> Result[i64, file] {
     let r := load_score(path);  // inspect manually instead of ?
     if r.ok {
         return ok(r.value);
       }
-    }
     return r;
   }
-}
 
 // ---------- CLI + GUI demos (defined, not called here) ----------
 // Runnable versions live in examples/cli.ro and examples/gui.ro. They
@@ -2834,22 +2653,16 @@ build-> cli_demo() {
         command "go" about "say go" {
             prt_("go!");
           }
-        }
       }
-    }
   }
-}
 build-> gui_demo() {
     window "Demo" {
         label "Demo window" as note
         button "Close" {
             close;
           }
-        }
       }
-    }
   }
-}
 
 // Socket demo (defined, not called: runnable version is socket.ro).
 build-> sock_demo() {
@@ -2860,9 +2673,7 @@ build-> sock_demo() {
         prt_("reply: {}", reply);
         close;
       }
-    }
   }
-}
 
 // Socket probe/scan/ask demo (defined, not called: runnable versions
 // are socket.ro and the socket tour cases in tests/run_ten_each.py).
@@ -2877,9 +2688,7 @@ build-> socket_probe_demo() {
         prt_("peer={} reply={}", peer_open, reply);
         close;
       }
-    }
   }
-}
 
 // Request demo (defined, not called: runnable version is request.ro).
 build-> request_demo() {
@@ -2892,7 +2701,6 @@ build-> request_demo() {
     request post "https://api.example.com/users" with json "{\"name\": \"Ada\"}" as created;
     prt_("created={}", created.status_code);
   }
-}
 
 // Netty demo (defined, not called: runnable version is netty.ro).
 build-> netty_demo() {
@@ -2903,7 +2711,6 @@ build-> netty_demo() {
     netty in subnet "10.1.2.3" inside "10.0.0.0/8" as yes;
     prt_("stmt {} {}", addrs.len, yes);
   }
-}
 
 // ESP32 demo (defined, not called: runnable version is esp32.ro).
 build-> esp_demo() {
@@ -2915,9 +2722,7 @@ build-> esp_demo() {
         prt_("analog={}", raw);
         deep sleep;
       }
-    }
   }
-}
 
 // Arduino + Raspberry Pi demos (defined, not called: see arduino.ro
 // and raspberrypi.ro for the runnable versions).
@@ -2926,25 +2731,19 @@ build-> arduino_demo() {
         setup {
             pin 13 as output;
           }
-        }
         loop {
             led on pin 13;
             deep sleep;
           }
-        }
       }
-    }
   }
-}
 build-> pi_demo() {
     raspberrypi {
         pin 17 as output;
         led on pin 17;
         deep sleep;
       }
-    }
   }
-}
 
 // Flipper demo (defined, not called: runnable version is
 // flipper_zero.ro / flipper_one.ro).
@@ -2957,9 +2756,7 @@ build-> flipper_demo() {
         scan for bluetooth devices as ble_devices;
         prt_("ble={}", ble_devices);
       }
-    }
   }
-}
 
 // Filesys demo (defined, not called: runnable version is filesys.ro).
 build-> filesys_demo() {
@@ -2970,7 +2767,6 @@ build-> filesys_demo() {
     read_text("/tmp/opencode/filesys_demo/demo.txt") as content;
     prt_("demo='{}'", content);
   }
-}
 
 // AI demo (defined, not called: runnable versions are ai.ro,
 // ai_cli.ro and ai_gui.ro).
@@ -2978,7 +2774,6 @@ build-> ai_demo() {
     ask "Say hello" as reply;
     prt_("AI: {}", reply);
   }
-}
 
 // Wi-Fi + Bluetooth demos (defined, not called: runnable version is
 // wifi_blues.ro).
@@ -2989,13 +2784,11 @@ build-> wifi_demo() {
     prt_("hotspot={}", start_wifi_hotspot("Home Net", "password123"));
     prt_("stopped={}", stop_wifi_hotspot());
   }
-}
 build-> blues_demo() {
     let bt := name_and_start_blues("My Blues").create_password("1234");
     prt_("bluetooth={} name={}", bt, bluetooth_name());
     prt_("discoverable={}", set_bluetooth_discoverable(true));
   }
-}
 
 // SQL demo (defined, not called: runnable version is sql.ro).
 build-> sql_demo() {
@@ -3005,10 +2798,8 @@ build-> sql_demo() {
     select text from notes {
         prt_("note: {}", text);
       }
-    }
     close_database;
   }
-}
 
 // Systemproc demo (defined, not called: runnable version is systemproc.ro).
 build-> sysproc_demo() {
@@ -3016,14 +2807,12 @@ build-> sysproc_demo() {
     processor count as cpus;
     prt_("{} on {} cores", p, cpus);
   }
-}
 
 // Hashit demo (defined, not called: runnable version is hashit.ro).
 build-> hash_demo() {
     hash "sha256" of "hello" as h;
     prt_("sha256={}", h);
   }
-}
 
 // JSON demo (defined, not called: runnable version is json.ro).
 build-> json_demo() {
@@ -3031,12 +2820,10 @@ build-> json_demo() {
     to json lit as text;
     prt_("json={}", text);
   }
-}
 // Concurrency demo (defined, not called: runnable version is concurrency.ro).
 build-> conc_square(x: i64) -> i64 {
     return x * x;
   }
-}
 build-> conc_demo() {
     start thread conc_square(3) as j;
     spawn conc_square(7) as t0;
@@ -3044,14 +2831,12 @@ build-> conc_demo() {
     result of t0 as sr;
     prt_("square={} spawn={}", r, sr);
   }
-}
 // Time demo (defined, not called: runnable version is time.ro).
 build-> time_demo() {
     parse time "%Y-%m-%d" from "2026-06-15" as t;
     year of t as y;
     prt_("year={}", y);
   }
-}
 
 // Code demo (defined, not called: runnable version is code.ro).
 build-> code_demo() -> code {
@@ -3060,7 +2845,6 @@ build-> code_demo() -> code {
     }
     end_code();
   }
-}
 
 // Web dev demo (defined, not called: runnable version is web_dev.ro).
 build-> web_demo() -> code {
@@ -3069,28 +2853,24 @@ build-> web_demo() -> code {
     let page_js := web_demo_js();
     return build_web_page(page_html, page_css, page_js);
   }
-}
 build-> web_demo_html() -> code {
     start_coding("html") {
         <p>hello from everything.ro</p>
     }
     end_code();
   }
-}
 build-> web_demo_css() -> code {
     start_coding("css") {
         p { color: navy; }
     }
     end_code();
   }
-}
 build-> web_demo_js() -> code {
     start_coding("javascript") {
         console.log("everything web demo");
     }
     end_code();
   }
-}
 
 // ---------- main: stack->main ----------
 stack->main() -> Result[i64, file] {
@@ -3120,15 +2900,12 @@ stack->main() -> Result[i64, file] {
     if greeting == "Hello, Ada!" {
         prt_("{} len={} [0]={} vowels check", greeting, word.len, word[0]);
       }
-    }
     let mut vowels: i64 = 0;
     for ch in word {
         if ch == 'o' || ch == 'a' {
             vowels++;
           }
-        }
       }
-    }
     prt_("vowels in {} = {}", word, vowels);
 
     // ----- arrays: literal, push/pop, len, index, assignment, iteration -----
@@ -3153,7 +2930,6 @@ stack->main() -> Result[i64, file] {
     for p in points {
         t2 += p.dist2();
       }
-    }
     prt_("sum of dist2 = {}", t2);
 
     // ----- classes and methods -----
@@ -3163,10 +2939,9 @@ stack->main() -> Result[i64, file] {
     if w.ok {
         prt_("withdraw ok, balance={}", acct.balance);
       }
-    } else {
+     else {
         eprt_assert("withdraw failed: {} [kind={}]", w.message, w.kind);
       }
-    }
     acct.withdraw(30);
     prt_("account {} balance={} history={}", acct.owner, acct.balance, acct.history);
 
@@ -3180,40 +2955,33 @@ stack->main() -> Result[i64, file] {
     for i in 1..4 {
         prt("{} ", i);
       }
-    }
     prt_("");
     let mut total: i64 = 0;
     for j := 0; j < 10; j++ {
         if j == 2 {
             continue;
           }
-        }
         if j == 5 {
             break;
           }
-        }
         total += j;
       }
-    }
     prt_("C-for total={}", total);
     let mut k: i64 = 0;
     for k < 2 {
         prt_("cond-for k={}", k);
         k++;
       }
-    }
     let mut n: i64 = 3;
     while n > 0 {
         prt_("countdown {}", n);
         n--;
       }
-    }
 
     // ----- boolean logic -----
     if alive && hp > 0 || !alive {
         prt_("still in the game");
       }
-    }
 
     // ----- io + Result: read/parse with ? and manual inspection -----
     let input := "score=99";
@@ -3221,59 +2989,52 @@ stack->main() -> Result[i64, file] {
     if parsed.ok {
         prt_("parse_i64 ok value={} kind='{}'", parsed.value, parsed.kind);
       }
-    } else {
+     else {
         eprt_parse("parse failed: {} [kind={}]", parsed.message, parsed.kind);
       }
-    }
     let bad := parse_i64("xyz");
     if bad.ok {
         prt_("bad parsed {}", bad.value);
       }
-    } else {
+     else {
         eprt_parse("bad parse handled: {} [kind={}]", bad.message, bad.kind);
       }
-    }
     let pos := parse_positive("42");
     if pos.ok {
         prt_("parse_positive ok={}", pos.value);
       }
-    }
     let neg := parse_positive("-5");
     if neg.ok {
         prt_("neg ok={}", neg.value);
       }
-    } else {
+     else {
         eprt_parse("neg handled: {}", neg.message);
       }
-    }
 
     // write then read back (propagating file errors with ?)
     let wres := write_file("/tmp/opencode/rolang-everything.txt", "12345");
     if wres.ok {
         prt_("wrote demo file exists={}", file_exists("/tmp/opencode/rolang-everything.txt"));
       }
-    } else {
+     else {
         eprt_file? ("write failed: {}", wres.message);
       }
-    }
     let via := read_file("/tmp/opencode/rolang-everything.txt")?;
     prt_("read_file -> '{}' len={}", via, via.len);
     let sc := load_score_wrap("/tmp/opencode/rolang-everything.txt");
     if sc.ok {
         prt_("load_score_wrap={}", sc.value);
       }
-    } else {
+     else {
         prt_("load_score_wrap err kind={}", sc.kind);
       }
-    }
     let missing := load_score_wrap("/tmp/opencode/rolang-everything-missing.txt");
     if missing.ok {
         prt_("missing ok={}", missing.value);
       }
-    } else {
+     else {
         eprt_file("missing handled (continuing): {} [kind={}]", missing.message, missing.kind);
       }
-    }
 
     // ----- generics: inference, interfaces, bounds, generic methods -----
     let bx := Box(42);
@@ -3283,17 +3044,16 @@ stack->main() -> Result[i64, file] {
 
     // ----- closures: capture-by-value, stored generic lambda -----
     let base2 := 10;
-    let add2 := |x: i64| -> i64 { return x + base2; }};
-    let id2 := |<T>|x: T| -> T { return x; }};
-    let incl := |<T>|x: T, inc: T| -> T { return x + inc; }};
+    let add2 := |x: i64| -> i64 { return x + base2; };
+    let id2 := |<T>|x: T| -> T { return x; };
+    let incl := |<T>|x: T, inc: T| -> T { return x + inc; };
     prt_("closure={} id={} {} incl={}", add2(5), id2(1), id2("s"), incl(40, 2));
 
     // ----- enums + consultate:: -----
     consultate::(oo) {
-        Option::Some(v) => { prt_("some {}", v); }}
-        Option::None => { prt_("none"); }}
+        Option::Some(v) => { prt_("some {}", v); }
+        Option::None => { prt_("none"); }
       }
-    }
 
     // ----- linux: run a command, then a code file -----
     ex_cmd = ["echo", "ran via ex_cmd"];
@@ -3315,7 +3075,6 @@ stack->main() -> Result[i64, file] {
     // (the tour score becomes the process exit code: expect exit 40)
     return ok(score);
   }
-}
 ```
 </details>
 
@@ -3344,28 +3103,25 @@ rolang::mod::<esp32>
 rolang::mod::<arduino>
 rolang::mod::<raspberrypi>
 
-build-> first<T>(xs: [T]) -> T { return xs[0]; }}
+build-> first<T>(xs: [T]) -> T { return xs[0]; }
 
-class Box<T> { mut value: T; }}
-build->class Box { build-> get(self) -> T { return self.value; }} }}
+class Box<T> { mut value: T; }
+build->class Box { build-> get(self) -> T { return self.value; } }
 
-enum Option<T> { Some(T), None }}
+enum Option<T> { Some(T), None }
 
 build-> describe(label: string, n: i64) -> string {
     if n % 2 == 0 {
         return label + " is even";
       }
-    } else {
+     else {
         return label + " is odd";
       }
-    }
   }
-}
 
 build-> cleanup(tag: string) {
     prt_("cleanup: {}", tag);
   }
-}
 
 // CLI + GUI demos (defined, not called: runnable versions are
 // examples/cli.ro and examples/gui.ro).
@@ -3374,22 +3130,16 @@ build-> cli_demo() {
         command "go" about "say go" {
             prt_("go!");
           }
-        }
       }
-    }
   }
-}
 build-> gui_demo() {
     window "Demo" {
         label "Demo window" as note
         button "Close" {
             close;
           }
-        }
       }
-    }
   }
-}
 
 // Socket demo (defined, not called: runnable version is socket.ro).
 build-> sock_demo() {
@@ -3400,9 +3150,7 @@ build-> sock_demo() {
         prt_("reply: {}", reply);
         close;
       }
-    }
   }
-}
 
 // ESP32 demo (defined, not called: runnable version is esp32.ro).
 build-> esp_demo() {
@@ -3414,9 +3162,7 @@ build-> esp_demo() {
         prt_("analog={}", raw);
         deep sleep;
       }
-    }
   }
-}
 
 // Arduino + Raspberry Pi demos (defined, not called: see arduino.ro
 // and raspberrypi.ro for the runnable versions).
@@ -3425,25 +3171,19 @@ build-> arduino_demo() {
         setup {
             pin 13 as output;
           }
-        }
         loop {
             led on pin 13;
             deep sleep;
           }
-        }
       }
-    }
   }
-}
 build-> pi_demo() {
     raspberrypi {
         pin 17 as output;
         led on pin 17;
         deep sleep;
       }
-    }
   }
-}
 
 // Filesys demo (defined, not called: runnable version is filesys.ro).
 build-> filesys_demo() {
@@ -3454,7 +3194,6 @@ build-> filesys_demo() {
     read_text("/tmp/opencode/filesys_demo/demo.txt") as content;
     prt_("demo='{}'", content);
   }
-}
 
 // AI demo (defined, not called: runnable versions are ai.ro,
 // ai_cli.ro and ai_gui.ro).
@@ -3462,7 +3201,6 @@ build-> ai_demo() {
     ask "Say hello" as reply;
     prt_("AI: {}", reply);
   }
-}
 
 // SQL demo (defined, not called: runnable version is sql.ro).
 build-> sql_demo() {
@@ -3472,10 +3210,8 @@ build-> sql_demo() {
     select text from notes {
         prt_("note: {}", text);
       }
-    }
     close_database;
   }
-}
 
 // Systemproc demo (defined, not called: runnable version is systemproc.ro).
 build-> sysproc_demo() {
@@ -3483,14 +3219,12 @@ build-> sysproc_demo() {
     processor count as cpus;
     prt_("{} on {} cores", p, cpus);
   }
-}
 
 // Hashit demo (defined, not called: runnable version is hashit.ro).
 build-> hash_demo() {
     hash "sha256" of "hello" as h;
     prt_("sha256={}", h);
   }
-}
 
 // JSON demo (defined, not called: runnable version is json.ro).
 build-> json_demo() {
@@ -3498,25 +3232,21 @@ build-> json_demo() {
     to json lit as text;
     prt_("json={}", text);
   }
-}
 // Concurrency demo (defined, not called: runnable version is concurrency.ro).
 build-> conc_square(x: i64) -> i64 {
     return x * x;
   }
-}
 build-> conc_demo() {
     start thread conc_square(3) as j;
     result of j as r;
     prt_("square={}", r);
   }
-}
 // Time demo (defined, not called: runnable version is time.ro).
 build-> time_demo() {
     parse time "%Y-%m-%d" from "2026-06-15" as t;
     year of t as y;
     prt_("year={}", y);
   }
-}
 
 // Code demo (defined, not called: runnable version is code.ro).
 build-> code_demo() -> code {
@@ -3525,7 +3255,6 @@ build-> code_demo() -> code {
     }
     end_code();
   }
-}
 
 stack->main() {
     defer cleanup("main is done");  // Go-style defer (runs last, LIFO)
@@ -3534,12 +3263,10 @@ stack->main() {
     for i in 1..4 {
         prt("{} ", i);
       }
-    }
     prt_("");
     for i in 1..=3 {
         prt("{} ", i);
       }
-    }
     prt_("");
 
     // C/Go-style for with init, condition and post statement
@@ -3549,10 +3276,8 @@ stack->main() {
         if j == 2 {
             continue;
           }
-        }
         prt_("j={} total={}", j, total);
       }
-    }
 
     // while loop
     let mut n: i64 = 3;
@@ -3562,9 +3287,7 @@ stack->main() {
         if n == 1 {
             break;
           }
-        }
       }
-    }
 
     // Go-style condition-only for (like while)
     let mut k: i64 = 0;
@@ -3572,20 +3295,18 @@ stack->main() {
         prt_("k={}", k);
         k++;
       }
-    }
 
     // Generics (inferred or explicit) + a stored generic lambda
     let bx := Box(42);
-    let id := |<T>|x: T| -> T { return x; }};
+    let id := |<T>|x: T| -> T { return x; };
     prt_("first={} box={} id={} {}", first([10, 20]), bx.get(), id(1), id("s"));
 
     // Enums + consultate::
     let oo := Option::Some(7);
     consultate::(oo) {
-        Option::Some(v) => { prt_("some {}", v); }}
-        Option::None => { prt_("none"); }}
+        Option::Some(v) => { prt_("some {}", v); }
+        Option::None => { prt_("none"); }
       }
-    }
 
     // Strings, bools, chars and every prt_ placeholder kind
     let ok: bool = true;
@@ -3596,7 +3317,6 @@ stack->main() {
     prt_("wide={:6} zero={:04}", 42, 7);
     prt_("bitwise={} {} {} sqrt={:.1}", 12 & 10, 1 << 8, 255 >> 4, sqrt(49.0));
   }
-}
 ```
 </details>
 
@@ -3612,19 +3332,15 @@ build-> fib(n: i64) -> i64 {
     if n < 2 {
         return n;
       }
-    }
     return fib(n - 1) + fib(n - 2);
   }
-}
 
 stack->main() -> i64 {
     for i in 0..10 {
         prt_("fib({}) = {}", i, fib(i));
       }
-    }
     return 0;
   }
-}
 ```
 </details>
 
@@ -3659,7 +3375,6 @@ stack->main() {
     prt_("cwd={}", here);
     remove_folder("/tmp/opencode/filesys_demo/sub");
   }
-}
 ```
 </details>
 
@@ -3802,10 +3517,8 @@ stack->main() {
         list data files as one_files;
         prt_("stored={} files={}", saved_one, one_files);
       }
-    }
     prt_("flipper one tour done");
   }
-}
 ```
 </details>
 
@@ -3914,10 +3627,8 @@ stack->main() {
         prt_("transmissions={}", txs);
         wait 1 milliseconds;
       }
-    }
     prt_("flipper zero tour done");
   }
-}
 ```
 </details>
 
@@ -3928,7 +3639,6 @@ stack->main() {
 // Run it with: rolang run examples/formats.ro
 rolang::import::<quickprt>
 class Point { x: i64; y: i64; }
-}
 stack->main() {
     prt_("pi={:.2} full={} exp={}", 3.14159265, 3.14159265, 1e3);
     prt_("hex={:#x} up={:X} bin={:b} oct={:o} bin8={:08b} prec={:.4x}", 255, 255, 5, 8, 10, 255);
@@ -3941,7 +3651,6 @@ stack->main() {
     prt_("neg={} zero={}", -42, 0);
     prt_("big={}", 1234567890123);
   }
-}
 ```
 </details>
 
@@ -3952,19 +3661,15 @@ stack->main() {
 // Run it with: rolang run examples/generics.ro
 rolang::import::<quickprt>
 interface Getter<T> { build-> get(self) -> T; }
-}
 class Box<T>: Getter<T> { mut value: T; }
-}
 build->class Box {
-    build-> get(self) -> T { return self.value; }}
-    build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
+    build-> get(self) -> T { return self.value; }
+    build-> wrap<U>(x: U) -> Box<U> { return Box(x); }
   }
-}
 enum Option<T> { Some(T), None }
-}
-build-> first<T>(xs: [T]) -> T { return xs[0]; }}
-build-> unwrap_get<T, G: Getter<T>>(g: G) -> T { return g.get(); }}
-build-> id<T>(x: T) -> T { return x; }}
+build-> first<T>(xs: [T]) -> T { return xs[0]; }
+build-> unwrap_get<T, G: Getter<T>>(g: G) -> T { return g.get(); }
+build-> id<T>(x: T) -> T { return x; }
 stack->main() {
     let b := Box(42);
     let s: Box<string> = Box("hello");
@@ -3972,16 +3677,14 @@ stack->main() {
     prt_("{} {} {} {} {}", b.get(), s.get(), g.get(), first([10, 20, 30]), first(["a", "b"]));
     prt_("wrap={} id={} {}", b.wrap("hi").get(), id(7), id(2.5));
     prt_("explicit={}", id<i64>(9));
-    let bid := |<T>|x: T| -> T { return x; }};
+    let bid := |<T>|x: T| -> T { return x; };
     prt_("lambda={} {}", bid(1), bid("z"));
     let o := Option::Some(11);
     consultate::(o) {
-        Option::Some(v) => { prt_("some {}", v); }}
-        _ => { prt_("none"); }}
+        Option::Some(v) => { prt_("some {}", v); }
+        _ => { prt_("none"); }
       }
-    }
   }
-}
 ```
 </details>
 
@@ -4042,7 +3745,6 @@ const TOUR_MAX: i64 = 3;
 build-> square(x: i64) -> i64 {
     return x * x;
   }
-}
 
 build-> echo_server() -> i64 {
     set_server("127.0.0.1:24993") {
@@ -4052,20 +3754,16 @@ build-> echo_server() -> i64 {
         send "pong";
         close;
       }
-    }
     return 0;
   }
-}
 
 build-> tour_hello() -> void {
     reply_text(200, "hello from the tour backend");
   }
-}
 build-> tour_serve(app: i64, port: i64) -> i64 {
     serve_requests(app, port, 2);
     return 0;
   }
-}
 
 build-> device_esp() {
     esp32 {
@@ -4080,9 +3778,7 @@ build-> device_esp() {
         read temperature as temp;
         prt_("esp temp={}", temp);
       }
-    }
   }
-}
 
 build-> device_arduino() {
     arduino {
@@ -4090,7 +3786,6 @@ build-> device_arduino() {
             pin 13 as output;
             serial begin 9600;
           }
-        }
         loop {
             led on pin 13;
             wait 1 milliseconds;
@@ -4099,13 +3794,9 @@ build-> device_arduino() {
             if tour_blinks >= 2 {
                 deep sleep;
               }
-            }
           }
-        }
       }
-    }
   }
-}
 
 build-> device_pi() {
     raspberrypi {
@@ -4117,9 +3808,7 @@ build-> device_pi() {
         camera last as shot;
         prt_("pi shot={}", shot);
       }
-    }
   }
-}
 
 build-> device_flipper() {
     flipper {
@@ -4132,9 +3821,7 @@ build-> device_flipper() {
         test garage door signal gate_sig as gate_ok;
         prt_("flipper garage test={}", gate_ok);
       }
-    }
   }
-}
 
 build-> foreign_python() -> code {
     start_coding("python") {
@@ -4142,7 +3829,6 @@ build-> foreign_python() -> code {
     }
     end_code();
   }
-}
 
 build-> tour_html() -> code {
     start_coding("html") {
@@ -4150,21 +3836,18 @@ build-> tour_html() -> code {
     }
     end_code();
   }
-}
 build-> tour_css() -> code {
     start_coding("css") {
         #tour-title { color: teal; }
     }
     end_code();
   }
-}
 build-> tour_js() -> code {
     start_coding("javascript") {
         console.log("tour page ready");
     }
     end_code();
   }
-}
 
 stack->main() {
     catch_error(main);
@@ -4245,10 +3928,9 @@ stack->main() {
     start thread tour_serve(tour_app, 24994) as tour_srv;
     for i in 0..50 {
         probe "127.0.0.1:24994" as tour_up;
-        if tour_up { break; }}
+        if tour_up { break; }
         sleep for 100 milliseconds;
       }
-    }
     request get "http://127.0.0.1:24994/hello" as tour_reply;
     let tour_r2 := request_get("http://127.0.0.1:24994/hello");
     prt_("request stmt {} {} fn {} {}", tour_reply.status_code, tour_reply.text, tour_r2.status_code, tour_r2.ok);
@@ -4270,7 +3952,6 @@ stack->main() {
         prt_("socket reply={}", reply);
         close;
       }
-    }
     wait for srv;
     scan "127.0.0.1" 24990..24996 as open_ports;
     prt_("scan found={}", open_ports.len);
@@ -4289,7 +3970,6 @@ stack->main() {
     select count(*) as n from jobs where done = 1 {
         prt_("done count={}", n);
       }
-    }
     close_database;
 
     prt_("== time ==");
@@ -4337,17 +4017,13 @@ stack->main() {
         1 => {
             prt_("match one");
           }
-        }
         2 => {
             prt_("match two");
           }
-        }
         _ => {
             prt_("match other");
           }
-        }
       }
-    }
     go square(TOUR_MAX);
     prt_("go started");
 
@@ -4367,9 +4043,7 @@ stack->main() {
         button "Finish" {
             close;
           }
-        }
       }
-    }
 
     prt_("== devices and foreign code ==");
     device_esp();
@@ -4387,12 +4061,9 @@ stack->main() {
         command "status" about "report completion" {
             prt_("grand tour complete");
           }
-        }
       }
-    }
     end_catch(main);
   }
-}
 ```
 </details>
 
@@ -4417,17 +4088,13 @@ stack->main() {
             greeting = "Hello, " + name + "!";
             prt_("greeting={}", greeting);
           }
-        }
         button "Quit" {
             prt_("subscribed={} name={}", subscribed, name);
             close;
           }
-        }
       }
-    }
     prt_("window closed");
   }
-}
 ```
 </details>
 
@@ -4447,10 +4114,9 @@ stack->main() {
 
 rolang::import::<quickprt>
 build-> fib(n: i64) -> i64 {
-    if n < 2 { return n; }}
+    if n < 2 { return n; }
     return fib(n - 1) + fib(n - 2);
   }
-}
 
 build-> nbody(nb: i64, steps: i64) -> u64 {
     let mut xs: [i64] = [];
@@ -4474,14 +4140,12 @@ build-> nbody(nb: i64, steps: i64) -> u64 {
         axs.push(0);
         ays.push(0);
       }
-    }
     let g: i64 = 1000000000;
     for step in 0..steps {
         for i in 0..nb {
             axs[i] = 0;
             ays[i] = 0;
           }
-        }
         for i in 0..nb {
             for j in i + 1..nb {
                 let dx: i64 = xs[j] - xs[i];
@@ -4494,18 +4158,14 @@ build-> nbody(nb: i64, steps: i64) -> u64 {
                 axs[j] -= fx;
                 ays[j] -= fy;
               }
-            }
           }
-        }
         for i in 0..nb {
             vxs[i] += axs[i];
             vys[i] += ays[i];
             xs[i] += vxs[i] / 1024;
             ys[i] += vys[i] / 1024;
           }
-        }
       }
-    }
     let mut total: u64 = 0;
     for i in 0..nb {
         let xw: u64 = xs[i];
@@ -4514,10 +4174,8 @@ build-> nbody(nb: i64, steps: i64) -> u64 {
         let ju: u64 = 131 * i + 7;
         total += xw * iu + yw * ju;
       }
-    }
     return total;
   }
-}
 
 stack->main() {
     let w: i64 = 400;
@@ -4536,7 +4194,7 @@ stack->main() {
             if x * x + y * y <= 0.0625 || q * (q + (x - 0.25)) <= 0.25 * y * y {
                 iter = max_iter;
               }
-            } else {
+             else {
                 let mut zx: f64 = 0.0;
                 let mut zy: f64 = 0.0;
                 while iter < max_iter && zx * zx + zy * zy <= 4.0 {
@@ -4545,23 +4203,17 @@ stack->main() {
                     zx = nx;
                     iter += 1;
                   }
-                }
               }
-            }
             total_iters += iter;
             if iter < max_iter {
                 escaped += 1;
               }
-            }
             px += 1;
           }
-        }
         py += 1;
       }
-    }
     prt_("fib={} mandel_iters={} escaped={} nbody={}", fib(32), total_iters * 2, escaped * 2, nbody(192, 36));
   }
-}
 ```
 </details>
 
@@ -4597,7 +4249,6 @@ stack->main() {
     hash "blake2b" of "hello" as b2;
     prt_("blake2b={}", b2);
   }
-}
 ```
 </details>
 
@@ -4618,7 +4269,6 @@ stack->main() {
     prt_("answer in hex = {:#x}", 255);
     prt_("padded = {:05}", 42);
   }
-}
 ```
 </details>
 
@@ -4644,19 +4294,16 @@ build-> double_value(s: string) -> Result[i64, parse] {
     let n := parse_i64(s)?;
     return ok(n * 2);
   }
-}
 
 // ? propagation across calls: read_file's file error flows through here
 build-> file_length(path: string) -> Result[i64, file] {
     let content := read_file(path)?;
     return ok(content.len);
   }
-}
 
 build-> save_note(path: string, text: string) -> Result[void, file] {
     return write_file(path, text);
   }
-}
 
 stack->main() {
     prt("type a number, then Enter: ");
@@ -4665,58 +4312,51 @@ stack->main() {
         eprt_input("no input given, using 21");  // warning only (no ?)
         line = "21";
       }
-    }
 
     // manual handling: inspect the Result's fields
     let parsed := parse_i64(line);
     if parsed.ok {
         prt_("parsed {} (kind='{}')", parsed.value, parsed.kind);
       }
-    } else {
+     else {
         eprt_parse? ("{} (kind={})", parsed.message, parsed.kind);  // fatal, code 6
       }
-    }
 
     // propagation through a helper, then manual handling in main
     let d := double_value(line);
     if d.ok {
         prt_("double_value = {}", d.value);
       }
-    } else {
+     else {
         eprt_parse? ("{}", d.message);
       }
-    }
 
     // write a file, then read it back through a propagating helper
     let w := write_file("/tmp/opencode/rolang-io-demo.txt", "hello from RoLang\n");
     if w.ok {
         prt_("wrote /tmp/opencode/rolang-io-demo.txt");
       }
-    } else {
+     else {
         eprt_file? ("{}", w.message);
       }
-    }
     let len := file_length("/tmp/opencode/rolang-io-demo.txt");
     if len.ok {
         prt_("file_length = {}", len.value);
       }
-    } else {
+     else {
         eprt_file? ("{}", len.message);
       }
-    }
 
     // a missing file, handled manually (error[file], but we choose to continue)
     let missing := file_length("/tmp/opencode/rolang-io-demo-missing.txt");
     if missing.ok {
         prt_("missing len = {}", missing.value);
       }
-    } else {
+     else {
         eprt_file("continuing anyway: {} [kind={}]", missing.message, missing.kind);
       }
-    }
     prt_("done");
   }
-}
 ```
 </details>
 
@@ -4756,13 +4396,12 @@ stack->main() {
     to json arr as atext;
     prt_("arr={}", atext);
     prt_("age+1={} name==Ada={} age>30={}", data.age + 1, data.name == "Ada", data.age > 30);
-    if data.active { prt_("active branch"); }}
+    if data.active { prt_("active branch"); }
     write json file "example.json" with data;
     read json file "example.json" as loaded;
     let loaded_name: string = loaded.name;
     prt_("loaded={}", loaded_name);
   }
-}
 ```
 </details>
 
@@ -4794,7 +4433,6 @@ stack->main() {
     let rc2 := ex_cmd(["false"]);
     prt_("true exit code = {} false exit code = {}", rc, rc2);
   }
-}
 ```
 </details>
 
@@ -4850,17 +4488,14 @@ let mut blink_count: i64 = 0;
 build-> square(x: i64) -> i64 {
     return x * x;
   }
-}
 build-> bump(n: i64) -> i64 {
     for i in 0..n {
         lock mega_guard;
         increase mega_total by 1;
         unlock mega_guard;
       }
-    }
     return 0;
   }
-}
 build-> serve() -> i64 {
     set_server("127.0.0.1:19147") {
         signal listening;
@@ -4869,10 +4504,8 @@ build-> serve() -> i64 {
         send "pong";
         close;
       }
-    }
     return 0;
   }
-}
 build-> device_esp() {
     esp32 {
         pin 2 as output;
@@ -4886,16 +4519,13 @@ build-> device_esp() {
         read temperature as temp;
         prt_("esp temp={}", temp);
       }
-    }
   }
-}
 build-> device_arduino() {
     arduino {
         setup {
             pin 13 as output;
             serial begin 9600;
           }
-        }
         loop {
             led on pin 13;
             wait 1 milliseconds;
@@ -4904,13 +4534,9 @@ build-> device_arduino() {
             if blink_count >= 2 {
                 deep sleep;
               }
-            }
           }
-        }
       }
-    }
   }
-}
 build-> device_pi() {
     raspberrypi {
         pin 17 as output;
@@ -4921,16 +4547,13 @@ build-> device_pi() {
         camera last as shot;
         prt_("pi shot={}", shot);
       }
-    }
   }
-}
 build-> foreign_python() -> code {
     start_coding("python") {
         print("hello from python", 20 + 22)
     }
     end_code();
   }
-}
 stack->main() {
     prt_("{}", section_title("megaproject"));
     prt_("double={}", double_it(21));
@@ -4994,12 +4617,10 @@ stack->main() {
     select name from jobs where done = 1 order by id {
         prt_("done job {}", name);
       }
-    }
     update jobs set done = 1 where id = 2;
     select count(*) as n from jobs where done = 1 {
         prt_("done count={}", n);
       }
-    }
     close_database;
 
     prt_("{}", section_title("ai"));
@@ -5049,7 +4670,6 @@ stack->main() {
         prt_("socket answer={}", answer);
         close;
       }
-    }
     wait for srv;
 
     prt_("{}", section_title("devices and foreign code"));
@@ -5076,7 +4696,6 @@ stack->main() {
         transmission count as txs;
         prt_("tx={}", txs);
       }
-    }
     flipper one {
         open linux terminal;
         run terminal command "echo mega" as term_out;
@@ -5084,7 +4703,6 @@ stack->main() {
         measure power consumption as watts;
         prt_("term={} wifi={} watts={}", term_out, wifi_ok, watts);
       }
-    }
 
     prt_("{}", section_title("gui"));
     window "Megaproject" about "tour window" {
@@ -5094,9 +4712,7 @@ stack->main() {
         button "Quit" {
             close;
           }
-        }
       }
-    }
     prt_("window closed");
 
     prt_("{}", section_title("regex compress uuid"));
@@ -5135,11 +4751,8 @@ stack->main() {
         command "status" about "report status" {
             prt_("mega status ok");
           }
-        }
       }
-    }
   }
-}
 ```
 </details>
 
@@ -5153,13 +4766,11 @@ rolang::import::<quickprt>
 pub build-> section_title(name: string) -> string {
     return "== " + name + " ==";
   }
-}
 
 // pub function: used by main for a quick arithmetic check.
 pub build-> double_it(x: i64) -> i64 {
     return x * 2;
   }
-}
 ```
 </details>
 
@@ -5188,7 +4799,6 @@ stack->main() {
     // helper() and secret_note are private to modules_lib.ro --
     // using them here would be a compile error.
   }
-}
 ```
 </details>
 
@@ -5206,7 +4816,6 @@ pub let mut counter: i64 = 0;
 build-> helper() {
     prt_("helper() called from inside modules_lib.ro");
   }
-}
 
 // private: importers cannot even see this name
 let secret_note: string = "shh";
@@ -5216,14 +4825,12 @@ pub build-> greeting(name: string) -> string {
     helper();
     return "hello, " + name + "!";
   }
-}
 
 // pub function using this module's own keyed counter
 pub build-> add_to_counter(by: i64) -> i64 {
     counter += by;
     return counter;
   }
-}
 ```
 </details>
 
@@ -5249,12 +4856,10 @@ rolang::import::<time>
 build-> ping() -> void {
     reply_text(200, "pong");
   }
-}
 build-> run_server(app: i64, port: i64) -> i64 {
     serve_requests(app, port, 1);
     return 0;
   }
-}
 
 stack->main() {
     let app = create_backend();
@@ -5263,10 +4868,9 @@ stack->main() {
     let mut up := false;
     for i in 0..50 {
         probe "127.0.0.1:18151" as now_up;
-        if now_up { up = true; break; }}
+        if now_up { up = true; break; }
         sleep for 100 milliseconds;
       }
-    }
 
     // Connection probes (socket / asyncio, without the boilerplate).
     prt_("server up: {}", up);
@@ -5282,14 +4886,12 @@ stack->main() {
         let mut got := "";
         for true {
             receive as more;
-            if more.len == 0 { break; }}
+            if more.len == 0 { break; }
             got += more;
           }
-        }
         prt_("ping reply has pong: {}", got.contains("pong"));
         close;
       }
-    }
     wait for srv;
 
     // Interfaces (netifaces / psutil).
@@ -5298,7 +4900,6 @@ stack->main() {
     for nic in nics {
         prt_("  {} up={} mac=[{}] addrs={}", nic, interface_up(nic), interface_mac(nic), interface_addresses(nic));
       }
-    }
     prt_("my address: {}", local_ip());
 
     // Addresses and subnets (ipaddress).
@@ -5328,7 +4929,6 @@ stack->main() {
          packet_field(datagram, "proto"), packet_field(datagram, "ttl"));
     prt_("hex round trip: {}", text_of(hex_of("Otter")) == "Otter");
   }
-}
 ```
 </details>
 
@@ -5355,16 +4955,13 @@ rolang::import::<thread/multiproc/asyncio>
 build-> echo() -> void {
     reply_text(200, request_body());
   }
-}
 build-> serve(app: i64, port: i64) -> i64 {
     serve_requests(app, port, 1);
     return 0;
   }
-}
 build-> seal(x: string) -> string {
     return ninja_encrypt(x);
   }
-}
 
 stack->main() {
     go_ninja("demo-passphrase");
@@ -5388,10 +4985,9 @@ stack->main() {
     let mut up := false;
     for tries in 0..50 {
         probe "127.0.0.1:18431" as now_up;
-        if now_up { up = true; break; }}
+        if now_up { up = true; break; }
         sleep for 100 milliseconds;
       }
-    }
     let reply := http_post("http://127.0.0.1:18431/echo", "top secret payload");
     prt_("echo reply: {}", reply);
 
@@ -5399,7 +4995,6 @@ stack->main() {
     no_ninja();
     prt_("ninja off={}", !ninja_on());
   }
-}
 ```
 </details>
 
@@ -5422,7 +5017,6 @@ stack->main() {
     nmap = map_string;
     prt_("{}", nmap.output);
   }
-}
 ```
 </details>
 
@@ -5450,7 +5044,6 @@ build-> py_adder() -> code {
     }
     end_code();
   }
-}
 
 build-> go_adder() -> code {
     start_coding("text") {
@@ -5476,7 +5069,6 @@ build-> go_adder() -> code {
     }
     end_code();
   }
-}
 
 build-> rust_adder() -> code {
     start_coding("text") {
@@ -5500,7 +5092,6 @@ build-> rust_adder() -> code {
     }
     end_code();
   }
-}
 
 build-> c_adder() -> code {
     start_coding("text") {
@@ -5526,7 +5117,6 @@ build-> c_adder() -> code {
     }
     end_code();
   }
-}
 
 build-> cpp_adder() -> code {
     start_coding("text") {
@@ -5546,7 +5136,6 @@ build-> cpp_adder() -> code {
     }
     end_code();
   }
-}
 
 build-> node_adder() -> code {
     start_coding("text") {
@@ -5556,7 +5145,6 @@ build-> node_adder() -> code {
     }
     end_code();
   }
-}
 
 build-> py_divider() -> code {
     start_coding("text") {
@@ -5565,7 +5153,6 @@ build-> py_divider() -> code {
     }
     end_code();
   }
-}
 
 stack->main() {
     let args: string = "{\"a\": 20, \"b\": 22}";
@@ -5575,9 +5162,8 @@ stack->main() {
     if b.ok {
         prt_("build golang ok");
     }
-    } else {
+     else {
         prt_("build golang failed: {}", b.message);
-    }
     }
 
     // One debugger: trace every cross-language call.
@@ -5586,17 +5172,15 @@ stack->main() {
     if rp.ok {
         prt_("python  -> {}", rp.value);
     }
-    } else {
+     else {
         prt_("python failed [{}]: {}", rp.kind, rp.message);
-    }
     }
     let rg := polyglot_call("golang", go_adder(), args);
     if rg.ok {
         prt_("golang  -> {}", rg.value);
     }
-    } else {
+     else {
         prt_("golang failed [{}]: {}", rg.kind, rg.message);
-    }
     }
     set_polyglot_trace(false);
 
@@ -5604,33 +5188,29 @@ stack->main() {
     if rr.ok {
         prt_("rust    -> {}", rr.value);
     }
-    } else {
+     else {
         prt_("rust failed [{}]: {}", rr.kind, rr.message);
-    }
     }
     let rc := polyglot_call("c", c_adder(), args);
     if rc.ok {
         prt_("c       -> {}", rc.value);
     }
-    } else {
+     else {
         prt_("c failed [{}]: {}", rc.kind, rc.message);
-    }
     }
     let rpp := polyglot_call("c++", cpp_adder(), args);
     if rpp.ok {
         prt_("c++     -> {}", rpp.value);
     }
-    } else {
+     else {
         prt_("c++ failed [{}]: {}", rpp.kind, rpp.message);
-    }
     }
     let rn := polyglot_call("node", node_adder(), args);
     if rn.ok {
         prt_("node    -> {}", rn.value);
     }
-    } else {
+     else {
         prt_("node failed [{}]: {}", rn.kind, rn.message);
-    }
     }
 
     // Unified errors: Python's ZeroDivisionError arrives as one
@@ -5639,9 +5219,8 @@ stack->main() {
     if rd.ok {
         prt_("divide  -> {}", rd.value);
     }
-    } else {
+     else {
         prt_("divide failed [{}]: {}", rd.kind, rd.message);
-    }
     }
 
     // Shared data: written by Python and C++ snippets, read in RoLang.
@@ -5649,7 +5228,6 @@ stack->main() {
     prt_("shared from_cpp     = {}", shared_get("scores", "from_cpp"));
     prt_("shared has from_cpp = {}", shared_has("scores", "from_cpp"));
   }
-}
 ```
 </details>
 
@@ -5670,16 +5248,13 @@ stack->main() {
     if args.len > 0 {
         host = args[0];
       }
-    }
     prt_("scanning {} ports 1..1024 ...", host);
     scan host 1..1024 as open_ports;
     for p in open_ports {
         prt_("open: {}:{}", host, p);
       }
-    }
     prt_("done: {} open port(s) found", open_ports.len);
   }
-}
 ```
 </details>
 
@@ -5716,10 +5291,8 @@ stack->main() {
         prt_("bt={}", bn);
         deep sleep;
       }
-    }
     prt_("done");
   }
-}
 ```
 </details>
 
@@ -5745,12 +5318,10 @@ build-> echo() -> void {
     reply_header("X-Demo", "request-demo");
     reply_json(201, json { "method": request_method(), "path": request_path(), "you sent": request_body() });
   }
-}
 build-> serve(app: i64, port: i64) -> i64 {
     serve_requests(app, port, 3);
     return 0;
   }
-}
 
 stack->main() {
     let app = create_backend();
@@ -5765,7 +5336,6 @@ stack->main() {
         up = up_now;
         tries++;
       }
-    }
 
     // 1. The Python way: request_get(url) -> response, then fields.
     let health := request_get("http://127.0.0.1:18131/health");
@@ -5785,7 +5355,6 @@ stack->main() {
     wait for server;
     prt_("request demo done");
   }
-}
 ```
 </details>
 
@@ -5809,10 +5378,8 @@ stack->main() {
         prt_("client got: {}", reply);
         close;
       }
-    }
     prt_("client done");
   }
-}
 ```
 </details>
 
@@ -5843,7 +5410,7 @@ rolang::import::<io>
 // STATUS (was: enum SystemStatus -- now a real RoLang enum, B7)
 // ==========================================
 
-enum SystemStatus { Operational, Warning, Offline }}
+enum SystemStatus { Operational, Warning, Offline }
 
 // ==========================================
 // CLASSES (were: structs)
@@ -5856,14 +5423,12 @@ class Network {
     encryption: bool;
     connection: bool;
   }
-}
 
 class SystemCheck {
     firewall_ok: bool;
     encryption_ok: bool;
     connection_ok: bool;
   }
-}
 
 // ==========================================
 // BUILD NETWORK
@@ -5872,7 +5437,6 @@ class SystemCheck {
 build-> build_network() -> Network {
     return Network("SENTINEL-NODE", "192.168.1.100", true, true, true);
   }
-}
 
 // ==========================================
 // SECURITY CHECKS
@@ -5881,17 +5445,14 @@ build-> build_network() -> Network {
 build-> check_firewall(network: Network) -> bool {
     return network.firewall;
   }
-}
 
 build-> check_encryption(network: Network) -> bool {
     return network.encryption;
   }
-}
 
 build-> check_connection(network: Network) -> bool {
     return network.connection;
   }
-}
 
 // ==========================================
 // AGGREGATE CHECK
@@ -5904,7 +5465,6 @@ build-> run_checks(network: Network) -> SystemCheck {
     check_connection(network)
     );
   }
-}
 
 // ==========================================
 // CENTRAL STATUS (was: get_status returning SystemStatus)
@@ -5914,15 +5474,13 @@ build-> get_status(checks: SystemCheck) -> SystemStatus {
     if !checks.connection_ok {
         return SystemStatus::Offline;
       }
-    } else if !checks.firewall_ok || !checks.encryption_ok {
+     else if !checks.firewall_ok || !checks.encryption_ok {
         return SystemStatus::Warning;
       }
-    } else {
+     else {
         return SystemStatus::Operational;
       }
-    }
   }
-}
 
 // ==========================================
 // STRING HELPERS (now builtins, 0.9/B11)
@@ -5934,13 +5492,11 @@ build-> get_status(checks: SystemCheck) -> SystemStatus {
 // describe_status via consultate:: (Rust: match on the enum)
 build-> describe_status(st: SystemStatus) {
     consultate::(st) {
-        SystemStatus::Operational => { prt_("  -> all systems nominal"); }}
-        SystemStatus::Warning => { prt_("  -> degraded: check firewall/encryption"); }}
-        SystemStatus::Offline => { prt_("  -> OFFLINE: connection lost"); }}
+        SystemStatus::Operational => { prt_("  -> all systems nominal"); }
+        SystemStatus::Warning => { prt_("  -> degraded: check firewall/encryption"); }
+        SystemStatus::Offline => { prt_("  -> OFFLINE: connection lost"); }
       }
-    }
   }
-}
 
 // ==========================================
 // DISPLAY DASHBOARD
@@ -5959,7 +5515,6 @@ build-> display_network(network: Network, checks: SystemCheck) {
     prt_("STATUS:      {}", get_status(checks));
     prt_("================================");
   }
-}
 
 // ==========================================
 // FOR LOOP DEMO (was: array of tuples + for-in destructuring)
@@ -5977,9 +5532,7 @@ build-> for_loop_demo(checks: SystemCheck) {
     for i in 0..names.len {
         prt_("{}: {}", names[i], results[i]);
       }
-    }
   }
-}
 
 // ==========================================
 // WHILE LOOP DEMO
@@ -5991,9 +5544,7 @@ build-> while_loop_demo() {
         prt_("Monitoring cycle: {}", scan);
         scan += 1;
       }
-    }
   }
-}
 
 // ==========================================
 // STRING LAB
@@ -6019,7 +5570,6 @@ build-> string_lab() {
     prt_("split:        {}", hostname.trim().split('-'));
     prt_("slice[2..9]:  '{}'", hostname[2..9]);
   }
-}
 
 // ==========================================
 // MAIN MENU (was: loop + match on stdin line)
@@ -6047,13 +5597,12 @@ stack->main() {
         if trimmed.len == 1 {
             choice = trimmed[0];
           }
-        }
 
         if choice == '1' {
             let checks := run_checks(network);
             display_network(network, checks);
           }
-        } else if choice == '2' {
+         else if choice == '2' {
             let checks := run_checks(network);
             prt_("\nSecurity checks completed.");
             prt_("Firewall: {}", checks.firewall_ok);
@@ -6062,33 +5611,30 @@ stack->main() {
             prt_("Status: {}", get_status(checks));
             describe_status(get_status(checks));
           }
-        } else if choice == '3' {
+         else if choice == '3' {
             let checks := run_checks(network);
             for_loop_demo(checks);
           }
-        } else if choice == '4' {
+         else if choice == '4' {
             while_loop_demo();
           }
-        } else if choice == '5' {
+         else if choice == '5' {
             string_lab();
           }
-        } else if choice == '0' {
+         else if choice == '0' {
             prt_("Shutting down SENTINEL//NET...");
             running = false;
           }
-        } else if trimmed.len == 0 {
+         else if trimmed.len == 0 {
             // EOF on stdin (scripted runs): exit cleanly instead of looping.
             prt_("Shutting down SENTINEL//NET...");
             running = false;
           }
-        } else {
+         else {
             prt_("Invalid selection.");
           }
-        }
       }
-    }
   }
-}
 ```
 </details>
 
@@ -6125,24 +5671,20 @@ build-> factorial(n: i64) -> i64 {
     if n <= 1 {
         return 1;
       }
-    }
     return n * factorial(n - 1);  // recursion works
   }
-}
 
 build-> grade(points: i64) -> string {
     if points >= 90 {
         return "A";
       }
-    } else if points >= 60 {
+     else if points >= 60 {
         return "B";
       }
-    } else {
+     else {
         return "C";
       }
-    }
   }
-}
 
 // a `mut` parameter (Rust) can be modified inside the function
 build-> countdown(mut n: i64) {
@@ -6150,38 +5692,32 @@ build-> countdown(mut n: i64) {
         prt("{} ", n);
         n--;  // C-style --
       }
-    }
     prt_("-> blast off!");
   }
-}
 
 build-> add_score(amount: i64) {
     score += amount;  // compound assignment on a global
   }
-}
 
 // --- generics: interface, class, generic method, enum, bounds ---
 interface Getter<T> {
     build-> get(self) -> T;
   }
-}
 
 class Box<T>: Getter<T> {
     mut value: T;
   }
-}
 
 build->class Box {
-    build-> get(self) -> T { return self.value; }}
-    build-> wrap<U>(x: U) -> Box<U> { return Box(x); }}
+    build-> get(self) -> T { return self.value; }
+    build-> wrap<U>(x: U) -> Box<U> { return Box(x); }
   }
-}
 
-enum Option<T> { Some(T), None }}
+enum Option<T> { Some(T), None }
 
-build-> unwrap_get<T, G: Getter<T>>(g: G) -> T { return g.get(); }}
+build-> unwrap_get<T, G: Getter<T>>(g: G) -> T { return g.get(); }
 
-build-> apply1(f: (i64) -> i64, x: i64) -> i64 { return f(x); }}
+build-> apply1(f: (i64) -> i64, x: i64) -> i64 { return f(x); }
 
 // --- CLI + GUI demos (defined, not called: see cli.ro / gui.ro) ---
 build-> cli_demo() {
@@ -6189,22 +5725,16 @@ build-> cli_demo() {
         command "go" about "say go" {
             prt_("go!");
           }
-        }
       }
-    }
   }
-}
 build-> gui_demo() {
     window "Demo" {
         label "Demo window" as note
         button "Close" {
             close;
           }
-        }
       }
-    }
   }
-}
 
 // Socket demo (defined, not called: runnable version is socket.ro).
 build-> sock_demo() {
@@ -6215,9 +5745,7 @@ build-> sock_demo() {
         prt_("reply: {}", reply);
         close;
       }
-    }
   }
-}
 
 // Request demo (defined, not called: runnable version is request.ro).
 build-> request_demo() {
@@ -6226,14 +5754,12 @@ build-> request_demo() {
     let r := request_post("https://example.com/submit", "hello");
     prt_("posted={}", r.status_code);
   }
-}
 
 // Netty demo (defined, not called: runnable version is netty.ro).
 build-> netty_demo() {
     prt_("interfaces={}", network_interfaces());
     prt_("private={} subnet={}", ip_is_private("10.0.0.1"), cidr_network("192.168.1.77/24"));
   }
-}
 
 // ESP32 demo (defined, not called: runnable version is esp32.ro).
 build-> esp_demo() {
@@ -6245,9 +5771,7 @@ build-> esp_demo() {
         prt_("analog={}", raw);
         deep sleep;
       }
-    }
   }
-}
 
 // Arduino + Raspberry Pi demos (defined, not called: see arduino.ro
 // and raspberrypi.ro for the runnable versions).
@@ -6256,25 +5780,19 @@ build-> arduino_demo() {
         setup {
             pin 13 as output;
           }
-        }
         loop {
             led on pin 13;
             deep sleep;
           }
-        }
       }
-    }
   }
-}
 build-> pi_demo() {
     raspberrypi {
         pin 17 as output;
         led on pin 17;
         deep sleep;
       }
-    }
   }
-}
 
 // Filesys demo (defined, not called: runnable version is filesys.ro).
 build-> filesys_demo() {
@@ -6285,7 +5803,6 @@ build-> filesys_demo() {
     read_text("/tmp/opencode/filesys_demo/demo.txt") as content;
     prt_("demo='{}'", content);
   }
-}
 
 // AI demo (defined, not called: runnable versions are ai.ro,
 // ai_cli.ro and ai_gui.ro).
@@ -6293,7 +5810,6 @@ build-> ai_demo() {
     ask "Say hello" as reply;
     prt_("AI: {}", reply);
   }
-}
 
 // SQL demo (defined, not called: runnable version is sql.ro).
 build-> sql_demo() {
@@ -6303,10 +5819,8 @@ build-> sql_demo() {
     select text from notes {
         prt_("note: {}", text);
       }
-    }
     close_database;
   }
-}
 
 // Systemproc demo (defined, not called: runnable version is systemproc.ro).
 build-> sysproc_demo() {
@@ -6314,14 +5828,12 @@ build-> sysproc_demo() {
     processor count as cpus;
     prt_("{} on {} cores", p, cpus);
   }
-}
 
 // Hashit demo (defined, not called: runnable version is hashit.ro).
 build-> hash_demo() {
     hash "sha256" of "hello" as h;
     prt_("sha256={}", h);
   }
-}
 
 // JSON demo (defined, not called: runnable version is json.ro).
 build-> json_demo() {
@@ -6329,25 +5841,21 @@ build-> json_demo() {
     to json lit as text;
     prt_("json={}", text);
   }
-}
 // Concurrency demo (defined, not called: runnable version is concurrency.ro).
 build-> conc_square(x: i64) -> i64 {
     return x * x;
   }
-}
 build-> conc_demo() {
     start thread conc_square(3) as j;
     result of j as r;
     prt_("square={}", r);
   }
-}
 // Time demo (defined, not called: runnable version is time.ro).
 build-> time_demo() {
     parse time "%Y-%m-%d" from "2026-06-15" as t;
     year of t as y;
     prt_("year={}", y);
   }
-}
 
 // Code demo (defined, not called: runnable version is code.ro).
 build-> code_demo() -> code {
@@ -6356,7 +5864,6 @@ build-> code_demo() -> code {
     }
     end_code();
   }
-}
 
 // --- closures: capture-by-value + stored generic lambda (below) ---
 
@@ -6390,7 +5897,6 @@ stack->main() {
     if greeting == "Hello, Ada!" {
         prt_(greeting);
       }
-    }
 
     // --- functions, globals, if / else-if / else ---
     add_score(30);
@@ -6403,20 +5909,17 @@ stack->main() {
     if alive && hp > 0 || !alive {
         prt_("still in the game (alive={}, hp={})", alive, hp);
       }
-    }
 
     // --- loops: Rust range-for (exclusive and inclusive) ---
     prt("range 1..4:   ");
     for i in 1..4 {
         prt("{} ", i);
       }
-    }
     prt_("");
     prt("range 1..=3:  ");
     for i in 1..=3 {
         prt("{} ", i);
       }
-    }
     prt_("");
 
     // --- loops: C/Go for init;cond;post, with break/continue ---
@@ -6425,14 +5928,11 @@ stack->main() {
         if j == 2 {
             continue;  // skip 2
           }
-        }
         if j == 5 {
             break;  // stop at 5
           }
-        }
         total += j;
       }
-    }
     prt_("for loop total (0+1+3+4) = {}", total);
 
     // --- loops: Go-style condition-only for ---
@@ -6441,7 +5941,6 @@ stack->main() {
         prt_("condition-for: k={}", k);
         k++;
       }
-    }
 
     // --- generics: inference, interfaces, bounds, generic methods ---
     let bx := Box(42);
@@ -6451,16 +5950,15 @@ stack->main() {
 
     // --- closures: capture-by-value and a stored generic lambda ---
     let base := 10;
-    let add := |x: i64| -> i64 { return x + base; }};
-    let id := |<T>|x: T| -> T { return x; }};
+    let add := |x: i64| -> i64 { return x + base; };
+    let id := |<T>|x: T| -> T { return x; };
     prt_("closure={} generic-id={} {}", apply1(add, 5), id(1), id("s"));
 
     // --- enums + consultate:: ---
     consultate::(opt) {
-        Option::Some(v) => { prt_("some {}", v); }}
-        Option::None => { prt_("none"); }}
+        Option::Some(v) => { prt_("some {}", v); }
+        Option::None => { prt_("none"); }
       }
-    }
 
     // --- linux: run a command ---
     ex_cmd = ["echo", "ran via ex_cmd"];
@@ -6478,7 +5976,6 @@ stack->main() {
     // --- mut parameter in action ---
     countdown(3);
   }
-}
 ```
 </details>
 
@@ -6505,10 +6002,8 @@ stack->main() {
         send "pong";
         close;
       }
-    }
     prt_("server done");
   }
-}
 ```
 </details>
 
@@ -6530,10 +6025,8 @@ stack->main() {
         prt_("client got: {}", reply);
         close;
       }
-    }
     prt_("client done");
   }
-}
 ```
 </details>
 
@@ -6557,10 +6050,8 @@ stack->main() {
         prt_("client got2: {}", reply2);
         close;
       }
-    }
     prt_("client done");
   }
-}
 ```
 </details>
 
@@ -6582,10 +6073,8 @@ stack->main() {
         send "bye";
         close;
       }
-    }
     prt_("server done");
   }
-}
 ```
 </details>
 
@@ -6607,21 +6096,17 @@ stack->main() {
     select name, age from users where age > 21 order by age {
         prt_("row {} {}", name, age);
       }
-    }
     update users set age = 37 where id = 1;
     select age from users where name = "Ada" {
         prt_("ada age={}", age);
       }
-    }
     delete from users where age < 18;
     select count(*) as n from users {
         prt_("count={}", n);
       }
-    }
     close_database;
     prt_("done");
   }
-}
 ```
 </details>
 
@@ -6651,7 +6136,7 @@ rolang::import::<io>
 // STATUS (was: enum SystemStatus -- now a real RoLang enum, B7)
 // ==========================================
 
-enum StationStatus { Operational, Warning, Offline }}
+enum StationStatus { Operational, Warning, Offline }
 
 // ==========================================
 // CLASSES (were: structs)
@@ -6664,14 +6149,12 @@ class Station {
     oxygen: bool;
     comms: bool;
   }
-}
 
 class StationCheck {
     hull_ok: bool;
     oxygen_ok: bool;
     comms_ok: bool;
   }
-}
 
 // ==========================================
 // BUILD STATION
@@ -6680,7 +6163,6 @@ class StationCheck {
 build-> build_station() -> Station {
     return Station("STARWATCH-LEO", "alt 408km", true, true, true);
   }
-}
 
 // ==========================================
 // INTEGRITY CHECKS
@@ -6689,17 +6171,14 @@ build-> build_station() -> Station {
 build-> check_hull(station: Station) -> bool {
     return station.hull;
   }
-}
 
 build-> check_oxygen(station: Station) -> bool {
     return station.oxygen;
   }
-}
 
 build-> check_comms(station: Station) -> bool {
     return station.comms;
   }
-}
 
 // ==========================================
 // AGGREGATE CHECK
@@ -6712,7 +6191,6 @@ build-> run_checks(station: Station) -> StationCheck {
     check_comms(station)
     );
   }
-}
 
 // ==========================================
 // CENTRAL STATUS (was: get_status returning StationStatus)
@@ -6722,15 +6200,13 @@ build-> get_status(checks: StationCheck) -> StationStatus {
     if !checks.comms_ok {
         return StationStatus::Offline;
       }
-    } else if !checks.hull_ok || !checks.oxygen_ok {
+     else if !checks.hull_ok || !checks.oxygen_ok {
         return StationStatus::Warning;
       }
-    } else {
+     else {
         return StationStatus::Operational;
       }
-    }
   }
-}
 
 // ==========================================
 // STRING HELPERS (now builtins, 0.9/B11)
@@ -6742,13 +6218,11 @@ build-> get_status(checks: StationCheck) -> StationStatus {
 // describe_status via consultate:: (Rust: match on the enum)
 build-> describe_status(st: StationStatus) {
     consultate::(st) {
-        StationStatus::Operational => { prt_("  -> all decks nominal, crew green"); }}
-        StationStatus::Warning => { prt_("  -> degraded: inspect hull/oxygen"); }}
-        StationStatus::Offline => { prt_("  -> DARK: comms lost, drifting silent"); }}
+        StationStatus::Operational => { prt_("  -> all decks nominal, crew green"); }
+        StationStatus::Warning => { prt_("  -> degraded: inspect hull/oxygen"); }
+        StationStatus::Offline => { prt_("  -> DARK: comms lost, drifting silent"); }
       }
-    }
   }
-}
 
 // ==========================================
 // DISPLAY DASHBOARD
@@ -6767,7 +6241,6 @@ build-> display_station(station: Station, checks: StationCheck) {
     prt_("STATUS:      {}", get_status(checks));
     prt_("================================");
   }
-}
 
 // ==========================================
 // FOR LOOP DEMO (was: array of tuples + for-in destructuring)
@@ -6785,9 +6258,7 @@ build-> for_loop_demo(checks: StationCheck) {
     for i in 0..names.len {
         prt_("{}: {}", names[i], results[i]);
       }
-    }
   }
-}
 
 // ==========================================
 // WHILE LOOP DEMO
@@ -6799,9 +6270,7 @@ build-> while_loop_demo() {
         prt_("Orbit pass: {}", orbit);
         orbit += 1;
       }
-    }
   }
-}
 
 // ==========================================
 // STRING LAB
@@ -6827,7 +6296,6 @@ build-> string_lab() {
     prt_("split:        {}", callsign.trim().split('-'));
     prt_("slice[2..11]: '{}'", callsign[2..11]);
   }
-}
 
 // ==========================================
 // MAIN MENU (was: loop + match on stdin line)
@@ -6855,13 +6323,12 @@ stack->main() {
         if trimmed.len == 1 {
             choice = trimmed[0];
           }
-        }
 
         if choice == '1' {
             let checks := run_checks(station);
             display_station(station, checks);
           }
-        } else if choice == '2' {
+         else if choice == '2' {
             let checks := run_checks(station);
             prt_("\nIntegrity checks completed.");
             prt_("Hull: {}", checks.hull_ok);
@@ -6870,33 +6337,30 @@ stack->main() {
             prt_("Status: {}", get_status(checks));
             describe_status(get_status(checks));
           }
-        } else if choice == '3' {
+         else if choice == '3' {
             let checks := run_checks(station);
             for_loop_demo(checks);
           }
-        } else if choice == '4' {
+         else if choice == '4' {
             while_loop_demo();
           }
-        } else if choice == '5' {
+         else if choice == '5' {
             string_lab();
           }
-        } else if choice == '0' {
+         else if choice == '0' {
             prt_("Returning control to Mission Console...");
             running = false;
           }
-        } else if trimmed.len == 0 {
+         else if trimmed.len == 0 {
             // EOF on stdin (scripted runs): exit cleanly instead of looping.
             prt_("Returning control to Mission Console...");
             running = false;
           }
-        } else {
+         else {
             prt_("Invalid selection.");
           }
-        }
       }
-    }
   }
-}
 ```
 </details>
 
@@ -6918,7 +6382,6 @@ stack->main() {
     prt_("slice={} {} {} {}", s[2..7], s[..3], s[9..], s[..]);
     let mut count: i64 = 0;
     for ch in "héllo" { count += 1; prt_("{} ", ch); }
-    }
     prt_("");
     prt_("count={} eq={} cmp={}", count, "abc" == "abc", "abc" < "abd");
     prt_("concat={}", "con" + "cat" + "enate");
@@ -6926,7 +6389,6 @@ stack->main() {
     prt_("repeat={}", "ab".repeat(3));
     prt_("byte_len={} find_byte={} byte_slice={}", "héllo".byte_len(), "héllo".find_byte("llo", 0), "héllo".byte_slice(0, 3));
   }
-}
 ```
 </details>
 
@@ -6970,7 +6432,6 @@ stack->main() {
     sleep 1 milliseconds;
     prt_("done");
   }
-}
 ```
 </details>
 
@@ -7016,7 +6477,6 @@ stack->main() {
     observes daylight as od;
     prt_("tz known={}", tz == tz && od == od);
   }
-}
 ```
 </details>
 
@@ -7043,7 +6503,6 @@ build-> html() -> code {
     }
     end_code();
   }
-}
 build-> css() -> code {
     start_coding("css") {
         #title { color: #e07a2f; }
@@ -7051,7 +6510,6 @@ build-> css() -> code {
     }
     end_code();
   }
-}
 build-> javascript() -> code {
     start_coding("javascript") {
         document.getElementById("btn").addEventListener("click", () => {
@@ -7060,7 +6518,6 @@ build-> javascript() -> code {
     }
     end_code();
   }
-}
 stack->main() {
     let page_html := html();
     let page_css := css();
@@ -7068,7 +6525,6 @@ stack->main() {
     let page := build_web_page(page_html, page_css, page_js);
     prt_("{}", page);
   }
-}
 ```
 </details>
 
@@ -7093,7 +6549,6 @@ stack->main() {
     prt_("bluetooth={} name='{}'", bt, bluetooth_name());
     prt_("discoverable off={}", set_bluetooth_discoverable(false));
   }
-}
 ```
 </details>
 
@@ -7108,7 +6563,7 @@ rolang compile <file.ro> -o <prog>
 rolang compile <file.ro> --emit-c <file.c>
                             emit generated C only
 rolang fmt [--check|--stdout] <file.ro>
-                            format (4-space indent, }} block closes)
+                            format (4-space indent, single-} block closes)
 rolang build [target]       bundle a project/file into one runnable .ro
 rolang preview <file.ro> [-o out.html | --stdout]
                             build a web_dev page to HTML (RoStudio's

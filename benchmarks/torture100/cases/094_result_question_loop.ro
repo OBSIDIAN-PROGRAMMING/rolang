@@ -6,7 +6,6 @@ build-> conv(s: string) -> Result[i64, parse] {
     let n := parse_i64(s)?;
     return ok(n * 2);
   }
-}
 
 stack->main() {
     let mut s: i64 = 0;
@@ -15,9 +14,6 @@ stack->main() {
         if r.ok {
             s += r.value;
           }
-        }
       }
-    }
     prt_("s={}", s);
-}
 }

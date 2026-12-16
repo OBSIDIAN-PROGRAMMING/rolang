@@ -2,7 +2,6 @@
 // Run it with: rolang run examples/formats.ro
 rolang::import::<quickprt>
 class Point { x: i64; y: i64; }
-}
 stack->main() {
     prt_("pi={:.2} full={} exp={}", 3.14159265, 3.14159265, 1e3);
     prt_("hex={:#x} up={:X} bin={:b} oct={:o} bin8={:08b} prec={:.4x}", 255, 255, 5, 8, 10, 255);
@@ -15,4 +14,3 @@ stack->main() {
     prt_("neg={} zero={}", -42, 0);
     prt_("big={}", 1234567890123);
   }
-}

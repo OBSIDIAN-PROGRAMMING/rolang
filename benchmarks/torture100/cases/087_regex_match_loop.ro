@@ -8,9 +8,6 @@ stack->main() {
         if regex_match(text, "[0-9]+") {
             hits++;
           }
-        }
       }
-    }
     prt_("hits={}", hits);
-}
 }

@@ -6,7 +6,5 @@ stack->main() {
         let s := sprint("{:.3}", i * 0.37);
         t += s.len;
       }
-    }
     prt_("t={}", t);
-}
 }

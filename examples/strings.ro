@@ -13,7 +13,6 @@ stack->main() {
     prt_("slice={} {} {} {}", s[2..7], s[..3], s[9..], s[..]);
     let mut count: i64 = 0;
     for ch in "héllo" { count += 1; prt_("{} ", ch); }
-    }
     prt_("");
     prt_("count={} eq={} cmp={}", count, "abc" == "abc", "abc" < "abd");
     prt_("concat={}", "con" + "cat" + "enate");
@@ -21,4 +20,3 @@ stack->main() {
     prt_("repeat={}", "ab".repeat(3));
     prt_("byte_len={} find_byte={} byte_slice={}", "héllo".byte_len(), "héllo".find_byte("llo", 0), "héllo".byte_slice(0, 3));
   }
-}

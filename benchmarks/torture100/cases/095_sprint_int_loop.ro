@@ -6,7 +6,5 @@ stack->main() {
         let s := sprint("{}", i);
         t += s.len + ord(s[0]) + ord(s[s.len - 1]);
       }
-    }
     prt_("t={}", t);
-}
 }

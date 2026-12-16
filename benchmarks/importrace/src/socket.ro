@@ -11,14 +11,10 @@ stack->main() {
             if msg.len == 0 {
                 done = true;
               }
-            } else {
+             else {
                 send msg;
               }
-            }
           }
-        }
         close;
       }
-    }
   }
-}

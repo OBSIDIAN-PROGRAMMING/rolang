@@ -13,13 +13,9 @@ stack->main() {
             ask question as reply;
             prt_("AI: {}", reply);
           }
-        }
         command "status" about "is the model reachable?" {
             status as s;
             prt_("ai={}", s);
           }
-        }
       }
-    }
   }
-}

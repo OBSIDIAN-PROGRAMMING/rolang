@@ -11,9 +11,6 @@ stack->main() {
         if decompressed(packed) == msg {
             ok++;
           }
-        }
       }
-    }
     prt_("ok={} tlen={}", ok, tlen);
-}
 }

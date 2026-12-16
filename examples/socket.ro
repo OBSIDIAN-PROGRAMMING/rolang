@@ -18,7 +18,5 @@ stack->main() {
         send "pong";
         close;
       }
-    }
     prt_("server done");
   }
-}

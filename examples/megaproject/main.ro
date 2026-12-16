@@ -47,17 +47,14 @@ let mut blink_count: i64 = 0;
 build-> square(x: i64) -> i64 {
     return x * x;
   }
-}
 build-> bump(n: i64) -> i64 {
     for i in 0..n {
         lock mega_guard;
         increase mega_total by 1;
         unlock mega_guard;
       }
-    }
     return 0;
   }
-}
 build-> serve() -> i64 {
     set_server("127.0.0.1:19147") {
         signal listening;
@@ -66,10 +63,8 @@ build-> serve() -> i64 {
         send "pong";
         close;
       }
-    }
     return 0;
   }
-}
 build-> device_esp() {
     esp32 {
         pin 2 as output;
@@ -83,16 +78,13 @@ build-> device_esp() {
         read temperature as temp;
         prt_("esp temp={}", temp);
       }
-    }
   }
-}
 build-> device_arduino() {
     arduino {
         setup {
             pin 13 as output;
             serial begin 9600;
           }
-        }
         loop {
             led on pin 13;
             wait 1 milliseconds;
@@ -101,13 +93,9 @@ build-> device_arduino() {
             if blink_count >= 2 {
                 deep sleep;
               }
-            }
           }
-        }
       }
-    }
   }
-}
 build-> device_pi() {
     raspberrypi {
         pin 17 as output;
@@ -118,16 +106,13 @@ build-> device_pi() {
         camera last as shot;
         prt_("pi shot={}", shot);
       }
-    }
   }
-}
 build-> foreign_python() -> code {
     start_coding("python") {
         print("hello from python", 20 + 22)
     }
     end_code();
   }
-}
 stack->main() {
     prt_("{}", section_title("megaproject"));
     prt_("double={}", double_it(21));
@@ -191,12 +176,10 @@ stack->main() {
     select name from jobs where done = 1 order by id {
         prt_("done job {}", name);
       }
-    }
     update jobs set done = 1 where id = 2;
     select count(*) as n from jobs where done = 1 {
         prt_("done count={}", n);
       }
-    }
     close_database;
 
     prt_("{}", section_title("ai"));
@@ -246,7 +229,6 @@ stack->main() {
         prt_("socket answer={}", answer);
         close;
       }
-    }
     wait for srv;
 
     prt_("{}", section_title("devices and foreign code"));
@@ -273,7 +255,6 @@ stack->main() {
         transmission count as txs;
         prt_("tx={}", txs);
       }
-    }
     flipper one {
         open linux terminal;
         run terminal command "echo mega" as term_out;
@@ -281,7 +262,6 @@ stack->main() {
         measure power consumption as watts;
         prt_("term={} wifi={} watts={}", term_out, wifi_ok, watts);
       }
-    }
 
     prt_("{}", section_title("gui"));
     window "Megaproject" about "tour window" {
@@ -291,9 +271,7 @@ stack->main() {
         button "Quit" {
             close;
           }
-        }
       }
-    }
     prt_("window closed");
 
     prt_("{}", section_title("regex compress uuid"));
@@ -332,8 +310,5 @@ stack->main() {
         command "status" about "report status" {
             prt_("mega status ok");
           }
-        }
       }
-    }
   }
-}

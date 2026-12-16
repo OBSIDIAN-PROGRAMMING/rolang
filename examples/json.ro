@@ -31,10 +31,9 @@ stack->main() {
     to json arr as atext;
     prt_("arr={}", atext);
     prt_("age+1={} name==Ada={} age>30={}", data.age + 1, data.name == "Ada", data.age > 30);
-    if data.active { prt_("active branch"); }}
+    if data.active { prt_("active branch"); }
     write json file "example.json" with data;
     read json file "example.json" as loaded;
     let loaded_name: string = loaded.name;
     prt_("loaded={}", loaded_name);
   }
-}

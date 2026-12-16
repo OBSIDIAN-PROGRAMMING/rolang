@@ -9,17 +9,14 @@ build-> fib(n: i64) -> i64 {
     if n < 2 {
         return n;
       }
-    }
     return fib(n - 1) + fib(n - 2);
   }
-}
 
 build-> sieve(n: i64) -> i64 {
     let mut is_prime: [bool] = [];
     for i in 0..n + 1 {
         is_prime.push(true);
       }
-    }
     let mut p: i64 = 2;
     while p * p <= n {
         if is_prime[p] {
@@ -28,12 +25,9 @@ build-> sieve(n: i64) -> i64 {
                 is_prime[m] = false;
                 m += p;
               }
-            }
           }
-        }
         p++;
       }
-    }
     let mut count: i64 = 0;
     let mut sum: i64 = 0;
     for i in 2..n + 1 {
@@ -41,12 +35,9 @@ build-> sieve(n: i64) -> i64 {
             count++;
             sum += i;
           }
-        }
       }
-    }
     return count * 100000000 + sum % 100000000;
   }
-}
 
 build-> mandel(w: i64, h: i64, max_iter: i64) -> i64 {
     let mut total: i64 = 0;
@@ -63,19 +54,14 @@ build-> mandel(w: i64, h: i64, max_iter: i64) -> i64 {
                 zx = nx;
                 iter++;
               }
-            }
             total += iter;
           }
-        }
       }
-    }
     return total;
   }
-}
 
 stack->main() {
     prt_("fib={}", fib(32));
     prt_("sieve={}", sieve(5000000));
     prt_("mandel={}", mandel(600, 600, 200));
   }
-}

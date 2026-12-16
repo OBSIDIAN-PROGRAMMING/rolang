@@ -11,55 +11,45 @@ pub let mut counter: i64 = 0;
 build-> lib_helper() {
     prt_("  [lib] helper ran (private to lib.ro)");
   }
-}
 
 // ---- pub class + build->class methods ----
 pub class Greeter {
     name: string;
     count: i64;
   }
-}
 
 build->class Greeter {
     build-> hello(self) -> string {
         return "hello, " + self.name + "!";
       }
-    }
     build-> greetings_so_far(self) -> i64 {
         return self.count;
       }
-    }
   }
-}
 
 // ---- pub functions ----
 pub build-> greeting(name: string) -> string {
     lib_helper();
     return "hello, " + name + "!";
   }
-}
 
 pub build-> bump_counter(by: i64) -> i64 {
     counter += by;
     return counter;
   }
-}
 
 // private: importers cannot call this (compile error if they try)
 build-> secret_multiplier(n: i64) -> i64 {
     return n * 1000;
   }
-}
 
 // uses the private helper internally (fine: same file)
 pub build-> triple_via_secret(n: i64) -> i64 {
     return secret_multiplier(n) / 1000 * 3;
   }
-}
 
 // ---- pub Result function with ? propagation ----
 pub build-> parse_and_double(s: string) -> Result[i64, parse] {
     let n := parse_i64(s)?;
     return ok(n * 2);
   }
-}

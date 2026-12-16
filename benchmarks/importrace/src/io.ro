@@ -12,24 +12,20 @@ stack->main() -> Result[i64, file] {
         if c == '-' {
             neg = true;
           }
-        } else if c >= '0' && c <= '9' {
+         else if c >= '0' && c <= '9' {
             cur = cur * 10 + (ord(c) - 48);
           }
-        } else {
+         else {
             if neg {
                 s -= cur;
               }
-            } else {
+             else {
                 s += cur;
               }
-            }
             cur = 0;
             neg = false;
           }
-        }
       }
-    }
     prt_("s={}", s);
     return ok(0);
   }
-}

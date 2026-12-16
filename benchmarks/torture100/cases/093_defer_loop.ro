@@ -1,20 +1,17 @@
 rolang::import::<quickprt>
 
-build-> noop(x: i64) { }}
+build-> noop(x: i64) { }
 build-> work(n: i64) -> i64 {
     defer noop(1);
     defer noop(2);
     defer noop(3);
     return n * 2;
   }
-}
 
 stack->main() {
     let mut s: i64 = 0;
     for i in 0..200000 {
         s += work(i % 1000);
       }
-    }
     prt_("s={}", s);
-}
 }

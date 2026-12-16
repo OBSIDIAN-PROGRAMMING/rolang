@@ -10,10 +10,7 @@ stack->main() {
         if back == msg {
             ok++;
           }
-        }
         t += back.len;
       }
-    }
     prt_("ok={} t={}", ok, t);
   }
-}

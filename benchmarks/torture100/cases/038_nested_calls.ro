@@ -3,14 +3,11 @@ rolang::import::<quickprt>
 build-> f(x: i64) -> i64 {
     return x * 2 + 3;
   }
-}
 
 stack->main() {
     let mut s: i64 = 0;
     for n in 0..300000 {
         s += f(f(f(n % 100)));
       }
-    }
     prt_("s={}", s % 1000000007);
-}
 }

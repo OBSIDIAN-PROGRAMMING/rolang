@@ -4,20 +4,16 @@ class N {
     val: i64;
     next_idx: i64;
   }
-}
 stack->main() {
     let mut nodes: [N] = [];
     for i in 0..1000 {
         nodes.push(N(i, (i + 1) % 1000));
       }
-    }
     let mut idx: i64 = 0;
     let mut s: i64 = 0;
     for step in 0..500000 {
         s += nodes[idx].val;
         idx = nodes[idx].next_idx;
       }
-    }
     prt_("s={}", s);
-}
 }

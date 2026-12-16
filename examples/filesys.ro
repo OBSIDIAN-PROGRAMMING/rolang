@@ -26,4 +26,3 @@ stack->main() {
     prt_("cwd={}", here);
     remove_folder("/tmp/opencode/filesys_demo/sub");
   }
-}

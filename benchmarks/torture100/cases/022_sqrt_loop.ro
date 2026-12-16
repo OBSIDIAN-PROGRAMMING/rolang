@@ -5,7 +5,5 @@ stack->main() {
     for i in 1..1000001 {
         s += sqrt(i * 1.0);
       }
-    }
     prt_("s={:.4}", s);
-}
 }

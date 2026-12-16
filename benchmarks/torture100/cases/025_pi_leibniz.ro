@@ -7,12 +7,9 @@ stack->main() {
         if i % 2 == 0 {
             s += term;
           }
-        } else {
+         else {
             s -= term;
           }
-        }
       }
-    }
     prt_("pi={:.6}", s * 4.0);
-}
 }

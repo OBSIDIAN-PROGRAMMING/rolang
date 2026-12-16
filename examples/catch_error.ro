@@ -20,10 +20,8 @@ build-> average(xs: [i64]) -> i64 {
     for x in xs {
         total += x;
       }
-    }
     return total / xs.len;
   }
-}
 
 stack->main() {
     catch_error(main);
@@ -32,4 +30,3 @@ stack->main() {
     prt_("checked clean, now running");
     end_catch(main);
   }
-}

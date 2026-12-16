@@ -15,12 +15,8 @@ stack->main() {
                 zx = nx;
                 iter++;
               }
-            }
             total += iter;
           }
-        }
       }
-    }
     prt_("total={}", total);
-}
 }

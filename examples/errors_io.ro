@@ -7,20 +7,16 @@ build-> double_it(s: string) -> Result[i64, parse] {
     let n := parse_i64(s)?;
     return ok(n * 2);
   }
-}
 stack->main() -> Result[i64, file] {
     eprt_file("warn: using defaults");
     eprt_state("state note (continues)");
     let r := double_it("21");
     if r.ok { prt_("double={}", r.value); }
-    }
     let bad := double_it("xyz");
     if bad.ok { prt_("bad={}", bad.value); }
-    } else { eprt_parse("handled: {} [kind={}]", bad.message, bad.kind); }
-    }
+     else { eprt_parse("handled: {} [kind={}]", bad.message, bad.kind); }
     let w := write_file("/tmp/opencode/bigtest_note.txt", "hello io\n");
     if w.ok { prt_("wrote exists={}", file_exists("/tmp/opencode/bigtest_note.txt")); }
-    }
     let content := read_file("/tmp/opencode/bigtest_note.txt")?;
     prt_("read='{}' len={}", content, content.len);
     prt("name? ");
@@ -28,7 +24,5 @@ stack->main() -> Result[i64, file] {
     prt_("got line='{}'", line);
     let f := parse_f64("2.5");
     if f.ok { prt_("f={:.1}", f.value); }
-    }
     return ok(0);
   }
-}

@@ -20,28 +20,25 @@ rolang::mod::<esp32>
 rolang::mod::<arduino>
 rolang::mod::<raspberrypi>
 
-build-> first<T>(xs: [T]) -> T { return xs[0]; }}
+build-> first<T>(xs: [T]) -> T { return xs[0]; }
 
-class Box<T> { mut value: T; }}
-build->class Box { build-> get(self) -> T { return self.value; }} }}
+class Box<T> { mut value: T; }
+build->class Box { build-> get(self) -> T { return self.value; } }
 
-enum Option<T> { Some(T), None }}
+enum Option<T> { Some(T), None }
 
 build-> describe(label: string, n: i64) -> string {
     if n % 2 == 0 {
         return label + " is even";
       }
-    } else {
+     else {
         return label + " is odd";
       }
-    }
   }
-}
 
 build-> cleanup(tag: string) {
     prt_("cleanup: {}", tag);
   }
-}
 
 // CLI + GUI demos (defined, not called: runnable versions are
 // examples/cli.ro and examples/gui.ro).
@@ -50,22 +47,16 @@ build-> cli_demo() {
         command "go" about "say go" {
             prt_("go!");
           }
-        }
       }
-    }
   }
-}
 build-> gui_demo() {
     window "Demo" {
         label "Demo window" as note
         button "Close" {
             close;
           }
-        }
       }
-    }
   }
-}
 
 // Socket demo (defined, not called: runnable version is socket.ro).
 build-> sock_demo() {
@@ -76,9 +67,7 @@ build-> sock_demo() {
         prt_("reply: {}", reply);
         close;
       }
-    }
   }
-}
 
 // ESP32 demo (defined, not called: runnable version is esp32.ro).
 build-> esp_demo() {
@@ -90,9 +79,7 @@ build-> esp_demo() {
         prt_("analog={}", raw);
         deep sleep;
       }
-    }
   }
-}
 
 // Arduino + Raspberry Pi demos (defined, not called: see arduino.ro
 // and raspberrypi.ro for the runnable versions).
@@ -101,25 +88,19 @@ build-> arduino_demo() {
         setup {
             pin 13 as output;
           }
-        }
         loop {
             led on pin 13;
             deep sleep;
           }
-        }
       }
-    }
   }
-}
 build-> pi_demo() {
     raspberrypi {
         pin 17 as output;
         led on pin 17;
         deep sleep;
       }
-    }
   }
-}
 
 // Filesys demo (defined, not called: runnable version is filesys.ro).
 build-> filesys_demo() {
@@ -130,7 +111,6 @@ build-> filesys_demo() {
     read_text("/tmp/opencode/filesys_demo/demo.txt") as content;
     prt_("demo='{}'", content);
   }
-}
 
 // AI demo (defined, not called: runnable versions are ai.ro,
 // ai_cli.ro and ai_gui.ro).
@@ -138,7 +118,6 @@ build-> ai_demo() {
     ask "Say hello" as reply;
     prt_("AI: {}", reply);
   }
-}
 
 // SQL demo (defined, not called: runnable version is sql.ro).
 build-> sql_demo() {
@@ -148,10 +127,8 @@ build-> sql_demo() {
     select text from notes {
         prt_("note: {}", text);
       }
-    }
     close_database;
   }
-}
 
 // Systemproc demo (defined, not called: runnable version is systemproc.ro).
 build-> sysproc_demo() {
@@ -159,14 +136,12 @@ build-> sysproc_demo() {
     processor count as cpus;
     prt_("{} on {} cores", p, cpus);
   }
-}
 
 // Hashit demo (defined, not called: runnable version is hashit.ro).
 build-> hash_demo() {
     hash "sha256" of "hello" as h;
     prt_("sha256={}", h);
   }
-}
 
 // JSON demo (defined, not called: runnable version is json.ro).
 build-> json_demo() {
@@ -174,25 +149,21 @@ build-> json_demo() {
     to json lit as text;
     prt_("json={}", text);
   }
-}
 // Concurrency demo (defined, not called: runnable version is concurrency.ro).
 build-> conc_square(x: i64) -> i64 {
     return x * x;
   }
-}
 build-> conc_demo() {
     start thread conc_square(3) as j;
     result of j as r;
     prt_("square={}", r);
   }
-}
 // Time demo (defined, not called: runnable version is time.ro).
 build-> time_demo() {
     parse time "%Y-%m-%d" from "2026-06-15" as t;
     year of t as y;
     prt_("year={}", y);
   }
-}
 
 // Code demo (defined, not called: runnable version is code.ro).
 build-> code_demo() -> code {
@@ -201,7 +172,6 @@ build-> code_demo() -> code {
     }
     end_code();
   }
-}
 
 stack->main() {
     defer cleanup("main is done");  // Go-style defer (runs last, LIFO)
@@ -210,12 +180,10 @@ stack->main() {
     for i in 1..4 {
         prt("{} ", i);
       }
-    }
     prt_("");
     for i in 1..=3 {
         prt("{} ", i);
       }
-    }
     prt_("");
 
     // C/Go-style for with init, condition and post statement
@@ -225,10 +193,8 @@ stack->main() {
         if j == 2 {
             continue;
           }
-        }
         prt_("j={} total={}", j, total);
       }
-    }
 
     // while loop
     let mut n: i64 = 3;
@@ -238,9 +204,7 @@ stack->main() {
         if n == 1 {
             break;
           }
-        }
       }
-    }
 
     // Go-style condition-only for (like while)
     let mut k: i64 = 0;
@@ -248,20 +212,18 @@ stack->main() {
         prt_("k={}", k);
         k++;
       }
-    }
 
     // Generics (inferred or explicit) + a stored generic lambda
     let bx := Box(42);
-    let id := |<T>|x: T| -> T { return x; }};
+    let id := |<T>|x: T| -> T { return x; };
     prt_("first={} box={} id={} {}", first([10, 20]), bx.get(), id(1), id("s"));
 
     // Enums + consultate::
     let oo := Option::Some(7);
     consultate::(oo) {
-        Option::Some(v) => { prt_("some {}", v); }}
-        Option::None => { prt_("none"); }}
+        Option::Some(v) => { prt_("some {}", v); }
+        Option::None => { prt_("none"); }
       }
-    }
 
     // Strings, bools, chars and every prt_ placeholder kind
     let ok: bool = true;
@@ -272,4 +234,3 @@ stack->main() {
     prt_("wide={:6} zero={:04}", 42, 7);
     prt_("bitwise={} {} {} sqrt={:.1}", 12 & 10, 1 << 8, 255 >> 4, sqrt(49.0));
   }
-}

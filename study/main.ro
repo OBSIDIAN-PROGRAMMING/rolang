@@ -40,63 +40,51 @@ build-> factorial(n: i64) -> i64 {
     if n <= 1 {
         return 1;
       }
-    }
     return n * factorial(n - 1);  // recursion
   }
-}
 
 build-> countdown(mut n: i64) {  // mut parameter
     while n > 0 {
         prt("{} ", n);
         n--;
       }
-    }
     prt_("go!");
   }
-}
 
 build-> grade_of(points: i64) -> string {
     if points >= 90 {
         return "A";
       }
-    } else if points >= 60 {
+     else if points >= 60 {
         return "B";
       }
-    } else {
+     else {
         return "C";
       }
-    }
   }
-}
 
 // ================= §9 classes =================
 class Point {
     x: i64;
     y: i64;
   }
-}
 
 build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
-    }
     build-> manhattan(self) -> i64 {
         if self.x < 0 {
             return -self.x + self.y;
           }
-        }
         return self.x + self.y;
       }
-    }
   }
-}
 
 class Line {
     a: Point;  // class-typed field
     b: Point;
   }
-}
 
 build->class Line {
     build-> length2(self) -> i64 {
@@ -104,51 +92,41 @@ build->class Line {
         let dy: i64 = self.b.y - self.a.y;
         return dx * dx + dy * dy;
       }
-    }
   }
-}
 
 class Counter {
     mut value: i64;  // mut field
   }
-}
 
 build->class Counter {
     build-> inc(self) {
         self.value += 1;  // plain self may assign a mut field
       }
-    }
     build-> add(mut self, by: i64) {
         self.value += by;  // mut self may assign any field
       }
-    }
     build-> get(self) -> i64 {
         return self.value;
       }
-    }
   }
-}
 
 // ================= §9b generics (B10) =================
-build-> first_or<T>(xs: [T]) -> T { return xs[0]; }}
+build-> first_or<T>(xs: [T]) -> T { return xs[0]; }
 
-build-> identity_gen<T>(x: T) -> T { return x; }}
+build-> identity_gen<T>(x: T) -> T { return x; }
 
 class Cell<T> {
     mut value: T;
   }
-}
 
 build->class Cell {
-    build-> get(self) -> T { return self.value; }}
+    build-> get(self) -> T { return self.value; }
   }
-}
 
 enum Maybe<T> {
     Some(T),
     None,
   }
-}
 
 // ================= §13 Result helpers =================
 build-> parse_positive(s: string) -> Result[i64, parse] {
@@ -156,10 +134,8 @@ build-> parse_positive(s: string) -> Result[i64, parse] {
     if n < 0 {
         return err_parse("negative number");
       }
-    }
     return ok(n);
   }
-}
 
 // ================= §13b web pages (web_dev mod) =================
 build-> study_html() -> code {
@@ -168,21 +144,18 @@ build-> study_html() -> code {
     }
     end_code();
   }
-}
 build-> study_css() -> code {
     start_coding("css") {
         #study-title { color: olive; }
     }
     end_code();
   }
-}
 build-> study_js() -> code {
     start_coding("javascript") {
         console.log("study page");
     }
     end_code();
   }
-}
 
 // ================= §14/17 entry point =================
 stack->main() -> Result[i64, file] {
@@ -213,11 +186,9 @@ stack->main() -> Result[i64, file] {
     if greeting == "Hello, Ada!" {
         prt_("string match: {}", greeting);
       }
-    }
     if alive && hp > 0 || !alive {
         prt_("logic: still in the game");
       }
-    }
 
     // ---- §5 functions ----
     prt_("factorial(6)={} grade(85)={}", factorial(6), grade_of(85));
@@ -227,31 +198,28 @@ stack->main() -> Result[i64, file] {
 
     // ---- §7 loops: all four forms ----
     prt("range-for 1..4: ");
-    for i in 1..4 { prt("{} ", i); }}
+    for i in 1..4 { prt("{} ", i); }
     prt_("");
     prt("range-for 1..=3: ");
-    for i in 1..=3 { prt("{} ", i); }}
+    for i in 1..=3 { prt("{} ", i); }
     prt_("");
     let mut total: i64 = 0;
     for j := 0; j < 10; j++ {  // C/Go three-part for
-        if j == 2 { continue; }}
-        if j == 5 { break; }}
+        if j == 2 { continue; }
+        if j == 5 { break; }
         total += j;
       }
-    }
     prt_("C-for total (0+1+3+4)={}", total);
     let mut k: i64 = 0;
     for k < 2 {  // condition-only for
         prt_("cond-for k={}", k);
         k++;
       }
-    }
     let mut n: i64 = 3;
     while n > 0 {  // while
         prt_("countdown {}", n);
         n--;
       }
-    }
 
     // ---- §9 classes and build->class ----
     prt_("== classes ==");
@@ -284,7 +252,6 @@ stack->main() -> Result[i64, file] {
     for pt in points {
         dist_sum += pt.dist2();
       }
-    }
     prt_("points={} dist_sum={}", points, dist_sum);
     let matrix := [[1, 2], [3, 4]];
     prt_("matrix[1][0]={} matrix={}", matrix[1][0], matrix);
@@ -298,9 +265,7 @@ stack->main() -> Result[i64, file] {
         if ch == 'o' || ch == 'a' {
             vowels++;
           }
-        }
       }
-    }
     prt_("vowels in {} = {}", word, vowels);
 
     // ---- §12 printing placeholders ----
@@ -317,34 +282,30 @@ stack->main() -> Result[i64, file] {
         prt_("parse ok value={} kind='{}'", parsed.value, parsed.kind);
         prt_("unwrap={}", parsed.unwrap());
       }
-    } else {
+     else {
         eprt_parse("parse failed: {} [kind={}]", parsed.message, parsed.kind);
       }
-    }
     let bad := parse_i64("xyz");
     if bad.ok {
         prt_("bad value={}", bad.value);
       }
-    } else {
+     else {
         eprt_parse("manual handle: {} [kind={}]", bad.message, bad.kind);
       }
-    }
     let pos := parse_positive("42");
     if pos.ok {
         prt_("parse_positive ok={}", pos.value);
       }
-    } else {
+     else {
         eprt_parse("pos err kind={}", pos.kind);
       }
-    }
     let neg := parse_positive("-5");
     if neg.ok {
         prt_("neg ok={}", neg.value);
       }
-    } else {
+     else {
         eprt_parse("neg err: {}", neg.message);
       }
-    }
 
     // ---- §14 eprt_<kind> warnings (non-fatal) ----
     eprt_state("state warning (continues)");
@@ -357,38 +318,33 @@ stack->main() -> Result[i64, file] {
         eprt_input("no stdin; using default 21");
         prt_("readln default path taken");
       }
-    } else {
+     else {
         prt_("readln got '{}'", typed);
       }
-    }
     let wres := write_file("/tmp/opencode/rolang-study.txt", "12345");
     if wres.ok {
         prt_("wrote file, exists={}", file_exists("/tmp/opencode/rolang-study.txt"));
       }
-    } else {
+     else {
         eprt_file? ("write failed: {}", wres.message);
       }
-    }
     let via := read_file("/tmp/opencode/rolang-study.txt")?;  // ? propagates file errors
     prt_("read_file -> '{}' len={}", via, via.len);
     let fparsed := parse_i64(via);
     if fparsed.ok {
         prt_("file content as i64 = {}", fparsed.value);
       }
-    }
     let missing := read_file("/tmp/opencode/rolang-study-missing.txt");
     if missing.ok {
         prt_("missing ok len={}", missing.value.len);
       }
-    } else {
+     else {
         eprt_file("missing handled, continuing: {} [kind={}]", missing.message, missing.kind);
       }
-    }
     let pi_f := parse_f64("2.5");
     if pi_f.ok {
         prt_("parse_f64={}", pi_f.value);
       }
-    }
 
     // ---- §16 modules (pub items from lib.ro) ----
     prt_("== modules ==");
@@ -400,32 +356,31 @@ stack->main() -> Result[i64, file] {
     if dbl.ok {
         prt_("lib parse_and_double={}", dbl.value);
       }
-    } else {
+     else {
         eprt_parse("lib parse failed: {}", dbl.message);
       }
-    }
     prt_("lib triple_via_secret(7)={}", triple_via_secret(7));
 
     // ---- §17 closures (B9) ----
     prt_("== closures ==");
     let bonus := 5;
-    let add_bonus := |x: i64| -> i64 { return x + bonus; }};  // capture-by-value
-    let ops: [(i64) -> i64] = [add_bonus, |x: i64| -> i64 { return x * 2; }}];
+    let add_bonus := |x: i64| -> i64 { return x + bonus; };  // capture-by-value
+    let ops: [(i64) -> i64] = [add_bonus, |x: i64| -> i64 { return x * 2; }];
     prt_("add_bonus(10)={} ops[0](1)={} ops[1](21)={}", add_bonus(10), ops[0](1), ops[1](21));
     let mut snap_src: i64 = 1;
-    let snap := || -> i64 { return snap_src; }};
+    let snap := || -> i64 { return snap_src; };
     snap_src = 99;
     prt_("snapshot={} (captured 1, outer now {})", snap(), snap_src);
     let fact_as_value := factorial;  // named-function lift
     prt_("lifted factorial(5)={}", fact_as_value(5));
     let mut tally: i64 = 0;
-    let bump_tally := || -> i64 { tally += 1; return tally; }};  // mutable capture cell
+    let bump_tally := || -> i64 { tally += 1; return tally; };  // mutable capture cell
     let fib := |n: i64| -> i64 {                                 // recursive lambda
-        if n < 2 { return n; }}
+        if n < 2 { return n; }
         return fib(n - 1) + fib(n - 2);
       }
-    };
-    let plus1: (i64) -> i64 = |x| { return x + 1; }};  // inferred param type
+    ;
+    let plus1: (i64) -> i64 = |x| { return x + 1; };  // inferred param type
     prt_("tally {} {} {} outer={} fib10={} plus1={}",
     bump_tally(), bump_tally(), bump_tally(), tally, fib(10), plus1(41));
 
@@ -436,10 +391,9 @@ stack->main() -> Result[i64, file] {
     prt_("cell={}", cell.get());
     let maybe := Maybe::Some("yes");
     consultate::(maybe) {
-        Maybe::Some(v) => { prt_("maybe some {}", v); }}
-        Maybe::None => { prt_("maybe none"); }}
+        Maybe::Some(v) => { prt_("maybe some {}", v); }
+        Maybe::None => { prt_("maybe none"); }
       }
-    }
 
     // ---- §18b web_dev: bind html + css + javascript into one page ----
     prt_("== web pages ==");
@@ -450,4 +404,3 @@ stack->main() -> Result[i64, file] {
     prt_("== done ==");
     return ok(score);
   }
-}

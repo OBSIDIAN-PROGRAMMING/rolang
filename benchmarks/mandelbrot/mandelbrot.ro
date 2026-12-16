@@ -26,18 +26,13 @@ stack->main() {
                 zx = nx;
                 iter += 1;
               }
-            }
             total_iters += iter;
             if iter < max_iter {
                 escaped += 1;
               }
-            }
             px += 1;
           }
-        }
         py += 1;
       }
-    }
     prt_("iters={} escaped={}", total_iters * 2, escaped * 2);
   }
-}

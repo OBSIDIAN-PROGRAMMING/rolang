@@ -3,4 +3,3 @@ rolang::import::<quickprt>
 stack->main() {
     prt_("hello {} {}", "world", 42);
 }
-}

@@ -8,11 +8,8 @@ stack->main() {
         for j in 0..200 {
             add to acc chunk;
           }
-        }
         hex of acc as hx;
         t += hx.len + ord(hx[0]);
       }
-    }
     prt_("t={}", t);
   }
-}

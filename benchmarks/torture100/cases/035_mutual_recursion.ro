@@ -4,18 +4,14 @@ build-> is_even(n: i64) -> bool {
     if n == 0 {
         return true;
       }
-    }
     return is_odd(n - 1);
   }
-}
 build-> is_odd(n: i64) -> bool {
     if n == 0 {
         return false;
       }
-    }
     return is_even(n - 1);
   }
-}
 
 stack->main() {
     let mut s: i64 = 0;
@@ -23,9 +19,6 @@ stack->main() {
         if is_even(10) {
             s += 1;
           }
-        }
       }
-    }
     prt_("s={} deep={}", s, is_even(900));
-}
 }

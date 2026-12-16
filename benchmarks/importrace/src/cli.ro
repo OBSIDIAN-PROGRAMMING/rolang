@@ -8,8 +8,5 @@ stack->main() {
             argument "target" about "what to push"
             prt_("{} {} {}", target, env, force);
           }
-        }
       }
-    }
   }
-}

@@ -9,7 +9,6 @@ pub let mut counter: i64 = 0;
 build-> helper() {
     prt_("helper() called from inside modules_lib.ro");
   }
-}
 
 // private: importers cannot even see this name
 let secret_note: string = "shh";
@@ -19,11 +18,9 @@ pub build-> greeting(name: string) -> string {
     helper();
     return "hello, " + name + "!";
   }
-}
 
 // pub function using this module's own keyed counter
 pub build-> add_to_counter(by: i64) -> i64 {
     counter += by;
     return counter;
   }
-}

@@ -6,7 +6,5 @@ stack->main() {
         let x: i64 = i % 1000;
         total += x * x;
       }
-    }
     prt_("{}", total);
   }
-}

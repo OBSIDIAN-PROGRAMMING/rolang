@@ -19,7 +19,6 @@ stack->main() {
     if args.len > 0 {
         path = args[0];
       }
-    }
     let rc := read_file(path);
     let text := rc.value;
     let n: i64 = text.byte_len();
@@ -38,7 +37,6 @@ stack->main() {
         if nl < 0 {
             nl = n;
           }
-        }
         if nl > pos {
             let c1: i64 = text.find_byte(",", pos);
             let c2: i64 = text.find_byte(",", c1 + 1);
@@ -54,11 +52,9 @@ stack->main() {
                     if d < 0 || d > 9 {
                         ok = false;
                       }
-                    }
                     rid = rid * 10 + d;
                     k += 1;
                   }
-                }
                 let mut rts: i64 = 0;
                 k = c1 + 1;
                 while ok && k < c2 {
@@ -66,11 +62,9 @@ stack->main() {
                     if d < 0 || d > 9 {
                         ok = false;
                       }
-                    }
                     rts = rts * 10 + d;
                     k += 1;
                   }
-                }
                 let mut rval: i64 = 0;
                 k = c4 + 1;
                 while ok && k < nl {
@@ -78,18 +72,15 @@ stack->main() {
                     if d < 0 || d > 9 {
                         ok = false;
                       }
-                    }
                     rval = rval * 10 + d;
                     k += 1;
                   }
-                }
                 if ok {
                     if have && rid != pid {
                         let line: string = sprint("{{\"id\":{},\"ts\":{},\"user\":\"{}\",\"action\":\"{}\",\"value\":{}}}\n", pid, pts, text.byte_slice(puser_lo, puser_hi), text.byte_slice(paction_lo, paction_hi), pval);
                         prt("{}", line);
                         add to acc line;
                       }
-                    }
                     have = true;
                     pid = rid;
                     pts = rts;
@@ -99,21 +90,15 @@ stack->main() {
                     paction_hi = c4;
                     pval = rval;
                   }
-                }
               }
-            }
           }
-        }
         pos = nl + 1;
       }
-    }
     if have {
         let line: string = sprint("{{\"id\":{},\"ts\":{},\"user\":\"{}\",\"action\":\"{}\",\"value\":{}}}\n", pid, pts, text.byte_slice(puser_lo, puser_hi), text.byte_slice(paction_lo, paction_hi), pval);
         prt("{}", line);
         add to acc line;
       }
-    }
     hex of acc as digest;
     prt_("sha256={}", digest);
   }
-}

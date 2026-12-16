@@ -18,16 +18,13 @@ build-> hash_range(text: string, lo: i64, hi: i64) -> string {
         if end > hi {
             end = hi;
           }
-        }
         let part: string = text.byte_slice(pos, end);
         hash "sha256" of part as d;
         out += d;
         pos = end;
       }
-    }
     return out;
   }
-}
 
 stack->main() {
     let path := "/tmp/opencode/sha_input.bin";
@@ -35,7 +32,6 @@ stack->main() {
     if args.len > 0 {
         path = args[0];
       }
-    }
     let rc := read_file(path);
     let text := rc.value;
     let n: i64 = text.byte_len();
@@ -54,4 +50,3 @@ stack->main() {
     hash "sha256" of all as digest;
     prt_("blocks={} sha256={}", nb, digest);
   }
-}

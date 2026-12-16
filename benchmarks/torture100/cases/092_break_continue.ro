@@ -7,16 +7,11 @@ stack->main() {
             if j % 3 == 0 {
                 continue;
               }
-            }
             if j > 1000 {
                 break;
               }
-            }
             s += i + j;
           }
-        }
       }
-    }
     prt_("s={}", s);
-}
 }

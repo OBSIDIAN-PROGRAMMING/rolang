@@ -8,7 +8,5 @@ stack->main() {
         hash "sha256" of big as h;
         t += h.len + ord(h[0]);
       }
-    }
     prt_("t={}", t);
-}
 }

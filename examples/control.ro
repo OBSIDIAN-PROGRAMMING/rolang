@@ -1,43 +1,32 @@
 // control.ro -- every loop form, break/continue, defer ordering, deep recursion.
 // Run it with: rolang run examples/control.ro
 rolang::import::<quickprt>
-build-> cleanup(tag: string) { prt_("cleanup {}", tag); }}
+build-> cleanup(tag: string) { prt_("cleanup {}", tag); }
 build-> early(n: i64) -> i64 {
     defer cleanup("early");
     if n > 0 { return 1; }
-    }
     return 2;
   }
-}
 build-> deep(n: i64) -> i64 {
     if n <= 0 { return 0; }
-    }
     return deep(n - 1) + 1;
   }
-}
 stack->main() {
     defer prt_("main defer B");
     defer prt_("main defer A");
     let mut total: i64 = 0;
     for j := 0; j < 20; j++ {
         if j == 3 { continue; }
-        }
         if j == 7 { break; }
-        }
         total += j;
       }
-    }
     prt_("cfor={}", total);
     let mut k: i64 = 0;
     for k < 3 { prt_("cond {}", k); k++; }
-    }
     let mut n: i64 = 3;
     while n > 0 { prt_("while {}", n); n--; }
-    }
     for i in 1..=3 { prt_("range {}", i); }
-    }
     prt_("early={} {} deep={}", early(1), early(0), deep(900));
     defer cleanup("last registered runs first");
     prt_("body done");
   }
-}

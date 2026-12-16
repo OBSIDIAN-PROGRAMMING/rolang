@@ -55,7 +55,6 @@ stack->main() {
     prt_("count = {}", count);
     prt_("pi = {:.2}", 3.14159265);
   }
-}
 ```
 
 Output:
@@ -91,26 +90,26 @@ rolang --version
 |----------------------------------------------|------|---------------------------------------------------|
 | `let x: i64 = 1;`                            | Rust | immutable by default                              |
 | `let mut x: i64 = 0;` / `x = 2;`             | Rust | `mut` makes a variable assignable                 |
-| `build-> add(a: i64, b: i64) -> i64 { ... }}` | RoLang | defines a function (there is no `fn` keyword)     |
-| `stack->main() { ... }}`                      | RoLang | the entry point; `stack->` only works with `main`  |
+| `build-> add(a: i64, b: i64) -> i64 { ... }` | RoLang | defines a function (there is no `fn` keyword)     |
+| `stack->main() { ... }`                      | RoLang | the entry point; `stack->` only works with `main`  |
 | typed params, `->` return type               | Rust | used after `build-> name(...)`                     |
-| `for i in 0..10 { }}`, `for i in 0..=10 { }}`  | Rust | ranges; the loop variable is immutable            |
+| `for i in 0..10 { }`, `for i in 0..=10 { }`  | Rust | ranges; the loop variable is immutable            |
 | `{}` `{:.2}` `{:x}` placeholders              | Rust | used by `prt_`                                    |
 | `prt_("...", args);` / `prt(...)`             | RoLang | formatted printing; `prt_` adds a newline, `prt` doesn't |
 | `eprt_<kind>("...", args);`                   | RoLang | warning: `error[<kind>]: ...` to stderr, keeps going (needs `errors` import) |
 | `eprt_<kind>?("...", args);`                  | RoLang | fatal: same line, then exit with the kind's code |
-| `class Point { x: i64; ... }}`                 | RoLang | declares a class's fields (data)                |
-| `build->class Point { build-> m(self) { ... }} }}`     | RoLang | adds methods to a class (Rust `impl`, renamed)  |
+| `class Point { x: i64; ... }`                 | RoLang | declares a class's fields (data)                |
+| `build->class Point { build-> m(self) { ... } }`     | RoLang | adds methods to a class (Rust `impl`, renamed)  |
 | `Point(3, 4)`, `Point.new(3, 4)`, `p.x`, `p.m()` | RoLang | construct, read a field, call a method          |
 | `[1, 2, 3]`, `xs[i]`, `xs.len`, `xs.push(v)`  | RoLang | dynamic arrays `[T]`; index, length, push/pop   |
-| `for x in xs { ... }}`, `s[i]`, `s.len`        | RoLang | iterate arrays/strings; string index → `char`   |
+| `for x in xs { ... }`, `s[i]`, `s.len`        | RoLang | iterate arrays/strings; string index → `char`   |
 | `x := 42;`                                   | Go   | short declaration: inferred type, mutable         |
 | `defer cleanup("x");`                        | Go   | runs at function exit, LIFO; args evaluated now   |
-| `for i := 0; i < 3; i++ { }}`                 | Go/C | init; condition; post                             |
-| `for cond { }}`                               | Go   | condition-only loop (like `while`)                |
+| `for i := 0; i < 3; i++ { }`                 | Go/C | init; condition; post                             |
+| `for cond { }`                               | Go   | condition-only loop (like `while`)                |
 | `string`, `//` and block comments            | Go/C |                                                   |
 | `;`, `++` `--`, `+=` `-=`, C precedence      | C    | semicolons are required                           |
-| `stack->main() -> i64 { return 3; }}`         | C    | the return value becomes the process exit code    |
+| `stack->main() -> i64 { return 3; }`         | C    | the return value becomes the process exit code    |
 | `'a'` char literals, `1_000_000`             | C/Rust | underscores in numbers are ignored              |
 
 New to RoLang? Start with the **[crash course](GUIDE.md)** — 14 short
@@ -126,7 +125,7 @@ feature in one program — run it interpreted, bundled, or compiled:
 
 - **Immutability (Rust rule):** `let x = 1;` cannot be reassigned.
   Use `let mut x`, `x := ...`, or a `mut` parameter:
-  `build-> f(mut n: i64) { n++; }}`.
+  `build-> f(mut n: i64) { n++; }`.
 - **Imports are required before use:** `prt_` needs
   `rolang::import::<quickprt>`, and `eprt_<kind>` / `eprt_<kind>?` needs
   `rolang::import::<errors>` (a trailing `;` is allowed on import lines,
@@ -237,15 +236,12 @@ class Point {
     x: i64;
     y: i64;
   }
-}
 
 build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
-    }
   }
-}
 ```
 
 - **Construction:** `Point(3, 4)` — positional, in field-declaration
@@ -285,7 +281,6 @@ prt_("{} len={} max={} last={}", scores, scores.len, scores[0], scores.pop());
 for x in scores {  // iterate values
     prt_("{} ", x);
   }
-}
 ```
 
 - `xs[i]` indexes (bounds-checked: out of bounds is `error[range]`,
@@ -310,7 +305,6 @@ build-> config_len(path: string) -> Result[i64, file] {
     let content := read_file(path)?;  // ? propagates file errors out
     return ok(content.len);
   }
-}
 
 stack->main() -> Result[i64, file] {
     prt("path? ");
@@ -318,10 +312,8 @@ stack->main() -> Result[i64, file] {
     if r.ok {
         return ok(r.value);
       }
-    }
     return r;  // main prints error[file]: ..., exits 2
   }
-}
 ```
 
 - **io builtins** (import `io`): `readln() -> string`,
@@ -513,7 +505,6 @@ stack->main() {
          name_and_start_wifi("Home Net"),
          name_and_start_blues("My Blues"));
        }
-     }
 ```
 
 Both functions take a `str` name and return `bool`: `true` when the radio
@@ -564,8 +555,8 @@ Modules merge into one program (one flat namespace, like C). Only
 ```ro
 // lib.ro
 pub let mut counter: i64 = 0;
-build-> helper() { /* private to lib.ro */ }}
-pub build-> greeting() -> string { helper(); return "hi!"; }}
+build-> helper() { /* private to lib.ro */ }
+pub build-> greeting() -> string { helper(); return "hi!"; }
 ```
 
 Using a non-`pub` function/class/global from another file is a
@@ -688,10 +679,9 @@ RoLang comes with a little icon and full editor support in
   (including the CLI/GUI blocks), types, the import line, `prt_` calls,
   `{./file.py}` brace paths, and `{}` placeholders inside strings are
   all highlighted.
-- **Brace matching** for RoLang's two-brace block endings
+- **Brace matching** for RoLang's block endings
   ([`ftplugin/rolang.lua`](editor/neovim/ftplugin/rolang.lua)) — `%`
-  pairs `{` with the block's `}}`, whether the two closing braces are
-  written together or on separate lines. Braces inside strings,
+  pairs `{` with the block's `}`. Braces inside strings,
   comments, format placeholders and brace paths are ignored.
 - **The RoLang icon** — an orange `R` for `.ro` files via
   [`lua/plugins/rolang.lua`](editor/neovim/lua/plugins/rolang.lua),
@@ -722,7 +712,7 @@ On this machine they are already installed:
 ```
 ~/.config/nvim/ftdetect/rolang.vim
 ~/.config/nvim/syntax/rolang.vim
-~/.config/nvim/ftplugin/rolang.lua        (% matching for { ... }})
+~/.config/nvim/ftplugin/rolang.lua        (% matching for { ... })
 ~/.config/nvim/plugin/rolang.lua          (:RoRun, :RoCheck)
 ~/.config/nvim/lua/plugins/rolang.lua     (the icon)
 ```
@@ -773,17 +763,17 @@ Build it with `make` (needs only a C compiler and libm). It is also
 clean under `-fsanitize=address,undefined` (aside from the AST intentionally
 living until process exit, as is normal for a short-lived interpreter).
 Since 1.0, inheritance (`class Dog : Animal`, `super` calls) and
-interfaces (`interface Speaker { ... }}`, conformance-checked) are
+interfaces (`interface Speaker { ... }`, conformance-checked) are
 part of the language. Since 1.0, closures (`|x: i64| -> i64 { ... }`,
 capture-by-value, `(i64) -> i64` function types) are part of the
 language. Since 1.0, generics (`build-> first<T>(xs: [T]) -> T`,
-`class Box<T> { ... }}`, `enum Option<T> { ... }}`, `interface
+`class Box<T> { ... }`, `enum Option<T> { ... }`, `interface
 Getter<T> { ... }`, generic methods `build-> m<T>(...)`, bounds
 `<T: Getter<i64>>`, and generic lambdas `|<T>|x: T| -> T { ... }`;
 inferred or explicit monomorphized instantiations) are part of
 the language.
 Since 1.0, enums with payload variants and exhaustive
-`consultate::(value) { Enum::Variant => { ... }} _ => { ... }} }}`
+`consultate::(value) { Enum::Variant => { ... } _ => { ... } }`
 dispatch are part of the language. Since 0.9 the suite also runs a seeded parity fuzzer
 (`tests/fuzz_parity.py`) that generates random programs and requires
 interpreter, `check`, and compiled output to agree exactly, and

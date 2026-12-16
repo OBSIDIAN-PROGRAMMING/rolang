@@ -8,7 +8,5 @@ stack->main() {
         sf += floor(x) + ceil(x);
         si += abs(i - 500000) + min(i, 999999) + max(i, 3);
       }
-    }
     prt_("sf={:.2} si={}", sf, si);
-}
 }

@@ -17,12 +17,10 @@ rolang::import::<time>
 build-> ping() -> void {
     reply_text(200, "pong");
   }
-}
 build-> run_server(app: i64, port: i64) -> i64 {
     serve_requests(app, port, 1);
     return 0;
   }
-}
 
 stack->main() {
     let app = create_backend();
@@ -31,10 +29,9 @@ stack->main() {
     let mut up := false;
     for i in 0..50 {
         probe "127.0.0.1:18151" as now_up;
-        if now_up { up = true; break; }}
+        if now_up { up = true; break; }
         sleep for 100 milliseconds;
       }
-    }
 
     // Connection probes (socket / asyncio, without the boilerplate).
     prt_("server up: {}", up);
@@ -50,14 +47,12 @@ stack->main() {
         let mut got := "";
         for true {
             receive as more;
-            if more.len == 0 { break; }}
+            if more.len == 0 { break; }
             got += more;
           }
-        }
         prt_("ping reply has pong: {}", got.contains("pong"));
         close;
       }
-    }
     wait for srv;
 
     // Interfaces (netifaces / psutil).
@@ -66,7 +61,6 @@ stack->main() {
     for nic in nics {
         prt_("  {} up={} mac=[{}] addrs={}", nic, interface_up(nic), interface_mac(nic), interface_addresses(nic));
       }
-    }
     prt_("my address: {}", local_ip());
 
     // Addresses and subnets (ipaddress).
@@ -96,4 +90,3 @@ stack->main() {
          packet_field(datagram, "proto"), packet_field(datagram, "ttl"));
     prt_("hex round trip: {}", text_of(hex_of("Otter")) == "Otter");
   }
-}

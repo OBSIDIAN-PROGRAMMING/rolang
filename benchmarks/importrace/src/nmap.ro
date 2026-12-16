@@ -6,4 +6,3 @@ stack->main() {
     let out := nmap.output;
     prt_("p22={} p80={} p443={} len={}", out.contains("22/tcp"), out.contains("80/tcp"), out.contains("443/tcp"), out.len > 0);
   }
-}

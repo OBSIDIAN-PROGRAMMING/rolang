@@ -7,10 +7,8 @@ stack->main() {
         if i > 0 {
             text += ",";
           }
-        }
         text += sprint("{}", i * 3);
       }
-    }
     text += "]}";
     from json text as data;
     let mut s: i64 = 0;
@@ -18,7 +16,5 @@ stack->main() {
         let v: i64 = data.nums[i % 1000];
         s += v;
       }
-    }
     prt_("s={}", s);
-}
 }

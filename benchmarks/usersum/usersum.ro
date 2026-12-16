@@ -14,7 +14,6 @@ stack->main() {
     if args.len > 0 {
         path = args[0];
       }
-    }
     let rc := read_file(path);
     let text := rc.value;
     let n: i64 = text.byte_len();
@@ -24,14 +23,12 @@ stack->main() {
         agg.push(0);
         gi += 1;
       }
-    }
     let mut pos: i64 = 0;
     while pos < n {
         let mut nl: i64 = text.find_byte("\n", pos);
         if nl < 0 {
             nl = n;
           }
-        }
         if nl > pos {
             let sp1: i64 = text.find_byte(" ", pos);
             let sp2: i64 = text.find_byte(" ", sp1 + 1);
@@ -45,10 +42,8 @@ stack->main() {
                     if d < 0 || d > 9 {
                         ok = false;
                       }
-                    }
                     k += 1;
                   }
-                }
                 let mut uid: i64 = 0;
                 k = sp1 + 1;
                 while ok && k < sp2 {
@@ -56,11 +51,9 @@ stack->main() {
                     if d < 0 || d > 9 {
                         ok = false;
                       }
-                    }
                     uid = uid * 10 + d;
                     k += 1;
                   }
-                }
                 let mut val: i64 = 0;
                 k = sp2 + 1;
                 while ok && k < nl {
@@ -68,11 +61,9 @@ stack->main() {
                     if d < 0 || d > 9 {
                         ok = false;
                       }
-                    }
                     val = val * 10 + d;
                     k += 1;
                   }
-                }
                 if ok && uid >= 1 && uid <= 50000 {
                     let b: i64 = uid * 3;
                     agg[b] += 1;
@@ -80,16 +71,11 @@ stack->main() {
                     if val > agg[b + 2] {
                         agg[b + 2] = val;
                       }
-                    }
                   }
-                }
               }
-            }
           }
-        }
         pos = nl + 1;
       }
-    }
     let mut out: string = "";
     let mut printed: i64 = 0;
     let mut used: [bool] = [];
@@ -98,7 +84,6 @@ stack->main() {
         used.push(false);
         u += 1;
       }
-    }
     while printed < 10 {
         let mut best: i64 = -1;
         let mut i: i64 = 1;
@@ -106,10 +91,8 @@ stack->main() {
             if agg[i * 3] > 0 && !used[i] && (best < 0 || agg[i * 3 + 1] > agg[best * 3 + 1] || (agg[i * 3 + 1] == agg[best * 3 + 1] && i < best)) {
                 best = i;
               }
-            }
             i += 1;
           }
-        }
         used[best] = true;
         let line: string = sprint("user={} count={} sum={} max={}", best, agg[best * 3], agg[best * 3 + 1], agg[best * 3 + 2]);
         prt_("{}", line);
@@ -117,8 +100,6 @@ stack->main() {
         out += "\n";
         printed += 1;
       }
-    }
     hash "sha256" of out as digest;
     prt_("sha256={}", digest);
   }
-}

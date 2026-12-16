@@ -13,7 +13,6 @@ build-> code_editor() -> code {
     }
     end_code();
   }
-}
 stack->main() {
     let src: code = code_editor();
     prt_("returned {} chars of source:", src.len);
@@ -35,4 +34,3 @@ stack->main() {
     }
     prt_("done");
   }
-}

@@ -17,24 +17,19 @@ build-> itoa(n0: i64) -> string {
     if n == 0 {
         d = "0";
       }
-    }
     let neg: bool = n < 0;
     if neg {
         n = -n;
       }
-    }
     while n > 0 {
         d = chr(48 + n % 10) + d;
         n /= 10;
       }
-    }
     if neg {
         d = "-" + d;
       }
-    }
     return d;
   }
-}
 
 stack->main() {
     let path := "/tmp/opencode/access.log";
@@ -42,7 +37,6 @@ stack->main() {
     if args.len > 0 {
         path = args[0];
       }
-    }
     let rc := read_file(path);
     let text := rc.value;
     let n: i64 = text.byte_len();
@@ -60,7 +54,6 @@ stack->main() {
         if nl < 0 {
             nl = n;
           }
-        }
         if nl > pos {
             let sp1: i64 = text.find_byte(" ", pos);
             let sp2: i64 = text.find_byte(" ", sp1 + 1);
@@ -78,11 +71,9 @@ stack->main() {
                     if d < 0 || d > 9 {
                         ok = false;
                       }
-                    }
                     st = st * 10 + d;
                     k += 1;
                   }
-                }
                 let mut nbytes: i64 = 0;
                 k = sp4 + 1;
                 while ok && k < sp5 {
@@ -90,11 +81,9 @@ stack->main() {
                     if d < 0 || d > 9 {
                         ok = false;
                       }
-                    }
                     nbytes = nbytes * 10 + d;
                     k += 1;
                   }
-                }
                 let mut lat: i64 = 0;
                 k = sp5 + 1;
                 while ok && k < nl {
@@ -102,11 +91,9 @@ stack->main() {
                     if d < 0 || d > 9 {
                         ok = false;
                       }
-                    }
                     lat = lat * 10 + d;
                     k += 1;
                   }
-                }
                 if ok {
                     let p := text.byte_slice(sp2 + 1, sp3);
                     total += 1;
@@ -120,7 +107,6 @@ stack->main() {
                         error_counts.push(0);
                         lat_sum.push(0);
                       }
-                    }
                     counts[idx] += 1;
                     bytes_sum[idx] += nbytes;
                     lat_sum[idx] += lat;
@@ -128,16 +114,11 @@ stack->main() {
                         error_counts[idx] += 1;
                         total_errors += 1;
                       }
-                    }
                   }
-                }
               }
-            }
           }
-        }
         pos = nl + 1;
       }
-    }
     let mut report := "{\"total\":" + itoa(total) + ",\"errors\":" + itoa(total_errors) + ",\"endpoints\":[";
     let mut printed: i64 = 0;
     let mut used: [bool] = [];
@@ -146,7 +127,6 @@ stack->main() {
         used.push(false);
         u += 1;
       }
-    }
     while printed < 10 && printed < paths.len {
         let mut best: i64 = -1;
         let mut i: i64 = 0;
@@ -154,22 +134,17 @@ stack->main() {
             if !used[i] && (best < 0 || counts[i] > counts[best] || (counts[i] == counts[best] && paths[i] < paths[best])) {
                 best = i;
               }
-            }
             i += 1;
           }
-        }
         used[best] = true;
         if printed > 0 {
             report += ",";
           }
-        }
         report += "{\"path\":\"" + paths[best] + "\",\"count\":" + itoa(counts[best]) + ",\"bytes\":" + itoa(bytes_sum[best]) + ",\"errors\":" + itoa(error_counts[best]) + ",\"avg_latency\":" + itoa(lat_sum[best] / counts[best]) + "}";
         printed += 1;
       }
-    }
     report += "]}";
     prt_("{}", report);
     hash "sha256" of report as digest;
     prt_("sha256={}", digest);
   }
-}

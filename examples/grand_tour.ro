@@ -52,7 +52,6 @@ const TOUR_MAX: i64 = 3;
 build-> square(x: i64) -> i64 {
     return x * x;
   }
-}
 
 build-> echo_server() -> i64 {
     set_server("127.0.0.1:24993") {
@@ -62,20 +61,16 @@ build-> echo_server() -> i64 {
         send "pong";
         close;
       }
-    }
     return 0;
   }
-}
 
 build-> tour_hello() -> void {
     reply_text(200, "hello from the tour backend");
   }
-}
 build-> tour_serve(app: i64, port: i64) -> i64 {
     serve_requests(app, port, 2);
     return 0;
   }
-}
 
 build-> device_esp() {
     esp32 {
@@ -90,9 +85,7 @@ build-> device_esp() {
         read temperature as temp;
         prt_("esp temp={}", temp);
       }
-    }
   }
-}
 
 build-> device_arduino() {
     arduino {
@@ -100,7 +93,6 @@ build-> device_arduino() {
             pin 13 as output;
             serial begin 9600;
           }
-        }
         loop {
             led on pin 13;
             wait 1 milliseconds;
@@ -109,13 +101,9 @@ build-> device_arduino() {
             if tour_blinks >= 2 {
                 deep sleep;
               }
-            }
           }
-        }
       }
-    }
   }
-}
 
 build-> device_pi() {
     raspberrypi {
@@ -127,9 +115,7 @@ build-> device_pi() {
         camera last as shot;
         prt_("pi shot={}", shot);
       }
-    }
   }
-}
 
 build-> device_flipper() {
     flipper {
@@ -142,9 +128,7 @@ build-> device_flipper() {
         test garage door signal gate_sig as gate_ok;
         prt_("flipper garage test={}", gate_ok);
       }
-    }
   }
-}
 
 build-> foreign_python() -> code {
     start_coding("python") {
@@ -152,7 +136,6 @@ build-> foreign_python() -> code {
     }
     end_code();
   }
-}
 
 build-> tour_html() -> code {
     start_coding("html") {
@@ -160,21 +143,18 @@ build-> tour_html() -> code {
     }
     end_code();
   }
-}
 build-> tour_css() -> code {
     start_coding("css") {
         #tour-title { color: teal; }
     }
     end_code();
   }
-}
 build-> tour_js() -> code {
     start_coding("javascript") {
         console.log("tour page ready");
     }
     end_code();
   }
-}
 
 stack->main() {
     catch_error(main);
@@ -255,10 +235,9 @@ stack->main() {
     start thread tour_serve(tour_app, 24994) as tour_srv;
     for i in 0..50 {
         probe "127.0.0.1:24994" as tour_up;
-        if tour_up { break; }}
+        if tour_up { break; }
         sleep for 100 milliseconds;
       }
-    }
     request get "http://127.0.0.1:24994/hello" as tour_reply;
     let tour_r2 := request_get("http://127.0.0.1:24994/hello");
     prt_("request stmt {} {} fn {} {}", tour_reply.status_code, tour_reply.text, tour_r2.status_code, tour_r2.ok);
@@ -280,7 +259,6 @@ stack->main() {
         prt_("socket reply={}", reply);
         close;
       }
-    }
     wait for srv;
     scan "127.0.0.1" 24990..24996 as open_ports;
     prt_("scan found={}", open_ports.len);
@@ -299,7 +277,6 @@ stack->main() {
     select count(*) as n from jobs where done = 1 {
         prt_("done count={}", n);
       }
-    }
     close_database;
 
     prt_("== time ==");
@@ -347,17 +324,13 @@ stack->main() {
         1 => {
             prt_("match one");
           }
-        }
         2 => {
             prt_("match two");
           }
-        }
         _ => {
             prt_("match other");
           }
-        }
       }
-    }
     go square(TOUR_MAX);
     prt_("go started");
 
@@ -377,9 +350,7 @@ stack->main() {
         button "Finish" {
             close;
           }
-        }
       }
-    }
 
     prt_("== devices and foreign code ==");
     device_esp();
@@ -397,9 +368,6 @@ stack->main() {
         command "status" about "report completion" {
             prt_("grand tour complete");
           }
-        }
       }
-    }
     end_catch(main);
   }
-}

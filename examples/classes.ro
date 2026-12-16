@@ -9,33 +9,27 @@ class Point {
     x: i64;
     y: i64;
   }
-}
 
 class Line {
     a: Point;  // a field whose type is another class
     b: Point;
   }
-}
 
 class Counter {
     mut value: i64;  // a `mut` field can be assigned later
   }
-}
 
 class BankAccount {
     mut balance: i64;
     owner: string;
   }
-}
 
 // --- the build->class block: methods only, `self` is the object ---
 build->class Point {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
-    }
   }
-}
 
 build->class Line {
     build-> length2(self) -> i64 {
@@ -43,37 +37,28 @@ build->class Line {
         let dy: i64 = self.b.y - self.a.y;
         return dx * dx + dy * dy;
       }
-    }
   }
-}
 
 build->class Counter {
     build-> inc(self) {
         self.value += 1;  // mut field: fine through a plain `self`
       }
-    }
     build-> add(mut self, by: i64) {
         self.value += by;
       }
-    }
     build-> get(self) -> i64 {
         return self.value;
       }
-    }
   }
-}
 
 build->class BankAccount {
     build-> deposit(mut self, amount: i64) {
         self.balance += amount;
       }
-    }
     build-> balance_now(self) -> i64 {
         return self.balance;
       }
-    }
   }
-}
 
 stack->main() {
     // construction: ClassName(args) in field order, or ClassName.new(args)
@@ -101,4 +86,3 @@ stack->main() {
     acct.deposit(50);
     prt_("{} balance = {}", acct.owner, acct.balance_now());
   }
-}

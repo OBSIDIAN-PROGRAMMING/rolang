@@ -16,4 +16,3 @@ stack->main() {
     prt_("bluetooth={} name='{}'", bt, bluetooth_name());
     prt_("discoverable off={}", set_bluetooth_discoverable(false));
   }
-}

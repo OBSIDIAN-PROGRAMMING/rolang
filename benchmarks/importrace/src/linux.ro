@@ -6,7 +6,5 @@ stack->main() {
     for i in 0..500 {
         s += ex_cmd(cmd);
       }
-    }
     prt_("s={}", s);
   }
-}

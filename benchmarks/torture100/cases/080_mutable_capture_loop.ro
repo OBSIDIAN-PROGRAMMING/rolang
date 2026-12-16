@@ -2,12 +2,10 @@ rolang::import::<quickprt>
 
 stack->main() {
     let mut cnt: i64 = 0;
-    let bump := || -> i64 { cnt += 1; return cnt; }};
+    let bump := || -> i64 { cnt += 1; return cnt; };
     let mut s: i64 = 0;
     for i in 0..500000 {
         s += bump();
       }
-    }
     prt_("s={}", s);
-}
 }

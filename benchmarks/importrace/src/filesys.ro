@@ -10,9 +10,6 @@ stack->main() {
             read_text(args[0] + "/" + n) as content;
             t += content.len;
           }
-        }
       }
-    }
     prt_("t={} n={}", t, names.len);
   }
-}

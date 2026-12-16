@@ -17,18 +17,14 @@ build-> fib_at(n0: u64) -> u64 {
             a = d;
             b = c + d;
           }
-        }
         if (n0 / p) % 2 == 0 {
             a = c;
             b = d;
           }
-        }
         p /= 2;
       }
-    }
     return a;
   }
-}
 
 stack->main() {
     let mut a0: u64 = fib_at(0);
@@ -50,7 +46,5 @@ stack->main() {
         b2 = t2;
         i += 1;
       }
-    }
     prt_("v0={} v1={} v2={}", a0, a1, a2);
   }
-}

@@ -14,4 +14,3 @@ stack->main() {
     nmap = map_string;
     prt_("{}", nmap.output);
   }
-}

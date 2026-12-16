@@ -37,4 +37,3 @@ stack->main() {
     observes daylight as od;
     prt_("tz known={}", tz == tz && od == od);
   }
-}

@@ -12,4 +12,3 @@ stack->main() {
     prt_("answer in hex = {:#x}", 255);
     prt_("padded = {:05}", 42);
   }
-}

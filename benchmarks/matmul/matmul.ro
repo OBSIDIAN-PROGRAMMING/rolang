@@ -15,7 +15,6 @@ stack->main() {
         a.push((state / 8589934592) % 250);
         i += 1;
       }
-    }
     let mut b: [u64] = [];
     i = 0;
     while i < n * n {
@@ -23,21 +22,18 @@ stack->main() {
         b.push((state / 8589934592) % 250);
         i += 1;
       }
-    }
     let mut c: [u64] = [];
     i = 0;
     while i < n * n {
         c.push(0);
         i += 1;
       }
-    }
     let mut bt: [u64] = [];
     let mut ti: i64 = 0;
     while ti < n * n {
         bt.push(0);
         ti += 1;
       }
-    }
     let mut r: i64 = 0;
     while r < n {
         let mut k: i64 = 0;
@@ -45,10 +41,8 @@ stack->main() {
             bt[k * n + r] = b[r * n + k];
             k += 1;
           }
-        }
         r += 1;
       }
-    }
     r = 0;
     while r < n {
         let mut j: i64 = 0;
@@ -67,28 +61,22 @@ stack->main() {
                 s3 += a[ro + k + 3] * bt[co + k + 3];
                 k += 4;
               }
-            }
             while k < n {
                 s0 += a[ro + k] * bt[co + k];
                 k += 1;
               }
-            }
             let s: u64 = (s0 + s1) + (s2 + s3);
             c[r * n + j] = s;
             j += 1;
           }
-        }
         r += 1;
       }
-    }
     let mut sum: u64 = 0;
     let mut t: i64 = 0;
     while t < n * n {
         sum += c[t];
         t += 1;
       }
-    }
     let last: i64 = n * n - 1;
     prt_("sum={} c00={} c01={} c10={} clast={}", sum, c[0], c[1], c[n], c[last]);
   }
-}

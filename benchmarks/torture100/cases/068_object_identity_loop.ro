@@ -4,14 +4,11 @@ class P {
     x: i64;
     y: i64;
   }
-}
 build->class P {
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
-    }
   }
-}
 
 stack->main() {
     let p := P(1, 2);
@@ -23,13 +20,9 @@ stack->main() {
         if p == p2 {
             same++;
           }
-        }
         if p != q {
             diff++;
           }
-        }
       }
-    }
     prt_("same={} diff={}", same, diff);
-}
 }

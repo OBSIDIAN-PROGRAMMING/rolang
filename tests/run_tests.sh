@@ -5113,23 +5113,18 @@ enum SystemStatus {
     Operational,
     Warning,
     Offline
-  }
 }
 build-> describe(s: string) -> string {
     if s == "x{" {
         return "brace } in string";
-      }
     } else {
         return "plain";
-      }
     }
-  }
 }
 stack->main() {
     let s := describe("x{");
 
     prt_("{} // not comment", s);
-  }
 }
 EOF
 "$BIN" fmt --stdout "$TMP/fmt_in.ro" >"$TMP/fmt_got.ro" 2>/dev/null
@@ -5167,14 +5162,13 @@ EOF
 sed '/struct_placeholder_never/d' "$TMP/fmt_space_in.ro" > "$TMP/fmt_space_in.tmp" && mv "$TMP/fmt_space_in.tmp" "$TMP/fmt_space_in.ro"
 cat > "$TMP/fmt_space_expected.ro" <<'EOF'
 rolang::import::<quickprt>
-build-> f<T>(xs: [T]) -> T { return xs[0]; }}
+build-> f<T>(xs: [T]) -> T { return xs[0]; }
 stack->main() {
     let x := 1 + 2 * 3;
     let ok := x < 10 && true || false;
-    let f := |v: i64| -> i64 { return v + 1; }};
+    let f := |v: i64| -> i64 { return v + 1; };
     let arr := [1, 2, 3];
     prt_("{} {} {} {}", x, ok, f(41), arr[1]);
-  }
 }
 EOF
 "$BIN" fmt --stdout "$TMP/fmt_space_in.ro" >"$TMP/fmt_space_got.ro" 2>/dev/null

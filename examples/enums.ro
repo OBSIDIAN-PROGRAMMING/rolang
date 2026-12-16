@@ -2,32 +2,25 @@
 // Run it with: rolang run examples/enums.ro
 rolang::import::<quickprt>
 enum Status { Operational, Warning, Offline }
-}
 enum Event { Hit(i64), Miss, Respawn(string) }
-}
 enum Shape { Circle(f64), Rect(f64, f64) }
-}
 stack->main() {
     let st := Status::Warning;
     let ev := Event::Hit(42);
     prt_("status={} ev={} eq={}", st, ev, Status::Warning == st);
     consultate::(ev) {
-        Event::Hit(n) => { prt_("hit {}", n); }}
-        Event::Miss => { prt_("miss"); }}
-        Event::Respawn(at) => { prt_("respawn {}", at); }}
+        Event::Hit(n) => { prt_("hit {}", n); }
+        Event::Miss => { prt_("miss"); }
+        Event::Respawn(at) => { prt_("respawn {}", at); }
       }
-    }
     let sh := Shape::Rect(3.0, 4.0);
     consultate::(sh) {
-        Shape::Circle(r) => { prt_("circle r={:.1}", r); }}
-        Shape::Rect(w, h) => { prt_("rect {}x{}", w, h); }}
+        Shape::Circle(r) => { prt_("circle r={:.1}", r); }
+        Shape::Rect(w, h) => { prt_("rect {}x{}", w, h); }
       }
-    }
     let st2 := Status::Operational;
     consultate::(st2) {
-        Status::Operational => { prt_("operational"); }}
-        _ => { prt_("other"); }}
+        Status::Operational => { prt_("operational"); }
+        _ => { prt_("other"); }
       }
-    }
   }
-}

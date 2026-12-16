@@ -6,17 +6,13 @@ stack->main() {
     for i in 0..100000 {
         words.push(sprint("w{}", i % 5000));
       }
-    }
     let m := make_map();
     for w in words {
         map_put(m, w, map_get_or(m, w, 0) + 1);
       }
-    }
     let mut s: i64 = 0;
     for w in words {
         s += map_get_or(m, w, 0);
       }
-    }
     prt_("s={} distinct={}", s, map_len(m));
-}
 }

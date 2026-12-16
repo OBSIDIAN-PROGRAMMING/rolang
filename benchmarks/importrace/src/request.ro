@@ -9,7 +9,5 @@ stack->main() {
         let r := request_get(url);
         t += r.content_length;
       }
-    }
     prt_("t={}", t);
   }
-}

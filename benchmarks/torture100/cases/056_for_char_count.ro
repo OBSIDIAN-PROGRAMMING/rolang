@@ -9,9 +9,6 @@ stack->main() {
         if ch == 'l' {
             cnt++;
           }
-        }
       }
-    }
     prt_("cnt={} t={}", cnt, t);
-}
 }

@@ -9,15 +9,12 @@ build-> digits_of(n0: i64) -> string {
     if n == 0 {
         d = "0";
       }
-    }
     while n > 0 {
         d = chr(48 + n % 10) + d;
         n /= 10;
       }
-    }
     return d;
   }
-}
 
 stack->main() {
     let host := "127.0.0.1:";
@@ -30,12 +27,8 @@ stack->main() {
                 prt_("open {}", port);
                 found += 1;
               }
-            }
             close;
           }
-        }
       }
-    }
     prt_("open_count={} scanned=5000", found);
   }
-}

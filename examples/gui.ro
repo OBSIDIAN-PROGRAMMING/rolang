@@ -16,14 +16,10 @@ stack->main() {
             greeting = "Hello, " + name + "!";
             prt_("greeting={}", greeting);
           }
-        }
         button "Quit" {
             prt_("subscribed={} name={}", subscribed, name);
             close;
           }
-        }
       }
-    }
     prt_("window closed");
   }
-}

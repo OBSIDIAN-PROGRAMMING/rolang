@@ -23,4 +23,3 @@ stack->main() {
     let rc2 := ex_cmd(["false"]);
     prt_("true exit code = {} false exit code = {}", rc, rc2);
   }
-}

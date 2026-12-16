@@ -35,4 +35,3 @@ stack->main() {
     sleep 1 milliseconds;
     prt_("done");
   }
-}

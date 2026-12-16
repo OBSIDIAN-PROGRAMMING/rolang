@@ -14,17 +14,12 @@ stack->main() {
             if force {
                 prt_("FORCE push {} to {}", target, env);
               }
-            } else {
+             else {
                 prt_("push {} to {}", target, env);
               }
-            }
           }
-        }
         command "status" about "show status" {
             prt_("all systems go");
           }
-        }
       }
-    }
   }
-}

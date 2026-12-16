@@ -5,10 +5,8 @@ rolang::import::<quickprt>
 pub build-> section_title(name: string) -> string {
     return "== " + name + " ==";
   }
-}
 
 // pub function: used by main for a quick arithmetic check.
 pub build-> double_it(x: i64) -> i64 {
     return x * 2;
   }
-}

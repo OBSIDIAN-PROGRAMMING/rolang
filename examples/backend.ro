@@ -14,12 +14,10 @@ build-> get_user() -> void {
     let greeting = request_query("greeting");
     reply_json(200, json { "id": id, "name": "user-" + id, "greeting": greeting });
   }
-}
 build-> echo() -> void {
     reply_header("Content-Type", "application/json");
     reply_text(201, request_body());
   }
-}
 stack->main() {
     let app = create_backend();
     on_get(app, "/users/:id", get_user);
@@ -30,4 +28,3 @@ stack->main() {
     serve_requests(app, 18080, 3);
     prt_("\nbackend handled 3 requests and stopped");
   }
-}

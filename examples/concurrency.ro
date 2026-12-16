@@ -14,46 +14,37 @@ make barrier gate = 2;
 build-> square(x: i64) -> i64 {
     return x * x;
   }
-}
 build-> bump_locked(n: i64) -> i64 {
     for i in 0..n {
         lock guard;
         increase total by 1;
         unlock guard;
       }
-    }
     return 0;
   }
-}
 build-> producer(n: i64) -> i64 {
     for i in 0..n {
         put i into jobs;
       }
-    }
     return 0;
   }
-}
 build-> announce() -> i64 {
     signal ready;
     return 1;
   }
-}
 build-> take_perm() -> i64 {
     acquire permits;
     release permits;
     return 1;
   }
-}
 build-> meet() -> i64 {
     wait at barrier gate;
     return 1;
   }
-}
 build-> nap() -> i64 {
     sleep for 20 milliseconds;
     return 5;
   }
-}
 stack->main() {
     start thread square(7) as t1;
     result of t1 as a;
@@ -99,4 +90,3 @@ stack->main() {
     worker count as cpus;
     prt_("cpus positive={}", cpus > 0);
   }
-}

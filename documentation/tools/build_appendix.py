@@ -66,7 +66,7 @@ rolang compile <file.ro> -o <prog>
 rolang compile <file.ro> --emit-c <file.c>
                             emit generated C only
 rolang fmt [--check|--stdout] <file.ro>
-                            format (4-space indent, }} block closes)
+                            format (4-space indent, single-} block closes)
 rolang build [target]       bundle a project/file into one runnable .ro
 rolang preview <file.ro> [-o out.html | --stdout]
                             build a web_dev page to HTML (RoStudio's
@@ -80,7 +80,7 @@ rolang debug <file.ro>      run under the RoStudio debugger protocol
                              ROSTUDIO_DEBUG_BREAKPOINTS,
                              ROSTUDIO_DEBUG_STOP_ON_ENTRY=1,
                              ROSTUDIO_DEBUG_BREAK_ON_ERROR=1)
-rolang --version            print the version (1.11.0)
+rolang --version            print the version (1.12.0)
 rolang --help               the built-in help, including the import list
 ```
 

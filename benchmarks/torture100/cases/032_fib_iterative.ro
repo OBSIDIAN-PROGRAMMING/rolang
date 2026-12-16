@@ -8,7 +8,5 @@ stack->main() {
         a = b;
         b = t;
       }
-    }
     prt_("fib={}", a);
-}
 }

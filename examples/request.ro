@@ -17,12 +17,10 @@ build-> echo() -> void {
     reply_header("X-Demo", "request-demo");
     reply_json(201, json { "method": request_method(), "path": request_path(), "you sent": request_body() });
   }
-}
 build-> serve(app: i64, port: i64) -> i64 {
     serve_requests(app, port, 3);
     return 0;
   }
-}
 
 stack->main() {
     let app = create_backend();
@@ -37,7 +35,6 @@ stack->main() {
         up = up_now;
         tries++;
       }
-    }
 
     // 1. The Python way: request_get(url) -> response, then fields.
     let health := request_get("http://127.0.0.1:18131/health");
@@ -57,4 +54,3 @@ stack->main() {
     wait for server;
     prt_("request demo done");
   }
-}

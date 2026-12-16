@@ -14,23 +14,18 @@ build-> load(name: string) -> string {
         eprt_file("no config name given, using defaults");  // warning only (no ?)
         return "defaults";
       }
-    }
     if name == "missing" {
         eprt_file? ("could not open '{}'", name);  // fatal: exits with code 2
       }
-    }
     return "loaded " + name;
   }
-}
 
 build-> divide(a: i64, b: i64) -> i64 {
     if b == 0 {
         eprt_divzero? ("cannot divide {} by {}", a, b);  // fatal: exits with code 3
       }
-    }
     return a / b;
   }
-}
 
 stack->main() {
     eprt_state("demo started (this warning does not stop the program)");
@@ -41,9 +36,7 @@ stack->main() {
     if hp < 0 {
         eprt_assert? ("hp must not be negative, got {}", hp);  // would exit with code 11
       }
-    }
 
     prt_("now loading the missing file...");
     prt_("result: {}", load("missing"));  // never prints: eprt_file? exits first (code 2)
   }
-}

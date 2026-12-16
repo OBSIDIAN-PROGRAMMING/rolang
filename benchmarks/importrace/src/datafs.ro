@@ -6,4 +6,3 @@ stack->main() {
     average of "units" in t as avg;
     prt_("rows={} total={} avg2={:.2}", t.rows, tot, avg);
   }
-}

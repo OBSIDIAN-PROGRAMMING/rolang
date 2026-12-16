@@ -17,19 +17,16 @@ build-> double_value(s: string) -> Result[i64, parse] {
     let n := parse_i64(s)?;
     return ok(n * 2);
   }
-}
 
 // ? propagation across calls: read_file's file error flows through here
 build-> file_length(path: string) -> Result[i64, file] {
     let content := read_file(path)?;
     return ok(content.len);
   }
-}
 
 build-> save_note(path: string, text: string) -> Result[void, file] {
     return write_file(path, text);
   }
-}
 
 stack->main() {
     prt("type a number, then Enter: ");
@@ -38,55 +35,48 @@ stack->main() {
         eprt_input("no input given, using 21");  // warning only (no ?)
         line = "21";
       }
-    }
 
     // manual handling: inspect the Result's fields
     let parsed := parse_i64(line);
     if parsed.ok {
         prt_("parsed {} (kind='{}')", parsed.value, parsed.kind);
       }
-    } else {
+     else {
         eprt_parse? ("{} (kind={})", parsed.message, parsed.kind);  // fatal, code 6
       }
-    }
 
     // propagation through a helper, then manual handling in main
     let d := double_value(line);
     if d.ok {
         prt_("double_value = {}", d.value);
       }
-    } else {
+     else {
         eprt_parse? ("{}", d.message);
       }
-    }
 
     // write a file, then read it back through a propagating helper
     let w := write_file("/tmp/opencode/rolang-io-demo.txt", "hello from RoLang\n");
     if w.ok {
         prt_("wrote /tmp/opencode/rolang-io-demo.txt");
       }
-    } else {
+     else {
         eprt_file? ("{}", w.message);
       }
-    }
     let len := file_length("/tmp/opencode/rolang-io-demo.txt");
     if len.ok {
         prt_("file_length = {}", len.value);
       }
-    } else {
+     else {
         eprt_file? ("{}", len.message);
       }
-    }
 
     // a missing file, handled manually (error[file], but we choose to continue)
     let missing := file_length("/tmp/opencode/rolang-io-demo-missing.txt");
     if missing.ok {
         prt_("missing len = {}", missing.value);
       }
-    } else {
+     else {
         eprt_file("continuing anyway: {} [kind={}]", missing.message, missing.kind);
       }
-    }
     prt_("done");
   }
-}

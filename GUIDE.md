@@ -1,6 +1,6 @@
 # ![RoLang icon](assets/rolang.svg) RoLang Crash Course
 
-Learn RoLang 1.11.0 by running tiny programs. Every snippet below is a
+Learn RoLang 1.12.0 by running tiny programs. Every snippet below is a
 complete file you can copy, check, and run as-is — one snippet in the
 mutability section (§3) is *intentionally* wrong and shows the real
 compiler error, and one in §9 exits at runtime on purpose, because seeing
@@ -39,7 +39,6 @@ rolang::import::<quickprt>
 stack->main() {
     prt_("Hello, world!");
   }
-}
 ```
 
 ```
@@ -111,7 +110,6 @@ stack->main() {
     prt_("checked, then run");
     end_catch(main);
   }
-}
 ```
 
 `catch_error(main);` must be the first statement in `stack->main()`
@@ -136,7 +134,6 @@ stack->main() {
     prt_("{} + {} = {}", 2, 3, 5);
     eprt_("this goes to stderr");
   }
-}
 ```
 
 ```
@@ -165,7 +162,6 @@ stack->main() {
     prt_("hex={:#x} bin={:b} oct={:o} bin8={:08b}", 255, 5, 8, 10);
     prt_("padded={:05} wide=[{:6}] braces={{{}}}", 42, 42, "{}");
   }
-}
 ```
 
 ```
@@ -198,7 +194,6 @@ stack->main() {
     prt_("{} {} hp={} pi={} alive={} grade={}", name, version, hp, pi, alive, grade);
     // (void is the type of functions with no -> return type; it has no values — see §5.)
   }
-}
 ```
 
 Canonical types: `i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool string
@@ -218,7 +213,6 @@ stack->main() {
     let x: i64 = 1;
     x = 2;  // ✗ error: cannot assign to immutable variable 'x'
   }
-}
 ```
 
 ```
@@ -230,7 +224,7 @@ Fix it one of three ways:
 ```ro
 rolang::import::<quickprt>
 
-build-> f(mut n: i64) { n++; }}  // mut parameter
+build-> f(mut n: i64) { n++; }  // mut parameter
 
 stack->main() {
     let mut x: i64 = 1;  // Rust-style mut
@@ -238,7 +232,6 @@ stack->main() {
     f(x);
     prt_("x={}", x);
   }
-}
 ```
 
 Numeric conversions are allowed where types are declared — all numeric
@@ -259,7 +252,6 @@ stack->main() {
     let g: u64 = 0xFFFFFFFFFFFFFFFF;  // hex reaches full u64 range
     prt_("i8 {} u8 {} i32 {} f32={} u64={}", b, d, e + e, f, g);
   }
-}
 ```
 
 ```
@@ -279,7 +271,6 @@ stack->main() {
     prt_("f={}", f);
     // let s: i64 = "no";  // ✗ error[type]: type mismatch, expected i64 but got string
   }
-}
 ```
 
 Scoping is lexical and block-based. Redeclaring with `let` in the same
@@ -304,7 +295,6 @@ stack->main() {
     hp -= 25; hp++; hp--;                                       // compound + ++/--
     prt_("hp={}", hp);                                          // 75
   }
-}
 ```
 
 Bitwise operators work on integers (C precedence, counts modulo
@@ -326,18 +316,15 @@ stack->main() {
     let greeting := "Hello, " + "Ada" + "!";
     if greeting == "Hello, Ada!" {
         prt_("match!");
-      }} else if hp > 0 {
+      } else if hp > 0 {
         prt_("alive");
-      }} else {
+      } else {
         prt_("gone");
       }
-    }
     if alive && hp > 0 || !alive {  // &&  ||  !  (short-circuiting)
         prt_("still in the game");
       }
-    }
   }
-}
 ```
 
 Truthiness: `false`, `0`, `0.0`, `""` are falsy. Braces are required;
@@ -350,28 +337,26 @@ rolang::import::<quickprt>
 
 stack->main() {
     // Rust range-for (exclusive, and inclusive with ..=)
-    for i in 1..4 { prt("{} ", i); }}   // 1 2 3
-    for i in 1..=3 { prt("{} ", i); }}  // 1 2 3
+    for i in 1..4 { prt("{} ", i); }   // 1 2 3
+    for i in 1..=3 { prt("{} ", i); }  // 1 2 3
 
     // C/Go three-part for
     let mut total: i64 = 0;
     for j := 0; j < 10; j++ {
-        if j == 2 { continue; }}  // skip
-        if j == 5 { break; }}     // stop
+        if j == 2 { continue; }  // skip
+        if j == 5 { break; }     // stop
         total += j;
       }
-    }
     prt_("total={}", total);  // 8 (0+1+3+4)
 
     // Go condition-only for (= while)
     let mut k: i64 = 0;
-    for k < 2 { prt_("k={}", k); k++; }}
+    for k < 2 { prt_("k={}", k); k++; }
 
     // while
     let mut n: i64 = 3;
-    while n > 0 { prt_("countdown {}", n); n--; }}
+    while n > 0 { prt_("countdown {}", n); n--; }
   }
-}
 ```
 
 `break`/`continue` outside a loop, and `return` at top level, are compile
@@ -388,21 +373,17 @@ build-> factorial(n: i64) -> i64 {  // typed params, -> return type
     if n <= 1 {
         return 1;
       }
-    }
     return n * factorial(n - 1);  // recursion works
   }
-}
 
 build-> greet(name: string) {  // no -> type means void
     prt_("hello, {}!", name);
   }
-}
 
 stack->main() {
     prt_("6! = {}", factorial(6));  // 720
     greet("Ada");
   }
-}
 ```
 
 Rules:
@@ -428,7 +409,6 @@ stack->main() {
     defer prt_("B (registered second, runs first)");
     prt_("body");
   }
-}
 ```
 
 ```
@@ -444,13 +424,12 @@ when the enclosing function returns, LIFO — including on `return` and on
 ```ro
 rolang::import::<quickprt>
 
-build-> cleanup(tag: string) { prt_("cleanup: {}", tag); }}
+build-> cleanup(tag: string) { prt_("cleanup: {}", tag); }
 
 stack->main() {
     defer cleanup("main is done");
     prt_("working...");
   }
-}
 ```
 
 ---
@@ -467,22 +446,18 @@ class Point {  // `class` = fields (data)
     x: i64;
     y: i64;
   }
-}
 
 build->class Point {  // `build->class` = methods (behavior)
     build-> dist2(self) -> i64 {
         return self.x * self.x + self.y * self.y;
       }
-    }
   }
-}
 
 stack->main() {
     let p := Point(3, 4);      // positional, field order
     let q := Point.new(6, 8);  // Rust-style also works
     prt_("p dist2={} q dist2={}", p.dist2(), q.dist2());
   }
-}
 ```
 
 ```
@@ -497,14 +472,12 @@ rolang::import::<quickprt>
 class Counter {
     mut value: i64;  // a `mut` field
   }
-}
 
 build->class Counter {
-    build-> inc(self) { self.value += 1; }}  // mut field: plain self is fine
-    build-> add(mut self, by: i64) { self.value += by; }}
-    build-> get(self) -> i64 { return self.value; }}
+    build-> inc(self) { self.value += 1; }  // mut field: plain self is fine
+    build-> add(mut self, by: i64) { self.value += by; }
+    build-> get(self) -> i64 { return self.value; }
   }
-}
 
 stack->main() {
     let c := Counter(10);
@@ -512,7 +485,6 @@ stack->main() {
     c.add(5);
     prt_("counter = {}", c.get());  // 16
   }
-}
 ```
 
 - A plain field (`x: i64;`) is immutable: `p.x = 9;` is a compile error.
@@ -529,14 +501,13 @@ mutations show through every alias, and `==` compares identity.
 ```ro
 rolang::import::<quickprt>
 
-class Point { x: i64; y: i64; }}
+class Point { x: i64; y: i64; }
 
 stack->main() {
     let p := Point(3, 4);
     let p2 := p;                       // aliases the same object
     prt_("same object: {}", p == p2);  // true
   }
-}
 ```
 
 Mistakes get friendly errors: methods in a `class` block point you to
@@ -547,24 +518,21 @@ Mistakes get friendly errors: methods in a `class` block point you to
 ```ro
 rolang::import::<quickprt>
 
-class Animal { name: string; mut legs: i64; }}
+class Animal { name: string; mut legs: i64; }
 build->class Animal {
-    build-> describe(self) -> string { return self.name + " has legs"; }}
+    build-> describe(self) -> string { return self.name + " has legs"; }
   }
-}
 
-class Dog: Animal { good: bool; }}  // inherits fields + methods
+class Dog: Animal { good: bool; }  // inherits fields + methods
 build->class Dog {
-    build-> describe(self) -> string { return super.describe() + " (good dog)"; }}
+    build-> describe(self) -> string { return super.describe() + " (good dog)"; }
   }
-}
 
-interface Speaker { build-> speak(self) -> string; }}
-class Cat: Animal, Speaker { indoor: bool; }}
+interface Speaker { build-> speak(self) -> string; }
+class Cat: Animal, Speaker { indoor: bool; }
 build->class Cat {
-    build-> speak(self) -> string { return "meow from " + self.name; }}
+    build-> speak(self) -> string { return "meow from " + self.name; }
   }
-}
 
 stack->main() {
     let d := Dog("Rex", 4, true);                 // parent fields first
@@ -573,7 +541,6 @@ stack->main() {
     let s: Speaker = Cat("Milo", 4, true);
     prt_("speak={}", s.speak());
   }
-}
 ```
 
 ```
@@ -590,21 +557,20 @@ compile errors.
 ```ro
 rolang::import::<quickprt>
 
-build-> apply(f: (i64) -> i64, x: i64) -> i64 { return f(x); }}
+build-> apply(f: (i64) -> i64, x: i64) -> i64 { return f(x); }
 
 stack->main() {
     let base := 10;
-    let add := |x: i64| -> i64 { return x + base; }};  // captures base
-    let dbl := |x: i64| -> i64 { return x * 2; }};
+    let add := |x: i64| -> i64 { return x + base; };  // captures base
+    let dbl := |x: i64| -> i64 { return x * 2; };
     let fs: [(i64) -> i64] = [dbl, add];
     prt_("add={} apply={} fs0={}", add(5), apply(add, 7), fs[0](3));
 
     let mut x := 1;
-    let getx := || -> i64 { return x; }};
+    let getx := || -> i64 { return x; };
     x = 42;  // snapshot!
     prt_("getx={} (captured 1)", getx());
   }
-}
 ```
 
 ```
@@ -629,17 +595,16 @@ rolang::import::<quickprt>
 
 stack->main() {
     let mut count := 0;
-    let inc := || -> i64 { count += 1; return count; }};
+    let inc := || -> i64 { count += 1; return count; };
     prt_("{} {} {} outer={}", inc(), inc(), inc(), count);
 
     let fib := |n: i64| -> i64 {
-        if n < 2 { return n; }}
+        if n < 2 { return n; }
         return fib(n - 1) + fib(n - 2);
-      }};
-    let inc2: (i64) -> i64 = |x| { return x + 1; }};  // type inferred
+      };
+    let inc2: (i64) -> i64 = |x| { return x + 1; };  // type inferred
     prt_("fib10={} inc2={}", fib(10), inc2(41));
   }
-}
 ```
 
 ```
@@ -652,15 +617,14 @@ fib10=55 inc2=42
 ```ro
 rolang::import::<quickprt>
 
-class Box<T> { mut value: T; }}
+class Box<T> { mut value: T; }
 build->class Box {
-    build-> get(self) -> T { return self.value; }}
+    build-> get(self) -> T { return self.value; }
   }
-}
 
-build-> first<T>(xs: [T]) -> T { return xs[0]; }}
+build-> first<T>(xs: [T]) -> T { return xs[0]; }
 
-enum Option<T> { Some(T), None }}
+enum Option<T> { Some(T), None }
 
 stack->main() {
     let b := Box(42);                   // inferred Box<i64>
@@ -668,12 +632,10 @@ stack->main() {
     prt_("{} {} {}", b.get(), s.get(), first([10, 20]));
     let o := Option::Some(123);
     consultate::(o) {
-        Option::Some(v) => { prt_("some {}", v); }}
-        Option::None => { prt_("none"); }}
+        Option::Some(v) => { prt_("some {}", v); }
+        Option::None => { prt_("none"); }
       }
-    }
   }
-}
 ```
 
 ```
@@ -714,9 +676,8 @@ stack->main() {
     prt_("mutated {}", scores);       // [11, 43, 7, 99, 23]
 
     let floats: [f64] = [1, 2.5, 3];      // declared: elements convert
-    for x in scores { prt_("{} ", x); }}  // iterate values
+    for x in scores { prt_("{} ", x); }  // iterate values
   }
-}
 ```
 
 - Element types must unify: `[1, "two"]` is a compile error. `[]` infers
@@ -737,11 +698,10 @@ rolang::import::<quickprt>
 stack->main() {
     let word := "RoLang";
     prt_("len={} first={} last={}", word.len, word[0], word[5]);  // 6 R g
-    for ch in word { /* ch is a char */ }}
+    for ch in word { /* ch is a char */ }
     let s2 := "Hello, " + "Ada" + "!";  // concat with +
     prt_("{}", s2);
   }
-}
 ```
 
 `word[0]` returns a `char`. Strings are immutable (`s[0] = 'x';` is a
@@ -757,11 +717,10 @@ rolang::import::<quickprt>
 stack->main() {
     let s := "héllo→🌍";
     prt_("len={} idx2={} idx5={} idx6={}", s.len, s[2], s[5], s[6]);
-    for ch in s { prt("{} ", ch); }}
+    for ch in s { prt("{} ", ch); }
     prt_("");
     prt_("trunc={:.3}", s);
   }
-}
 ```
 
 ```
@@ -797,7 +756,6 @@ stack->main() {
     // warning → error[file]: ... on stderr, program keeps going
     prt_("still running");
   }
-}
 ```
 
 Uncommenting the fatal form below exits immediately (code 2):
@@ -812,7 +770,6 @@ stack->main() {
     // fatal → error[file]: ... on stderr, then exit with code 2
     prt_("never reached");
   }
-}
 ```
 
 | Kind | Exit | Use when… |
@@ -847,18 +804,15 @@ build-> double_value(s: string) -> Result[i64, parse] {
     let n := parse_i64(s)?;  // if err: return it from THIS function
     return ok(n * 2);
   }
-}
 
 stack->main() {
     let r := double_value("21");
     if r.ok {
         prt_("value={}", r.value);  // 42
-      }} else {
+      } else {
         eprt_parse("bad: {} [kind={}]", r.message, r.kind);
       }
-    }
   }
-}
 ```
 
 - Build: `ok(v)`, `err_<kind>("message")`.
@@ -885,24 +839,20 @@ stack->main() {
     let parsed := parse_i64(line);
     if parsed.ok {
         prt_("parsed {} (kind='{}')", parsed.value, parsed.kind);
-      }} else {
+      } else {
         eprt_parse? ("{}", parsed.message);  // fatal, exit 6
       }
-    }
 
     let w := write_file("/tmp/note.txt", "hello\n");
     if w.ok {
         let content := read_file("/tmp/note.txt");
         if content.ok {
             prt_("read back: '{}'", content.value);
-          }} else {
+          } else {
             eprt_file("{}", content.message);
           }
-        }
       }
-    }
   }
-}
 ```
 
 | Builtin | Returns |
@@ -926,10 +876,9 @@ stack->main() {
     ex_cmd = ["ls", "-l"];                           // run a linux command
     let rc := ex_cmd(["false"]);                     // -> 1 (the exit code)
     ex_lang({./hello.py});                           // run a code file by extension
-    ex_lang = [{./main.go}}];                        // ...any language, any filename
+    ex_lang = [{./main.go}];                        // ...any language, any filename
     ex_cmd_&_lang = ["echo", "hi", "{./hello.py}"];  // command, then file, in order
   }
-}
 ```
 
 - `ex_cmd` executes argv directly (`fork`/`execvp`, inherited
@@ -965,20 +914,15 @@ stack->main() {
             if force {
                 prt_("FORCE push {} to {}", target, env);
               }
-            } else {
+             else {
                 prt_("push {} to {}", target, env);
               }
-            }
           }
-        }
         command "status" about "show status" {
             prt_("all systems go");
           }
-        }
       }
-    }
   }
-}
 ```
 
 Run it interpreted or compiled — both behave identically:
@@ -1023,17 +967,13 @@ stack->main() {
             greeting = "Hello, " + name + "!";
             prt_("greeting={}", greeting);
           }
-        }
         button "Quit" {
             prt_("subscribed={} name={}", subscribed, name);
             close;
           }
-        }
       }
-    }
     prt_("window closed");
   }
-}
 ```
 
 - `label "text" as name` shows text; `name` is a mutable `string`
@@ -1074,9 +1014,7 @@ stack->main() {
         prt_("server said: {}", reply);
         close;
       }
-    }
   }
-}
 ```
 
 ```ro
@@ -1086,7 +1024,6 @@ set_server("127.0.0.1:9000") {   // add `udp` for datagrams
     send "pong";
     close;
   }
-}
 ```
 
 - `connect;` (client) / `accept;` (server, blocks until someone
@@ -1139,12 +1076,9 @@ stack->main() {
             wait 100 milliseconds;
             led off pin 2;
           }
-        }
         deep sleep;
       }
-    }
   }
-}
 ```
 
 The everyday vocabulary: `pin N as output|input;`
@@ -1183,7 +1117,6 @@ stack->main() {
             pin 13 as output;
             serial begin 9600;
           }
-        }
         loop {
             led on pin 13;
             wait 1 seconds;
@@ -1194,13 +1127,9 @@ stack->main() {
             if blinks >= 2 {
                 deep sleep;
               }
-            }
           }
-        }
       }
-    }
   }
-}
 ```
 
 A Raspberry Pi block uses BCM GPIO numbers, has no analog pins
@@ -1215,7 +1144,6 @@ raspberrypi {
     display text "hello from the Pi";
     deep sleep;
   }
-}
 ```
 
 See [`examples/arduino.ro`](examples/arduino.ro) and
@@ -1249,7 +1177,6 @@ stack->main() {
     make_folder("/tmp/notes_dir");
     delete_file("/tmp/notes2.txt");
   }
-}
 ```
 
 - `create_file("path");` makes/truncates the file and makes it
@@ -1293,7 +1220,6 @@ stack->main() {
     similarity between v1 and v2 as score;
     prt_("similarity={:.2}", score);
   }
-}
 ```
 
 - `ask "prompt" as reply;` (remembers the conversation),
@@ -1340,7 +1266,6 @@ stack->main() {
     prt_("command code={}", code);
     sleep 1 seconds;
   }
-}
 ```
 
 Also: `system name`, `node name`, `kernel release`/`version`,
@@ -1370,12 +1295,10 @@ build-> code_editor() -> code {
     }
     end_code();
   }
-}
 stack->main() {
     let src: code = code_editor();
     prt_("returned {} chars", src.len);
   }
-}
 ```
 
 Any language name works. With a toolchain installed the block runs
@@ -1418,26 +1341,22 @@ build-> html() -> code {
     }
     end_code();
   }
-}
 build-> css() -> code {
     start_coding("css") {
         #title { color: #e07a2f; }
     }
     end_code();
   }
-}
 build-> javascript() -> code {
     start_coding("javascript") {
         document.getElementById("btn").onclick = () => { };
     }
     end_code();
   }
-}
 stack->main() {
     let page := build_web_page(html(), css(), javascript());
     prt_("{}", page);
   }
-}
 ```
 
 `build_web_page(html, css, javascript)` is the binding feature: the
@@ -1478,12 +1397,10 @@ build-> get_user() -> void {
     let id = request_param("id");
     reply_json(200, json { "id": id, "name": "user-" + id });
   }
-}
 build-> echo() -> void {
     reply_header("Content-Type", "application/json");
     reply_text(201, request_body());
   }
-}
 stack->main() {
     let app = create_backend();
     on_get(app, "/users/:id", get_user);   // :id captures one segment
@@ -1492,7 +1409,6 @@ stack->main() {
     allow_any_origin(app);                 // CORS + preflight
     listen_on(app, 8080);
   }
-}
 ```
 
 Inside a handler you read the current request with
@@ -1535,7 +1451,6 @@ stack->main() {
     request post "https://api.example.com/users" with json "{\"name\": \"Ada\"}" as created;
     prt_("created status={}", created.status_code);
   }
-}
 ```
 
 Clauses go before `as`, in any order: `with json <expr>` /
@@ -1561,7 +1476,6 @@ stack->main() {
     let p := request_post("https://api.example.com/echo", "hello");
     prt_("me={} echo={}", r.status_code, p.text);
   }
-}
 ```
 
 Every call returns a **`response`** value (declare it
@@ -1609,7 +1523,6 @@ stack->main() {
     prt_("capture: {} packets, protocols {}",
          capture_packets("traffic.pcap"), capture_protocols("traffic.pcap"));
   }
-}
 ```
 
 - **Interfaces:** `network_interfaces()`, `all_interfaces()`,
@@ -1678,7 +1591,6 @@ stack->main() {
     derive key from "password" with salt "salt" for 100000 rounds as key;
     prt_("pbkdf2={}", key);
   }
-}
 ```
 
 Algorithms: `md5`, `sha1`, `sha224/256/384/512`, `sha3-*`,
@@ -1707,7 +1619,6 @@ stack->main() {
     to pretty json lit as text;
     prt_("{}", text);
   }
-}
 ```
 
 Fields read with `data.name` or `data["name"]`, elements with
@@ -1729,7 +1640,6 @@ rolang::import::<quickprt>
 build-> square(x: i64) -> i64 {
     return x * x;
   }
-}
 stack->main() {
     start thread square(7) as t;
     spawn square(7) as t0;            // shorthand for start thread
@@ -1742,7 +1652,6 @@ stack->main() {
     run square in parallel process over [1, 2, 3] as squares;
     prt_("{}", squares);
   }
-}
 ```
 
 Synchronize with `shared` counters (they also work across
@@ -1770,7 +1679,6 @@ stack->main() {
     now in nanoseconds as ns;
     prt_("ns sane={}", ns > 0);
   }
-}
 ```
 
 Clocks: `now`, `monotonic`, `performance counter`, `process
@@ -1797,7 +1705,6 @@ stack->main() {
     prt_("bluetooth={}", name_and_start_blues("My Blues").create_password("1234"));
     prt_("still up={}", wifi_hotspot_active());
   }
-}
 ```
 
 `name_and_start_wifi(name)` starts an open hotspot;
@@ -1837,7 +1744,6 @@ stack->main() {
         send universal remote "power" to tv;
         prt_("{} {} {} {}", sig, ok, uid, irsig);
       }
-    }
     flipper one {
         open linux terminal;
         run terminal command "echo hello-one" as out;
@@ -1845,9 +1751,7 @@ stack->main() {
         connect wireguard to "peer1" as tunnel;
         prt_("{} {} {}", out, nets, tunnel);
       }
-    }
   }
-}
 ```
 
 Flipper Zero covers Sub-GHz listen/record/replay/analyze and
@@ -1901,7 +1805,6 @@ stack->main() {
     prt_("{}-> yellow text here {}", color_yellow, color_reset);
     prt_("{}neon{} bold on blue", color_red::mod::<neon>, style_bold + color_bg_blue);
   }
-}
 ```
 
 See [`examples/colorgirl.ro`](examples/colorgirl.ro) and SPEC
@@ -1923,7 +1826,7 @@ stack->main() {
     map_string{"nmap", "-A", "192.168.1.0/24"};
     nmap = map_string;
     prt_("{}", nmap.output);
-}}
+}
 ```
 
 Any nmap flags work (`-sV` service detection, `-p 80,443`,
@@ -1969,7 +1872,6 @@ stack->main() {
     make dashboard from sales titled "Harbor Market" saved to "dash.html";
     save table by_region to "by_region.csv";     // .csv, .tsv or .json
   }
-}
 ```
 
 Things to know:
@@ -2015,7 +1917,6 @@ stack->main() {
     no_ninja();
     prt_("{}", ninja_on());
   }
-}
 ```
 
 - `go_ninja(passphrase)` derives the key with PBKDF2; without
@@ -2054,7 +1955,6 @@ build-> adder() -> code {
     }
     end_code();
   }
-}
 let r := polyglot_call("python", adder(), "{\"a\": 20, \"b\": 22}");
 ```
 
@@ -2093,22 +1993,20 @@ optionally carrying payloads:
 ```ro
 rolang::import::<quickprt>
 
-enum Status { Operational, Warning, Offline }}
-enum Event { Hit(i64), Miss, Respawn(string) }}
+enum Status { Operational, Warning, Offline }
+enum Event { Hit(i64), Miss, Respawn(string) }
 
 stack->main() {
     let st := Status::Warning;
     prt_("status={}", st);
     let ev := Event::Hit(42);
     consultate::(ev) {
-        Event::Hit(n) => { prt_("hit for {}", n); }}
-        Event::Miss => { prt_("miss"); }}
-        Event::Respawn(at) => { prt_("respawn at {}", at); }}
+        Event::Hit(n) => { prt_("hit for {}", n); }
+        Event::Miss => { prt_("miss"); }
+        Event::Respawn(at) => { prt_("respawn at {}", at); }
       }
-    }
     prt_("eq={}", Status::Warning == Status::Warning);
   }
-}
 ```
 
 ```
@@ -2117,7 +2015,7 @@ hit for 42
 eq=true
 ```
 
-- `consultate::(expr) { arms }}` is RoLang's exhaustive dispatch
+- `consultate::(expr) { arms }` is RoLang's exhaustive dispatch
   (Rust's `match`, renamed): patterns are `Enum::Variant`, bare
   `Variant`, or `_`, with optional `(binding, …)` payload
   destructuring. Without `_`, **every variant must appear** —
@@ -2142,7 +2040,6 @@ rolang::import::<./lib>
 stack->main() {
     prt_("greeting: {}", greeting("Ada"));
   }
-}
 ```
 
 `lib.ro`:
@@ -2152,13 +2049,12 @@ rolang::import::<quickprt>
 
 pub let mut counter: i64 = 0;  // pub → visible to importers
 
-build-> helper() { prt_("helper (private to lib.ro)"); }}
+build-> helper() { prt_("helper (private to lib.ro)"); }
 
 pub build-> greeting(name: string) -> string {
     helper();  // fine: same file
     return "hello, " + name + "!";
   }
-}
 ```
 
 ```sh

@@ -1,15 +1,13 @@
 rolang::import::<quickprt>
 
-class Animal { name: string; mut legs: i64; }}
+class Animal { name: string; mut legs: i64; }
 build->class Animal {
-    build-> describe(self) -> string { return self.name + " has legs"; }}
+    build-> describe(self) -> string { return self.name + " has legs"; }
   }
-}
-class Dog: Animal { good: bool; }}
+class Dog: Animal { good: bool; }
 build->class Dog {
-    build-> describe(self) -> string { return super.describe() + " (good dog)"; }}
+    build-> describe(self) -> string { return super.describe() + " (good dog)"; }
   }
-}
 
 stack->main() {
     let d := Dog("Rex", 4, true);
@@ -18,7 +16,5 @@ stack->main() {
     for i in 0..100000 {
         t += a.describe().len;
       }
-    }
     prt_("t={}", t);
-}
 }

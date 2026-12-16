@@ -8,7 +8,6 @@ stack->main() {
             pin 13 as output;
             serial begin 9600;
           }
-        }
         loop {
             led on pin 13;
             led off pin 13;
@@ -19,11 +18,7 @@ stack->main() {
             if n >= 20000000 {
                 deep sleep;
               }
-            }
           }
-        }
       }
-    }
     prt_("s={} n={}", s, n);
   }
-}

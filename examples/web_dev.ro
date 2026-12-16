@@ -18,7 +18,6 @@ build-> html() -> code {
     }
     end_code();
   }
-}
 build-> css() -> code {
     start_coding("css") {
         #title { color: #e07a2f; }
@@ -26,7 +25,6 @@ build-> css() -> code {
     }
     end_code();
   }
-}
 build-> javascript() -> code {
     start_coding("javascript") {
         document.getElementById("btn").addEventListener("click", () => {
@@ -35,7 +33,6 @@ build-> javascript() -> code {
     }
     end_code();
   }
-}
 stack->main() {
     let page_html := html();
     let page_css := css();
@@ -43,4 +40,3 @@ stack->main() {
     let page := build_web_page(page_html, page_css, page_js);
     prt_("{}", page);
   }
-}

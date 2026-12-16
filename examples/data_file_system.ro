@@ -38,4 +38,3 @@ stack->main() {
     save table by_region to "region_revenue.csv";
     prt_("wrote sales_by_region.svg, sales_dashboard.html and region_revenue.csv");
   }
-}

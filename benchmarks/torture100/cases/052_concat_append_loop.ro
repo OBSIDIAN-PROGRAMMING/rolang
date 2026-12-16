@@ -5,7 +5,5 @@ stack->main() {
     for i in 0..300000 {
         s += "x";
       }
-    }
     prt_("len={} last={}", s.len, ord(s[s.len - 1]));
-}
 }

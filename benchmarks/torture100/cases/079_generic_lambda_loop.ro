@@ -1,12 +1,10 @@
 rolang::import::<quickprt>
 
 stack->main() {
-    let bid := |<T>|x: T| -> T { return x; }};
+    let bid := |<T>|x: T| -> T { return x; };
     let mut s: i64 = 0;
     for i in 0..200000 {
         s += bid(i % 1000);
       }
-    }
     prt_("s={}", s);
-}
 }

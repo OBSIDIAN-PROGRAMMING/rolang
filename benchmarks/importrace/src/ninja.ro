@@ -6,15 +6,12 @@ stack->main() {
     for i in 0..64 {
         msg += "0123456789abcdef";
       }
-    }
     let mut t: i64 = 0;
     for i in 0..3000 {
         let f := ninja_encrypt(msg);
         let p := ninja_decrypt(f);
         t += p.len;
-        if p == msg { t += 1; }}
+        if p == msg { t += 1; }
       }
-    }
     prt_("t={}", t);
   }
-}

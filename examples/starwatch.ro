@@ -1,4 +1,4 @@
-// starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.11.0.
+// starwatch.ro -- STARWATCH orbital station integrity monitor, in RoLang 1.12.0.
 //
 // A companion to sentinel.ro (same syntax, different mission):
 //   enum StationStatus       -> enum StationStatus + consultate:: dispatch

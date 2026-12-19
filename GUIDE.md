@@ -143,6 +143,11 @@ no newline: 2 + 3 = 5
 
 (The `eprt_` line goes to stderr.)
 
+English-friendly aliases behave exactly like `prt_` (same
+placeholders, all end the line — note `print` here ends the
+line too, unlike `prt`): `say(...)`, `say_(...)`,
+`print_(...)` and `println(...)`.
+
 ### Placeholders (Rust-style)
 
 | Placeholder | Meaning |

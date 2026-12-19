@@ -158,7 +158,9 @@ eprt_("to stderr");  // eprt_ / eprt: same two, to stderr
 
 `prt_("...")` was previously spelled `quickprt::println(...)` and
 `prt(...)` was `quickprt::print(...)`; the old spellings are now errors
-that point you at `prt_`.
+that point you at `prt_`. The English-friendly aliases `say(...)`,
+`say_(...)`, `print_(...)` and `println(...)` are exactly `prt_`
+(with newline — `print` also ends the line, unlike `prt`).
 
 Format placeholders (Rust-style):
 

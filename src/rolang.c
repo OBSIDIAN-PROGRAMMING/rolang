@@ -2472,7 +2472,10 @@ static Stmt *parse_block(Parser *p);
 static int is_print_builtin(const char *name) {
     return strcmp(name, "prt_") == 0 || strcmp(name, "prt") == 0 ||
            strcmp(name, "eprt_") == 0 || strcmp(name, "eprt") == 0 ||
-           strcmp(name, "sprint") == 0;
+           strcmp(name, "sprint") == 0 ||
+           strcmp(name, "say") == 0 || strcmp(name, "say_") == 0 ||
+           strcmp(name, "print") == 0 || strcmp(name, "print_") == 0 ||
+           strcmp(name, "println") == 0;
 }
 
 /* eprt_<kind> with a non-empty kind? Returns the kind suffix or NULL. */
@@ -2482,6 +2485,7 @@ static const char *error_print_kind(const char *name) {
 }
 
 static int print_builtin_newline(const char *name) {
+    if (strcmp(name, "say") == 0 || strcmp(name, "print") == 0 || strcmp(name, "println") == 0) return 1;
     size_t n = strlen(name);
     return n > 0 && name[n - 1] == '_';
 }
@@ -3436,16 +3440,12 @@ static Stmt *parse_assign_like(Parser *p, int consume_semi) {
     return s;
 }
 
-/* Blocks close with ONE closing brace (current syntax). The legacy
- * form closed every block with a pair (`}}`); parse_program_both
- * still accepts it as a fallback (see there). */
+/* Blocks close with ONE closing brace. Legacy pair '}}' is also accepted. */
 static void expect_block_close(Parser *p) {
-    if (g_block_single) {
-        expect(p, T_RBRACE, "'}' to close the block");
-        return;
+    expect(p, T_RBRACE, "'}' to close the block");
+    if (!g_block_single && check(p, T_RBRACE)) {
+        advance(p); /* consume legacy second closing brace */
     }
-    expect(p, T_RBRACE, "'}}' to close the block (RoLang blocks end with two closing braces)");
-    expect(p, T_RBRACE, "'}}' to close the block (a second closing brace is required)");
 }
 
 /* catch_error parse recovery: after a failed statement, skip to the
@@ -3473,7 +3473,7 @@ static Stmt *parse_block(Parser *p) {
     Token *open = expect(p, T_LBRACE, "'{' to start a block");
     Stmt *block = new_stmt(ST_BLOCK, open);
     while (!check(p, T_RBRACE)) {
-        if (check(p, T_EOF)) fail_at(open->line, "unterminated block (missing '}}')");
+        if (check(p, T_EOF)) fail_at(open->line, "unterminated block (missing '}')");
         if (g_catch_parse) {
             jmp_buf *save_trap = g_diag_trap;
             jmp_buf rec;
@@ -3504,7 +3504,7 @@ static Stmt *parse_consultate_stmt(Parser *p) {
     expect(p, T_RPAREN, "')' after the consulted expression");
     expect(p, T_LBRACE, "'{' to open the consultate arms");
     while (!check(p, T_RBRACE)) {
-        if (check(p, T_EOF)) fail_at(kw->line, "unterminated consultate block (missing '}}')");
+        if (check(p, T_EOF)) fail_at(kw->line, "unterminated consultate block (missing '}')");
         char *pattern;
         char **bindings = NULL;
         int nbind = 0, bindcap = 0;
@@ -3714,7 +3714,7 @@ static Expr *parse_brace_path(Parser *p) {
     while (!check(p, T_RBRACE)) {
         Token *tk = peek(p);
         if (tk->type == T_EOF)
-            fail_at(open->line, "unterminated {path} in ex_* statement (missing '}}')");
+            fail_at(open->line, "unterminated {path} in ex_* statement (missing '}')");
         if (tk->type == T_IDENT || tk->type == T_INT_LIT || tk->type == T_FLOAT_LIT ||
             tk->type == T_DOT || tk->type == T_SLASH || tk->type == T_MINUS) {
             sb_puts(&sb, tk->text);
@@ -3797,7 +3797,7 @@ static Stmt *parse_cli_stmt(Parser *p, Token *kw) {
     }
     expect(p, T_LBRACE, "'{' after the cli app name");
     while (!check(p, T_RBRACE)) {
-        if (check(p, T_EOF)) fail_at(kw->line, "unterminated cli block (missing '}}')");
+        if (check(p, T_EOF)) fail_at(kw->line, "unterminated cli block (missing '}')");
         if (!cli_peek_word(p, "command"))
             fail_at(peek(p)->line, "expected 'command' in a cli block "
                                    "(command \"push\" { ... })");
@@ -3818,7 +3818,7 @@ static Stmt *parse_cli_stmt(Parser *p, Token *kw) {
         Stmt *body = new_stmt(ST_BLOCK, ctok);
         cmd->body = body;
         while (!check(p, T_RBRACE)) {
-            if (check(p, T_EOF)) fail_at(ctok->line, "unterminated command block (missing '}}')");
+            if (check(p, T_EOF)) fail_at(ctok->line, "unterminated command block (missing '}')");
             Token *pk = peek(p);
             Token *pk1 = peek_at(p, 1);
             int is_param = pk->type == T_IDENT && pk1->type == T_STRING_LIT &&
@@ -3880,7 +3880,7 @@ static Stmt *parse_gui_stmt(Parser *p, Token *kw) {
     }
     expect(p, T_LBRACE, "'{' after the window title");
     while (!check(p, T_RBRACE)) {
-        if (check(p, T_EOF)) fail_at(kw->line, "unterminated window block (missing '}}')");
+        if (check(p, T_EOF)) fail_at(kw->line, "unterminated window block (missing '}')");
         Token *wk = peek(p);
         if (wk->type != T_IDENT ||
             (strcmp(wk->text, "label") != 0 && strcmp(wk->text, "button") != 0 &&
@@ -3923,7 +3923,7 @@ static Stmt *parse_gui_stmt(Parser *p, Token *kw) {
             p->in_gui++;
             p->close_ctx = 1;
             while (!check(p, T_RBRACE)) {
-                if (check(p, T_EOF)) fail_at(wk->line, "unterminated button block (missing '}}')");
+                if (check(p, T_EOF)) fail_at(wk->line, "unterminated button block (missing '}')");
                 stmt_add(body, parse_stmt(p));
             }
             p->in_gui--;
@@ -3968,7 +3968,7 @@ static Stmt *parse_socket_stmt(Parser *p, Token *kw) {
     int save_ctx = p->close_ctx;
     p->close_ctx = 2;
     while (!check(p, T_RBRACE)) {
-        if (check(p, T_EOF)) fail_at(kw->line, "unterminated socket block (missing '}}')");
+        if (check(p, T_EOF)) fail_at(kw->line, "unterminated socket block (missing '}')");
         stmt_add(body, parse_stmt(p));
     }
     p->close_ctx = save_ctx;
@@ -5442,7 +5442,7 @@ static Stmt *parse_flipper_stmt(Parser *p, Token *kw) {
     p->close_ctx = 3;
     p->dev_kind = s->dev_kind;
     while (!check(p, T_RBRACE)) {
-        if (check(p, T_EOF)) fail_at(kw->line, "unterminated flipper block (missing '}}}')");
+        if (check(p, T_EOF)) fail_at(kw->line, "unterminated flipper block (missing '}')");
         stmt_add(body, parse_stmt(p));
     }
     p->in_esp--;
@@ -5467,7 +5467,7 @@ static Stmt *parse_esp_stmt(Parser *p, Token *kw) {
     p->close_ctx = 3;
     p->dev_kind = s->dev_kind;
     while (!check(p, T_RBRACE)) {
-        if (check(p, T_EOF)) fail_at(kw->line, "unterminated device block (missing '}}')");
+        if (check(p, T_EOF)) fail_at(kw->line, "unterminated device block (missing '}')");
         stmt_add(body, parse_stmt(p));
     }
     p->in_esp--;
@@ -5840,7 +5840,7 @@ static Stmt *parse_sql_stmt(Parser *p, Token *kw) {
         Stmt *body = new_stmt(ST_BLOCK, kw);
         s->body = body;
         while (!check(p, T_RBRACE)) {
-            if (check(p, T_EOF)) fail_at(kw->line, "unterminated select block (missing '}}')");
+            if (check(p, T_EOF)) fail_at(kw->line, "unterminated select block (missing '}')");
             stmt_add(body, parse_stmt(p));
         }
         expect_block_close(p);
@@ -7506,7 +7506,7 @@ static Stmt *parse_match_stmt(Parser *p, Token *kw) {
     Stmt **tail_else = NULL;
     int done = 0;   /* an unconditional (binding/wildcard) arm was seen */
     while (!check(p, T_RBRACE)) {
-        if (check(p, T_EOF)) fail_at(kw->line, "unterminated match block (missing '}}')");
+        if (check(p, T_EOF)) fail_at(kw->line, "unterminated match block (missing '}')");
         Expr *pat = parse_expr(p);
         int is_binding = pat->kind == EX_VAR;
         int is_wild = is_binding && strcmp(pat->name, "_") == 0;
@@ -8007,7 +8007,7 @@ static Stmt *parse_stmt_inner(Parser *p) {
                 Stmt *body = new_stmt(ST_BLOCK, t);
                 s->body = body;
                 while (!check(p, T_RBRACE)) {
-                    if (check(p, T_EOF)) fail_at(t->line, "unterminated setup/loop block (missing '}}')");
+                    if (check(p, T_EOF)) fail_at(t->line, "unterminated setup/loop block (missing '}')");
                     stmt_add(body, parse_stmt(p));
                 }
                 expect_block_close(p);
@@ -8026,7 +8026,7 @@ static Stmt *parse_stmt_inner(Parser *p) {
                 Stmt *body = new_stmt(ST_BLOCK, t);
                 s->body = body;
                 while (!check(p, T_RBRACE)) {
-                    if (check(p, T_EOF)) fail_at(t->line, "unterminated every block (missing '}}')");
+                    if (check(p, T_EOF)) fail_at(t->line, "unterminated every block (missing '}')");
                     stmt_add(body, parse_stmt(p));
                 }
                 expect_block_close(p);
@@ -8521,7 +8521,7 @@ static void parse_enum(Parser *p, Program *prog) {
     }
     expect(p, T_LBRACE, "'{' after the enum name");
     while (!check(p, T_RBRACE)) {
-        if (check(p, T_EOF)) fail_at(name->line, "unterminated enum block (missing '}}')");
+        if (check(p, T_EOF)) fail_at(name->line, "unterminated enum block (missing '}')");
         Token *var = expect(p, T_IDENT, "a variant name (Operational, Hit(i64), ...)");
         for (int i = 0; i < ed->variant_count; i++)
             if (strcmp(ed->variants[i].name, var->text) == 0)
@@ -8591,7 +8591,7 @@ static void parse_interface(Parser *p, Program *prog) {
     }
     expect(p, T_LBRACE, "'{' after the interface name");
     while (!check(p, T_RBRACE)) {
-        if (check(p, T_EOF)) fail_at(name->line, "unterminated interface block (missing '}}')");
+        if (check(p, T_EOF)) fail_at(name->line, "unterminated interface block (missing '}')");
         match(p, KW_PUB);
         Token *kw = expect(p, KW_BUILD, "'build->' before each interface method (build-> speak(self) -> string;)");
         (void)kw;

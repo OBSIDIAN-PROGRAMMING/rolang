@@ -39,8 +39,8 @@ syn keyword roKeyword request netty
 syn match roBracePath "{[A-Za-z0-9_./-]\+}"
 syn match roImport "rolang::import::<\.\.\?/[a-zA-Z0-9_./-]*\ze>"
 " prt_ / prt / eprt_ / eprt printing builtins (called like prt_("..."))
-syn match roQuickprt "\<\(eprt_\|prt_\|eprt\|prt\)\ze\s*("
-syn match roQuickprt "\<\(eprt_\|prt_\|eprt\|prt\)\ze?"
+syn match roQuickprt "\<\(say\|print\|println\|eprt_\|prt_\|eprt\|prt\)\ze\s*("
+syn match roQuickprt "\<\(say\|print\|println\|eprt_\|prt_\|eprt\|prt\)\ze?"
 " errors import: eprt_<kind> error printing, and the fatal '?' form
 syn match roErrorPrint "\<eprt_[a-z][a-z0-9_]*\ze\s*("
 syn match roErrorPrint "\<eprt_[a-z][a-z0-9_]*\ze?"

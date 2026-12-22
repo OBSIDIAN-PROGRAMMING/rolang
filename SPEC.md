@@ -4,9 +4,14 @@
 The syntax frozen here is the 1.0 series syntax: changing it requires
 updating this file, the tests, and the examples together.
 
-The 1.12.2 patch adds a small-string freelist allocator to compiled
-binaries (faster regex/uuid/json/sprint-heavy programs; no syntax or
-semantics change). The 1.12.0 line changes block closes from `}}` pairs to a single `}`
+The 1.12.2 patch adds thirteen stdlib imports (§10.38) — `crypto`,
+`encoding`, `random`, `path`, `os`, `env`, `csv`, `log`, `test`,
+`bytes`, `url`, `process`, and `datetime` — taking the language to
+forty-two imports, with identical semantics in the interpreter and
+in compiled binaries. The 1.12.1 patch added a small-string
+freelist allocator to compiled binaries (faster
+regex/uuid/json/sprint-heavy programs; no syntax or semantics
+change). The 1.12.0 line changes block closes from `}}` pairs to a single `}`
 (like C, Rust and Go); pair-closed sources are still accepted.
 The 1.11.0 line earlier added the `polyglot` import (§10.37) — cross-language
 calls into code-mod snippets with JSON in/out, a shared data store
@@ -2647,6 +2652,60 @@ JSON *text* (no zero-copy memory sharing — the store file is the
 controlled sharing mechanism), each call is a fresh subprocess (no
 resident foreign runtimes), and `java`/`c#` snippets are not
 supported yet (they report `error[state]`).
+
+### 10.38 Extra stdlib imports — crypto, encoding, random, path, os, env, csv, log, test, bytes, url, process, datetime
+
+Thirteen imports added in 1.12.2, each enabling a small group of
+builtins. The semantics are identical in the interpreter and in
+compiled binaries; the implementations shell out to `openssl`,
+`python3`, `date`, and core utilities where those are available.
+
+- `crypto` (alias `encryption`): `crypto_sha256(s)`, `crypto_sha512(s)`,
+  `crypto_md5(s)`, `crypto_sha1(s)` — lowercase hex digests;
+  `crypto_hmac_sha256(key, data)` — hex HMAC-SHA256;
+  `crypto_encrypt(data, key)` / `crypto_decrypt(data, key)` —
+  AES-256-CBC with PBKDF2 and a random salt, base64 text out and in;
+  `crypto_generate_key()` — a fresh base64 key;
+  `crypto_random_bytes(n)` — `2n` hex chars (`n` defaults to 32);
+  `crypto_random_token()` — a URL-safe random token;
+  `crypto_password_hash(pw)` — `salt$hexdigest` text;
+  `crypto_password_verify(pw, hash) -> bool`.
+- `encoding` (alias `base64`): `base64_encode(s)`, `base64_decode(s)`,
+  `hex_encode(s)`, `hex_decode(s)` — all `string -> string`.
+- `random` (alias `rand`): `random_int(a, b)` — an integer in
+  `[a, b]` inclusive (defaults 0 and 100); `random_float()` — a
+  float in `[0, 1]`; `random_uuid()` / `uuid_v4()` — a random UUID.
+- `path`: `path_join(a, b)` joins with `/`; `path_base(p)` is the
+  final component; `path_dir(p)` is everything before the final
+  `/` (`.` when there is none); `path_ext(p)` is the final `.`
+  suffix including the dot, or `""`.
+- `os`: `os_cwd()` — the current working directory;
+  `os_platform()` — the platform name (`"linux"`).
+- `env`: `env_get(k)` — the variable's value, or `""` when unset;
+  `env_set(k, v)` sets it for the rest of the process.
+- `csv`: `csv_parse_line(s)` turns a comma-separated line into
+  newline-separated fields; `csv_join(s)` turns newline-separated
+  fields back into one comma-separated line. No quoting is
+  processed — fields containing commas or newlines are not supported.
+- `log`: `log_info(msg)`, `log_warn(msg)`, `log_error(msg)` write
+  `[INFO]`/`[WARN]`/`[ERROR]` plus the message to stderr.
+- `test`: `assert_true(cond[, msg])` and `assert_eq(a, b)` return
+  `true` when the check holds and otherwise print the failure to
+  stderr and exit with code 1 (`assert_eq` compares strings as
+  strings, otherwise numerically — floats if either side is a float,
+  otherwise integers).
+- `bytes`: `bytes_len(s)` — the byte length of a string.
+- `url`: `url_encode(s)` percent-encodes; `url_decode(s)` reverses it.
+- `process`: `process_run(cmd)` runs `cmd` through `bash -lc` and
+  returns its captured stdout (stderr discarded);
+  `process_exit(code)` exits immediately with `code` (default 0).
+- `datetime`: `now_iso()` / `datetime_now()` — local time as
+  `YYYY-MM-DD HH:MM:SS`; `timestamp_ms()` / `datetime_ts()` — the
+  Unix epoch time in milliseconds.
+
+`rolang::import::<math>` is also accepted as a no-op: the math
+builtins (`sqrt`, `pow`, `floor`, `ceil`, `abs`, `min`, `max`) are
+core and need no import.
 
 ## 11. Static checking (`rolang check`)
 

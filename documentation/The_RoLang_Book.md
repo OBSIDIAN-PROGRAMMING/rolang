@@ -1,6 +1,6 @@
 # The RoLang Book
 
-### Learn RoLang by running it: core syntax, twenty-nine imports, eight mods, and one very large program
+### Learn RoLang by running it: core syntax, forty-two imports, eight mods, and one very large program
 
 *RoLang 1.12.1 — a tiny language built in C, mixing the best syntax of C, Rust and Go.*
 
@@ -335,7 +335,7 @@ megaproject uses a `./report` module exactly like this.
 
 ---
 
-## Chapter 4 — The twenty-nine imports
+## Chapter 4 — The forty-two imports
 
 ![Core, imports and mods](images/language-map.svg)
 
@@ -989,6 +989,45 @@ script language joins through the generic protocol: a program that
 reads JSON on stdin and writes JSON on stdout. The full tour is
 `examples/polyglot.ro`.
 
+### 4.26 The extra stdlib imports — crypto, encoding, random, path, os, env, csv, log, test, bytes, url, process, datetime
+
+Thirteen more imports arrived in 1.12.2. Each enables a small group
+of everyday builtins, identical in the interpreter and in compiled
+binaries (SPEC §10.38):
+
+- `crypto` — `crypto_sha256(s)`, `crypto_sha512(s)`, `crypto_md5(s)`,
+  `crypto_sha1(s)` hex digests; `crypto_hmac_sha256(key, data)`;
+  `crypto_encrypt(data, key)` / `crypto_decrypt(data, key)`
+  (AES-256-CBC, base64 out); `crypto_password_hash(pw)` and
+  `crypto_password_verify(pw, hash)`; `crypto_generate_key()`,
+  `crypto_random_bytes(n)`, `crypto_random_token()`.
+- `encoding` — `base64_encode`/`base64_decode`,
+  `hex_encode`/`hex_decode` (the `base64` import name is an alias).
+- `random` — `random_int(a, b)`, `random_float()`, `random_uuid()`.
+- `path` — `path_join`, `path_base`, `path_dir`, `path_ext`.
+- `os` — `os_cwd()`, `os_platform()`.  `env` — `env_get(k)`, `env_set(k, v)`.
+- `csv` — `csv_parse_line(s)` and `csv_join(s)` between commas and
+  newlines.  `log` — `log_info`/`log_warn`/`log_error` to stderr.
+- `test` — `assert_true(cond[, msg])` and `assert_eq(a, b)`, which
+  exit with code 1 when a check fails.
+- `bytes` — `bytes_len(s)`.  `url` — `url_encode`/`url_decode`.
+- `process` — `process_run(cmd)` (captured stdout) and
+  `process_exit(code)`.
+- `datetime` — `now_iso()` and `timestamp_ms()`.
+
+```ro
+rolang::import::<quickprt>
+rolang::import::<crypto>
+rolang::import::<encoding>
+rolang::import::<path>
+
+stack->main() {
+    prt_("sha256={}", crypto_sha256("abc"));
+    prt_("b64={}", base64_encode("hello"));
+    prt_("file={}", path_join("/tmp", path_base("/a/b.txt")));
+  }
+```
+
 ## Chapter 5 — The eight mods
 
 Mods are broader than imports: `rolang::mod::<name>`. Exactly
@@ -1378,7 +1417,7 @@ the guarantee. See SPEC §10.36.
 ## Chapter 6 — The megaproject: everything at once
 
 [`examples/megaproject/main.ro`](../examples/megaproject/main.ro)
-is a large systems program that uses **twenty-two of the twenty-nine imports, five of the eight
+is a large systems program that uses **twenty-two of the forty-two imports, five of the eight
 mods, and a local module** (`./report`) in one program:
 configuration from JSON, hashing, SQLite, a socket loopback
 between a worker thread and the main thread, threads/processes/

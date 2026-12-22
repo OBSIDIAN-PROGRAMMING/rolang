@@ -29,7 +29,7 @@ RoLang mixes three languages you may know:
 | Rust | immutable `let`, `let mut`, `fn`-style typed signatures with `->`, ranges `0..10`, `{}` placeholders |
 | Go | `:=` short declarations, `defer`, `for init; cond; post`, the `string` type |
 | C | semicolons, `++`/`--`, `+=`, operator precedence, `main`'s return value as exit code |
-| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build->class` (Rust `impl`, renamed), exactly twenty-nine imports |
+| RoLang itself | `build-> name(...)` for functions, `stack->main()` as the entry point, `class` + `build->class` (Rust `impl`, renamed), exactly forty-two imports |
 
 ### Your first program
 
@@ -54,7 +54,7 @@ Rules baked into those 5 lines:
 
 ---
 
-## 1. Imports — there are only twenty-nine
+## 1. Imports — there are only forty-two
 
 ```ro
 rolang::import::<quickprt>  // prt_, prt, eprt_, eprt
@@ -86,6 +86,19 @@ rolang::import::<backend>    // REST servers + microservice clients: create_back
 rolang::import::<catch_error> // catch_error(main); ... end_catch(main); — report EVERY error before running (§10.29)
 rolang::import::<nmap>       // map_string{"nmap", ...} command maps; nmap.output runs the scan (§10.31)
 rolang::import::<polyglot>   // polyglot_call/polyglot_build + shared_* cross-language store (§10.37)
+rolang::import::<crypto>    // crypto_sha256/crypto_hmac_sha256/crypto_encrypt/crypto_decrypt/crypto_password_hash/... (§10.38)
+rolang::import::<encoding>  // base64_encode/base64_decode, hex_encode/hex_decode — base64 is an alias (§10.38)
+rolang::import::<random>    // random_int/random_float/random_uuid — rand is an alias (§10.38)
+rolang::import::<path>      // path_join/path_base/path_dir/path_ext (§10.38)
+rolang::import::<os>        // os_cwd/os_platform (§10.38)
+rolang::import::<env>       // env_get/env_set (§10.38)
+rolang::import::<csv>       // csv_parse_line/csv_join (§10.38)
+rolang::import::<log>       // log_info/log_warn/log_error — to stderr (§10.38)
+rolang::import::<test>      // assert_true/assert_eq (§10.38)
+rolang::import::<bytes>     // bytes_len (§10.38)
+rolang::import::<url>       // url_encode/url_decode (§10.38)
+rolang::import::<process>   // process_run/process_exit (§10.38)
+rolang::import::<datetime>  // now_iso/datetime_now, timestamp_ms/datetime_ts (§10.38)
 rolang::import::<./lib>     // a module file (§11)
 ```
 

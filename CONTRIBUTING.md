@@ -50,7 +50,7 @@ semantics for integer overflow. A language change therefore lands in
 the parser/checker once, then in **both** runtimes, with a regression
 test that runs both engines (`interp==native`) in `tests/run_tests.sh`.
 New imports also need a SPEC/GUIDE entry — the import list in SPEC is
-the contract (29 imports today).
+the contract (42 imports today).
 
 Keep the C clean under `-Wall -Wextra`, and keep changes surgical:
 prefer small, reviewable edits over refactors of untouched code.

@@ -13126,7 +13126,7 @@ static char *ro_run_cmd_capture(const char *cmd) {
 static char *ro_shell_quote(const char *s) {
     size_t n = strlen(s); char *out = xmalloc(n*4+3); size_t j=0;
     out[j++]='\'';
-    for (size_t i=0;i<n;i++){ if (s[i]=='\''){ memcpy(out+j,"'\''",4); j+=4; } else out[j++]=s[i]; }
+    for (size_t i=0;i<n;i++){ if (s[i]=='\''){ memcpy(out+j,"'\\''",4); j+=4; } else out[j++]=s[i]; }
     out[j++]='\''; out[j]=0; return out;
 }
 static Value eval_extra_call(Expr *e, Frame *fr) {

@@ -1599,6 +1599,17 @@ static char *em_infer_call_type(Expr *e) {
     if (is_regex_builtin(e->name))
         return xstrdup(strcmp(e->name, "regex_match") == 0 ? "bool" : "[string]");
     if (is_uuid_builtin(e->name)) return xstrdup("string");
+    if (is_extra_builtin(e->name)) {
+        const char *nm = e->name;
+        if (strcmp(nm, "random_float") == 0) return xstrdup("f64");
+        if (strcmp(nm, "random_int") == 0 || strcmp(nm, "bytes_len") == 0 ||
+            strcmp(nm, "timestamp_ms") == 0 || strcmp(nm, "datetime_ts") == 0) return xstrdup("i64");
+        if (strcmp(nm, "crypto_password_verify") == 0 || strcmp(nm, "assert_true") == 0 ||
+            strcmp(nm, "assert_eq") == 0) return xstrdup("bool");
+        if (strcmp(nm, "env_set") == 0 || strcmp(nm, "log_info") == 0 || strcmp(nm, "log_warn") == 0 ||
+            strcmp(nm, "log_error") == 0 || strcmp(nm, "process_exit") == 0) return xstrdup("void");
+        return xstrdup("string");
+    }
     if (is_ninja_builtin(e->name)) return xstrdup(strcmp(e->name, "ninja_on") == 0 ? "bool" : "string");
     if (is_webdev_builtin(e->name)) return xstrdup("code");
     if (is_map_builtin(e->name)) {
@@ -3172,6 +3183,17 @@ static void em_flush_job_entries(void) {
 
 static int em_try_fast_print(Expr *e, const char *out, int newline);
 
+/* Argument helpers for the extra-stdlib builtin emission below:
+ * missing arguments mirror the interpreter's EXARG (void -> ""/0). */
+static void em_extra_str_arg(Expr *e, int idx) {
+    if (idx < e->argc) em_expr(e->args[idx], "string");
+    else fputs("\"\"", g_em->out);
+}
+static void em_extra_int_arg(Expr *e, int idx, const char *dflt) {
+    if (idx < e->argc) em_expr(e->args[idx], "i64");
+    else fputs(dflt, g_em->out);
+}
+
 static void em_expr_raw(Expr *e, const char *expected) {
     switch (e->kind) {
         case EX_INT: fprintf(g_em->out, "%lldLL", (long long)e->int_val); return;
@@ -4605,6 +4627,219 @@ static void em_expr_raw(Expr *e, const char *expected) {
             if (is_uuid_builtin(e->name)) {
                 fputs("ro_make_uuid()", g_em->out);
                 return;
+            }
+            if (is_extra_builtin(e->name)) {
+                const char *nm = e->name;
+                if (strcmp(nm, "crypto_sha256") == 0 || strcmp(nm, "crypto_sha512") == 0 ||
+                    strcmp(nm, "crypto_md5") == 0 || strcmp(nm, "crypto_sha1") == 0) {
+                    const char *alg = strcmp(nm, "crypto_sha256") == 0 ? "sha256" :
+                        strcmp(nm, "crypto_sha512") == 0 ? "sha512" :
+                        strcmp(nm, "crypto_md5") == 0 ? "md5" : "sha1";
+                    fprintf(g_em->out, "ro_extra_digest(\"%s\", ", alg);
+                    em_extra_str_arg(e, 0);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "crypto_hmac_sha256") == 0) {
+                    fputs("ro_extra_hmac_sha256(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fputs(", ", g_em->out);
+                    em_extra_str_arg(e, 1);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "crypto_encrypt") == 0 || strcmp(nm, "crypto_decrypt") == 0) {
+                    fputs("ro_extra_crypt(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fputs(", ", g_em->out);
+                    em_extra_str_arg(e, 1);
+                    fprintf(g_em->out, ", %d)", strcmp(nm, "crypto_decrypt") == 0 ? 1 : 0);
+                    return;
+                }
+                if (strcmp(nm, "crypto_password_hash") == 0) {
+                    fputs("ro_extra_password_hash(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "crypto_password_verify") == 0) {
+                    fputs("ro_extra_password_verify(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fputs(", ", g_em->out);
+                    em_extra_str_arg(e, 1);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "crypto_generate_key") == 0) {
+                    fputs("ro_extra_capture(\"openssl rand -base64 32 2>/dev/null\")", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "crypto_random_bytes") == 0) {
+                    fputs("ro_extra_random_bytes(", g_em->out);
+                    em_extra_int_arg(e, 0, "32L");
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "crypto_random_token") == 0) {
+                    fputs("ro_extra_capture(\"openssl rand -base64 32 2>/dev/null | tr '+/' '-_' | tr -d '=\\n'\")", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "base64_encode") == 0 || strcmp(nm, "base64_decode") == 0) {
+                    fputs("ro_extra_base64(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fprintf(g_em->out, ", %d)", strcmp(nm, "base64_decode") == 0 ? 1 : 0);
+                    return;
+                }
+                if (strcmp(nm, "hex_encode") == 0 || strcmp(nm, "hex_decode") == 0) {
+                    fputs(strcmp(nm, "hex_encode") == 0 ? "ro_extra_hex_encode(" : "ro_extra_hex_decode(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "random_int") == 0) {
+                    fputs("ro_extra_random_int(", g_em->out);
+                    em_extra_int_arg(e, 0, "0L");
+                    fputs(", ", g_em->out);
+                    em_extra_int_arg(e, 1, "100L");
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "random_float") == 0) {
+                    fputs("ro_extra_random_float()", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "random_uuid") == 0 || strcmp(nm, "uuid_v4") == 0) {
+                    fputs("ro_extra_capture(\"cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null\")", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "path_join") == 0) {
+                    fputs("ro_extra_path_join(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fputs(", ", g_em->out);
+                    em_extra_str_arg(e, 1);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "path_base") == 0 || strcmp(nm, "path_dir") == 0 || strcmp(nm, "path_ext") == 0) {
+                    fputs(strcmp(nm, "path_base") == 0 ? "ro_extra_path_base(" :
+                        strcmp(nm, "path_dir") == 0 ? "ro_extra_path_dir(" : "ro_extra_path_ext(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "env_get") == 0) {
+                    fputs("ro_extra_env_get(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "env_set") == 0) {
+                    fputs("ro_extra_env_set(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fputs(", ", g_em->out);
+                    em_extra_str_arg(e, 1);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "os_cwd") == 0) {
+                    fputs("ro_extra_os_cwd()", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "os_platform") == 0) {
+                    fputs("ro_str_box(\"linux\")", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "log_info") == 0 || strcmp(nm, "log_warn") == 0 || strcmp(nm, "log_error") == 0) {
+                    const char *lvl = strcmp(nm, "log_info") == 0 ? "INFO" : strcmp(nm, "log_warn") == 0 ? "WARN" : "ERROR";
+                    fprintf(g_em->out, "ro_extra_log(\"%s\", ", lvl);
+                    em_extra_str_arg(e, 0);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "url_encode") == 0 || strcmp(nm, "url_decode") == 0) {
+                    fputs("ro_extra_url(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fprintf(g_em->out, ", %d)", strcmp(nm, "url_decode") == 0 ? 1 : 0);
+                    return;
+                }
+                if (strcmp(nm, "now_iso") == 0 || strcmp(nm, "datetime_now") == 0) {
+                    fputs("ro_extra_capture(\"date '+%Y-%m-%d %H:%M:%S'\")", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "timestamp_ms") == 0 || strcmp(nm, "datetime_ts") == 0) {
+                    fputs("ro_extra_timestamp_ms()", g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "process_run") == 0) {
+                    fputs("ro_extra_process_run(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "process_exit") == 0) {
+                    fputs("ro_extra_process_exit(", g_em->out);
+                    em_extra_int_arg(e, 0, "0L");
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "assert_true") == 0) {
+                    char *at = e->argc > 0 ? em_infer_type(e->args[0]) : xstrdup("i64");
+                    const char *suf = strcmp(at, "string") == 0 ? "_s" :
+                        (strcmp(at, "f64") == 0 || strcmp(at, "f32") == 0) ? "_f" :
+                        strcmp(at, "bool") == 0 ? "_b" : "_i";
+                    const char *want = strcmp(at, "string") == 0 ? "string" :
+                        (strcmp(at, "f64") == 0 || strcmp(at, "f32") == 0) ? "f64" :
+                        strcmp(at, "bool") == 0 ? "bool" : "i64";
+                    free(at);
+                    fprintf(g_em->out, "ro_extra_assert_true%s(", suf);
+                    if (e->argc > 0) em_expr(e->args[0], want); else fputs("0L", g_em->out);
+                    fputs(", ", g_em->out);
+                    if (e->argc > 1) em_expr(e->args[1], "string"); else fputs("NULL", g_em->out);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "assert_eq") == 0) {
+                    if (e->argc < 2) {
+                        fputs("({ ", g_em->out);
+                        if (e->argc > 0) { em_expr(e->args[0], "i64"); fputs("; ", g_em->out); }
+                        fputs("ro_extra_assert_eq_fail(); })", g_em->out);
+                        return;
+                    }
+                    char *t0 = em_infer_type(e->args[0]);
+                    char *t1 = em_infer_type(e->args[1]);
+                    int iss = strcmp(t0, "string") == 0 || strcmp(t1, "string") == 0;
+                    int isf = strcmp(t0, "f64") == 0 || strcmp(t0, "f32") == 0 ||
+                        strcmp(t1, "f64") == 0 || strcmp(t1, "f32") == 0;
+                    int isi = (strcmp(t0, "i64") == 0 || strcmp(t0, "u64") == 0) &&
+                        (strcmp(t1, "i64") == 0 || strcmp(t1, "u64") == 0);
+                    free(t0); free(t1);
+                    if (iss || isf || isi) {
+                        fputs(iss ? "ro_extra_assert_eq_s(" : isf ? "ro_extra_assert_eq_f(" : "ro_extra_assert_eq_i(", g_em->out);
+                        em_expr(e->args[0], iss ? "string" : isf ? "f64" : "i64");
+                        fputs(", ", g_em->out);
+                        em_expr(e->args[1], iss ? "string" : isf ? "f64" : "i64");
+                        fputc(')', g_em->out);
+                    } else {
+                        fputs("({ ", g_em->out);
+                        em_expr(e->args[0], "i64");
+                        fputs("; ", g_em->out);
+                        em_expr(e->args[1], "i64");
+                        fputs("; ro_extra_assert_eq_fail(); })", g_em->out);
+                    }
+                    return;
+                }
+                if (strcmp(nm, "csv_parse_line") == 0 || strcmp(nm, "csv_join") == 0) {
+                    fputs(strcmp(nm, "csv_parse_line") == 0 ? "ro_extra_csv_parse_line(" : "ro_extra_csv_join(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fputc(')', g_em->out);
+                    return;
+                }
+                if (strcmp(nm, "bytes_len") == 0) {
+                    fputs("ro_extra_bytes_len(", g_em->out);
+                    em_extra_str_arg(e, 0);
+                    fputc(')', g_em->out);
+                    return;
+                }
             }
             if (is_ninja_builtin(e->name)) {
                 if (strcmp(e->name, "ninja_on") == 0) {
@@ -19777,6 +20012,220 @@ static const char EM_UUID_PRELUDE[] =
 "}\n"
 "\n";
 
+/* Extra stdlib imports (crypto/encoding/random/path/os/env/csv/log/
+ * test/bytes/url/process/datetime): mirrors eval_extra_call in
+ * rolang.c, shelling out to openssl/python3/date exactly as the
+ * interpreter does, so compiled binaries keep interpreter parity. */
+static const char EM_EXTRA_PRELUDE[] =
+"/* Extra stdlib imports: mirrors eval_extra_call (rolang.c). */\n"
+"#include <unistd.h>\n"
+"static char *ro_extra_quote(const char *s) {\n"
+"    size_t n = s ? strlen(s) : 0;\n"
+"    char *out = xmalloc(n * 4 + 3);\n"
+"    size_t j = 0;\n"
+"    out[j++] = '\\'';\n"
+"    for (size_t i = 0; i < n; i++) {\n"
+"        if (s[i] == '\\'') { out[j++] = '\\''; out[j++] = '\\\\'; out[j++] = '\\''; out[j++] = '\\''; }\n"
+"        else out[j++] = s[i];\n"
+"    }\n"
+"    out[j++] = '\\'';\n"
+"    out[j] = 0;\n"
+"    return out;\n"
+"}\n"
+"static char *ro_extra_capture_raw(const char *cmd) {\n"
+"    FILE *fp = popen(cmd, \"r\");\n"
+"    if (!fp) { char *e = xmalloc(1); e[0] = 0; return e; }\n"
+"    size_t cap = 256, len = 0;\n"
+"    char *out = xmalloc(cap);\n"
+"    out[0] = 0;\n"
+"    int c;\n"
+"    while ((c = fgetc(fp)) != EOF) {\n"
+"        if (len + 2 > cap) { cap *= 2; out = xrealloc(out, cap); }\n"
+"        out[len++] = (char)c;\n"
+"        out[len] = 0;\n"
+"    }\n"
+"    pclose(fp);\n"
+"    while (len > 0 && (out[len - 1] == '\\n' || out[len - 1] == '\\r')) out[--len] = 0;\n"
+"    return out;\n"
+"}\n"
+"static char *ro_extra_capture(const char *cmd) { return ro_str_box_take(ro_extra_capture_raw(cmd)); }\n"
+"static char *ro_extra_digest(const char *alg, const char *s) {\n"
+"    char *q = ro_extra_quote(s ? s : \"\");\n"
+"    char cmd[8192];\n"
+"    snprintf(cmd, sizeof cmd, \"printf %%s %s | openssl dgst -%s -r 2>/dev/null | awk '{print $1}'\", q, alg);\n"
+"    free(q);\n"
+"    return ro_extra_capture(cmd);\n"
+"}\n"
+"static char *ro_extra_hmac_sha256(const char *key, const char *data) {\n"
+"    char *qk = ro_extra_quote(key ? key : \"\");\n"
+"    char *qd = ro_extra_quote(data ? data : \"\");\n"
+"    char cmd[16384];\n"
+"    snprintf(cmd, sizeof cmd, \"printf %%s %s | openssl dgst -sha256 -hmac %s -r 2>/dev/null | awk '{print $1}'\", qd, qk);\n"
+"    free(qk); free(qd);\n"
+"    return ro_extra_capture(cmd);\n"
+"}\n"
+"static char *ro_extra_base64(const char *s, int dec) {\n"
+"    char *q = ro_extra_quote(s ? s : \"\");\n"
+"    char cmd[8192];\n"
+"    snprintf(cmd, sizeof cmd, dec ? \"printf %%s %s | openssl base64 -A -d 2>/dev/null\" : \"printf %%s %s | openssl base64 -A 2>/dev/null\", q);\n"
+"    free(q);\n"
+"    return ro_extra_capture(cmd);\n"
+"}\n"
+"static char *ro_extra_hex_encode(const char *s) {\n"
+"    char *q = ro_extra_quote(s ? s : \"\");\n"
+"    char cmd[8192];\n"
+"    snprintf(cmd, sizeof cmd, \"printf %%s %s | od -An -tx1 | tr -d ' \\n'\", q);\n"
+"    free(q);\n"
+"    return ro_extra_capture(cmd);\n"
+"}\n"
+"static char *ro_extra_hex_decode(const char *s) {\n"
+"    char *q = ro_extra_quote(s ? s : \"\");\n"
+"    char cmd[8192];\n"
+"    snprintf(cmd, sizeof cmd, \"printf %%s %s | xxd -r -p 2>/dev/null\", q);\n"
+"    free(q);\n"
+"    return ro_extra_capture(cmd);\n"
+"}\n"
+"static char *ro_extra_crypt(const char *data, const char *key, int dec) {\n"
+"    char *qk = ro_extra_quote(key ? key : \"\");\n"
+"    char *qd = ro_extra_quote(data ? data : \"\");\n"
+"    char cmd[32768];\n"
+"    snprintf(cmd, sizeof cmd, \"ROLANG_K=%s ROLANG_D=%s bash -lc 'printf %%s \\\"$ROLANG_D\\\" | openssl enc %s -aes-256-cbc -pbkdf2 -salt -pass env:ROLANG_K -A -base64 2>/dev/null'\", qk, qd, dec ? \"-d\" : \"\");\n"
+"    free(qk); free(qd);\n"
+"    return ro_extra_capture(cmd);\n"
+"}\n"
+"static char *ro_extra_password_hash(const char *pw) {\n"
+"    const char *ps = pw ? pw : \"\";\n"
+"    char *salt = ro_extra_capture_raw(\"openssl rand -hex 16 2>/dev/null\");\n"
+"    char *joined = xmalloc(strlen(salt) + strlen(ps) + 1);\n"
+"    strcpy(joined, salt);\n"
+"    strcat(joined, ps);\n"
+"    char *hash = ro_extra_digest(\"sha256\", joined);\n"
+"    char *out = xmalloc(strlen(salt) + 1 + strlen(hash) + 1);\n"
+"    sprintf(out, \"%s$%s\", salt, hash);\n"
+"    free(salt); free(joined);\n"
+"    return ro_str_box_take(out);\n"
+"}\n"
+"static int ro_extra_password_verify(const char *pw, const char *hashed) {\n"
+"    const char *hs = hashed ? hashed : \"\";\n"
+"    const char *d = strchr(hs, '$');\n"
+"    if (!d) return 0;\n"
+"    size_t sl = (size_t)(d - hs);\n"
+"    char *salt = xmalloc(sl + 1);\n"
+"    memcpy(salt, hs, sl);\n"
+"    salt[sl] = 0;\n"
+"    char *joined = xmalloc(sl + strlen(pw ? pw : \"\") + 1);\n"
+"    strcpy(joined, salt);\n"
+"    strcat(joined, pw ? pw : \"\");\n"
+"    char *hash = ro_extra_digest(\"sha256\", joined);\n"
+"    int ok = strcmp(hash, d + 1) == 0;\n"
+"    free(salt); free(joined);\n"
+"    return ok;\n"
+"}\n"
+"static char *ro_extra_random_bytes(int64_t n) {\n"
+"    char cmd[256];\n"
+"    snprintf(cmd, sizeof cmd, \"openssl rand -hex %d 2>/dev/null\", n > 0 ? (int)n : 32);\n"
+"    return ro_extra_capture(cmd);\n"
+"}\n"
+"static int64_t ro_extra_random_int(int64_t a, int64_t b) {\n"
+"    if (b <= a) b = a + 1;\n"
+"    return a + (rand() % (int)(b - a + 1));\n"
+"}\n"
+"static double ro_extra_random_float(void) { return (double)rand() / (double)RAND_MAX; }\n"
+"static char *ro_extra_path_join(const char *a, const char *b) {\n"
+"    const char *sa = a ? a : \"\";\n"
+"    const char *sb = b ? b : \"\";\n"
+"    char *buf = xmalloc(strlen(sa) + 1 + strlen(sb) + 1);\n"
+"    sprintf(buf, \"%s/%s\", sa, sb);\n"
+"    return ro_str_box_take(buf);\n"
+"}\n"
+"static char *ro_extra_path_base(const char *a) {\n"
+"    const char *sa = a ? a : \"\";\n"
+"    const char *b = strrchr(sa, '/');\n"
+"    return ro_str_box(b ? b + 1 : sa);\n"
+"}\n"
+"static char *ro_extra_path_dir(const char *a) {\n"
+"    const char *sa = a ? a : \"\";\n"
+"    char *s = xmalloc(strlen(sa) + 1);\n"
+"    strcpy(s, sa);\n"
+"    char *b = strrchr(s, '/');\n"
+"    if (!b) { free(s); return ro_str_box(\".\"); }\n"
+"    *b = 0;\n"
+"    return ro_str_box_take(s);\n"
+"}\n"
+"static char *ro_extra_path_ext(const char *a) {\n"
+"    const char *sa = a ? a : \"\";\n"
+"    const char *d = strrchr(sa, '.');\n"
+"    return ro_str_box(d ? d : \"\");\n"
+"}\n"
+"static char *ro_extra_env_get(const char *k) {\n"
+"    const char *v = getenv(k ? k : \"\");\n"
+"    return ro_str_box(v ? v : \"\");\n"
+"}\n"
+"static void ro_extra_env_set(const char *k, const char *v) { setenv(k ? k : \"\", v ? v : \"\", 1); }\n"
+"static char *ro_extra_os_cwd(void) {\n"
+"    char buf[4096];\n"
+"    if (getcwd(buf, sizeof buf)) return ro_str_box(buf);\n"
+"    return ro_str_box(\"\");\n"
+"}\n"
+"static void ro_extra_log(const char *lvl, const char *s) { fprintf(stderr, \"[%s] %s\\n\", lvl, s ? s : \"\"); }\n"
+"static char *ro_extra_url(const char *s, int dec) {\n"
+"    char *q = ro_extra_quote(s ? s : \"\");\n"
+"    char cmd[8192];\n"
+"    snprintf(cmd, sizeof cmd, dec ? \"python3 -c \\\"import urllib.parse,sys; print(urllib.parse.unquote(sys.argv[1]))\\\" %s\" : \"python3 -c \\\"import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))\\\" %s\", q);\n"
+"    free(q);\n"
+"    return ro_extra_capture(cmd);\n"
+"}\n"
+"static int64_t ro_extra_timestamp_ms(void) {\n"
+"    char *out = ro_extra_capture_raw(\"date +%s%3N\");\n"
+"    long long ms = atoll(out);\n"
+"    free(out);\n"
+"    return (int64_t)ms;\n"
+"}\n"
+"static char *ro_extra_process_run(const char *s) {\n"
+"    char *q = ro_extra_quote(s ? s : \"\");\n"
+"    char cmd[8192];\n"
+"    snprintf(cmd, sizeof cmd, \"bash -lc %s 2>/dev/null\", q);\n"
+"    free(q);\n"
+"    return ro_extra_capture(cmd);\n"
+"}\n"
+"static void ro_extra_process_exit(int64_t c) { exit((int)c); }\n"
+"static int ro_extra_assert_true_b(int c, const char *m) {\n"
+"    if (!c) { fprintf(stderr, \"assert_true failed: %s\\n\", m ? m : \"\"); exit(1); }\n"
+"    return 1;\n"
+"}\n"
+"static int ro_extra_assert_true_i(int64_t c, const char *m) { return ro_extra_assert_true_b(c != 0, m); }\n"
+"static int ro_extra_assert_true_f(double c, const char *m) { (void)c; return ro_extra_assert_true_b(0, m); }\n"
+"static int ro_extra_assert_true_s(const char *c, const char *m) { return ro_extra_assert_true_b(c && c[0], m); }\n"
+"static int ro_extra_assert_eq_s(const char *a, const char *b) {\n"
+"    if (!a || !b || strcmp(a, b)) { fprintf(stderr, \"assert_eq failed\\n\"); exit(1); }\n"
+"    return 1;\n"
+"}\n"
+"static int ro_extra_assert_eq_i(int64_t a, int64_t b) {\n"
+"    if (a != b) { fprintf(stderr, \"assert_eq failed\\n\"); exit(1); }\n"
+"    return 1;\n"
+"}\n"
+"static int ro_extra_assert_eq_f(double a, double b) {\n"
+"    if (a != b) { fprintf(stderr, \"assert_eq failed\\n\"); exit(1); }\n"
+"    return 1;\n"
+"}\n"
+"static int ro_extra_assert_eq_fail(void) { fprintf(stderr, \"assert_eq failed\\n\"); exit(1); }\n"
+"static char *ro_extra_csv_parse_line(const char *s) {\n"
+"    const char *src = s ? s : \"\";\n"
+"    char *out = xmalloc(strlen(src) + 1);\n"
+"    strcpy(out, src);\n"
+"    for (char *p = out; *p; p++) if (*p == ',') *p = '\\n';\n"
+"    return ro_str_box_take(out);\n"
+"}\n"
+"static char *ro_extra_csv_join(const char *s) {\n"
+"    const char *src = s ? s : \"\";\n"
+"    char *out = xmalloc(strlen(src) + 1);\n"
+"    strcpy(out, src);\n"
+"    for (char *p = out; *p; p++) if (*p == '\\n') *p = ',';\n"
+"    return ro_str_box_take(out);\n"
+"}\n"
+"static int64_t ro_extra_bytes_len(const char *s) { return (int64_t)strlen(s ? s : \"\"); }\n"
+"\n";
+
 /* catch_error import (SPEC 10.29): signal guard installed by
  * catch_error(main); and removed by end_catch(main);. Emitted only
  * when the import is present, so other programs' C is unchanged. */
@@ -23521,6 +23970,13 @@ static void em_prelude(void) {
     if (g_em->prog && g_em->prog->imported_socket) fputs(EM_SOCK_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_regex) fputs(EM_REGEX_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_uuid) fputs(EM_UUID_PRELUDE, g_em->out);
+    if (g_em->prog && (g_em->prog->imported_crypto || g_em->prog->imported_encoding ||
+                       g_em->prog->imported_random || g_em->prog->imported_path ||
+                       g_em->prog->imported_os || g_em->prog->imported_env ||
+                       g_em->prog->imported_csv || g_em->prog->imported_log ||
+                       g_em->prog->imported_test || g_em->prog->imported_bytes ||
+                       g_em->prog->imported_url || g_em->prog->imported_process ||
+                       g_em->prog->imported_datetime)) fputs(EM_EXTRA_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_ninja_crypt) fputs(EM_NINJA_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_catch_error) fputs(EM_CATCH_PRELUDE, g_em->out);
     if (g_em->prog && g_em->prog->imported_compress) fputs(EM_COMPRESS_PRELUDE, g_em->out);

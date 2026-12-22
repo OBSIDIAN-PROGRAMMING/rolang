@@ -6218,6 +6218,79 @@ else
 fi
 unset ROLANG_POLYGLOT_STORE
 
+# --- extra stdlib imports (crypto/encoding/random/path/os/env/csv/log/test/bytes/url/process/datetime) ---
+cat > "$TMP/extra.ro" <<'EOF'
+rolang::import::<quickprt>
+rolang::import::<crypto>
+rolang::import::<encoding>
+rolang::import::<path>
+rolang::import::<os>
+rolang::import::<env>
+rolang::import::<csv>
+rolang::import::<bytes>
+rolang::import::<url>
+rolang::import::<test>
+stack->main() {
+    prt_("sha256={}", crypto_sha256("abc"));
+    prt_("hmac={}", crypto_hmac_sha256("key", "The quick brown fox jumps over the lazy dog"));
+    prt_("b64={}", base64_encode("hello"));
+    prt_("hex={}", hex_encode("Hi"));
+    prt_("quote={}", crypto_sha256("a'b $HOME `x` \\y"));
+    prt_("base={}", path_base("/a/b/c.txt"));
+    prt_("dir={}", path_dir("/a/b/c"));
+    prt_("ext={}", path_ext("/a/b.txt"));
+    prt_("join={}", path_join("/a", "b"));
+    prt_("platform={}", os_platform());
+    prt_("csv={}", csv_join("x\ny"));
+    prt_("url={}", url_encode("a b&c"));
+    prt_("bytes={}", bytes_len("hello"));
+    env_set("ROLANG_EXTRA_TEST", "zz");
+    prt_("env={}", env_get("ROLANG_EXTRA_TEST"));
+    let enc = crypto_encrypt("secret data", "pw123");
+    prt_("encdec={}", crypto_decrypt(enc, "pw123") == "secret data");
+    let h = crypto_password_hash("hunter2");
+    prt_("pw={}", crypto_password_verify("hunter2", h));
+    prt_("pwb={}", crypto_password_verify("wrong", h));
+    prt_("asserts={}", assert_true(1 == 1));
+    prt_("asserteq={}", assert_eq(42, 42));
+}
+EOF
+cat > "$TMP/extra.expected" <<'EOF'
+sha256=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+hmac=f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8
+b64=aGVsbG8=
+hex=4869
+quote=1e2ada133dc08157fdfeecf99a67b7104ecc10d0d2952b6737233f664fc35e06
+base=c.txt
+dir=/a/b
+ext=.txt
+join=/a/b
+platform=linux
+csv=x,y
+url=a%20b%26c
+bytes=5
+env=zz
+encdec=true
+pw=true
+pwb=false
+asserts=true
+asserteq=true
+EOF
+expect_run "extra stdlib: crypto/encoding/path/os/env/csv/bytes/url/test (interpreter)" "$TMP/extra.ro" "$TMP/extra.expected"
+if "$BIN" compile "$TMP/extra.ro" -o "$TMP/extra.bin" >"$TMP/cc.log" 2>&1 && "$TMP/extra.bin" >"$TMP/extra.native.out" 2>"$TMP/extra.native.err" && diff -q "$TMP/extra.expected" "$TMP/extra.native.out" >/dev/null; then
+    pass "extra stdlib: compiled parity (native == interpreted)"
+else
+    bad "extra stdlib: compiled parity (native == interpreted)"
+    cat "$TMP/cc.log" "$TMP/extra.native.err" 2>/dev/null
+fi
+cat > "$TMP/extra_assert.ro" <<'EOF'
+rolang::import::<quickprt>
+rolang::import::<test>
+stack->main() { assert_true(1 == 2, "boom"); }
+EOF
+if "$BIN" run "$TMP/extra_assert.ro" >"$TMP/out.txt" 2>"$TMP/err.txt"; then bad "extra stdlib: assert_true failure exits 1 (interpreter)"; else pass "extra stdlib: assert_true failure exits 1 (interpreter)"; fi
+if "$BIN" compile "$TMP/extra_assert.ro" -o "$TMP/extra_assert.bin" >"$TMP/cc.log" 2>&1 && "$TMP/extra_assert.bin" >"$TMP/out.txt" 2>"$TMP/err.txt"; then bad "extra stdlib: assert_true failure exits 1 (compiled)"; else pass "extra stdlib: assert_true failure exits 1 (compiled)"; fi
+
 # --- summary ------------------------------------------------------------------
 echo
 if [ "$failures" = 0 ]; then

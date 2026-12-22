@@ -1,0 +1,221 @@
+// system.ro -- SYSTEM//LAB: systems programming in RoLang, lesson-style.
+//
+// This project teaches the core ideas of systems programming by doing them:
+//   process identity  -> who am I, where am I, what started me
+//   environment       -> the key/value world every process inherits
+//   files & paths     -> bytes on disk, names, sizes, metadata
+//   commands & codes  -> launching work and reading exit status
+//   time & clocks     -> measuring the one resource you can't store
+//
+// Each menu option is a small, runnable lab. Read the code top-to-bottom:
+// the comments explain the systems idea, the RoLang shows the move.
+//
+// Run it:   rolang run examples/system.ro
+//           printf '1\n2\n3\n4\n5\n6\n7\n0\n' | rolang run examples/system.ro
+rolang::import::<quickprt>
+rolang::import::<io>
+rolang::import::<filesys>
+rolang::import::<systemproc>
+rolang::import::<time>
+
+// ==========================================
+// A SMALL "PROCESS" RECORD
+// ==========================================
+// Systems programs model the world as plain data. A class is just a named
+// bundle of fields -- like a C struct, but spelled out in English.
+
+class ProcInfo {
+    name: string;
+    pid: i64;
+    ppid: i64;
+    cwd: string;
+  }
+
+// ==========================================
+// PROCESS IDENTITY
+// ==========================================
+// Every running program is a process. The OS gives it a number (pid),
+// remembers who started it (ppid), a working directory, arguments, and
+// a platform. These are the first questions a systems tool asks.
+
+build-> read_proc_info() -> ProcInfo {
+    process id as pid;
+    parent process id as ppid;
+    working folder as cwd;
+    program path as prog;
+    // basename-style: keep the last path component for display.
+    let parts := prog.split("/");
+    let mut name := prog;
+    if parts.len > 0 {
+        name = parts[parts.len - 1];
+      }
+    return ProcInfo(name, pid, ppid, cwd);
+  }
+
+build-> show_process() {
+    let info := read_proc_info();
+    platform as p;
+    system name as sn;
+    machine as m;
+    kernel release as rel;
+    processor count as cpus;
+    argument count as argc;
+    arguments as argv;
+
+    prt_("\n================================");
+    prt_("       SYSTEM//PROCESS");
+    prt_("================================");
+    prt_("program:     {}", info.name);
+    prt_("pid:         {}", info.pid);
+    prt_("ppid:        {}", info.ppid);
+    prt_("cwd:         {}", info.cwd);
+    prt_("platform:    {} ({}, {})", p, sn, m);
+    prt_("kernel:      {}", rel);
+    prt_("cpus:        {}", cpus);
+    prt_("argc:        {}", argc);
+    prt_("argv:        {}", argv);
+    prt_("--------------------------------");
+    prt_("lesson: a process is just a numbered OS object");
+    prt_("        with state you can inspect.");
+  }
+
+// Small helper: show the start of a long string without flooding the screen.
+build-> slice_head(s: string, n: i64) -> string {
+    if s.len <= n {
+        return s;
+      }
+    return s[0..n] + "...";
+  }
+
+// ==========================================
+// ENVIRONMENT
+// ==========================================
+// The environment is a string-to-string map handed to a process at birth.
+// Config, secrets, and paths often travel this way. Reading is safe;
+// setting changes only this process (and its children).
+
+build-> show_environment() {
+    home folder as home;
+    environment "PATH" as pathv;
+    environment "SHELL" as shell;
+    environment "USER" as user;
+
+    // Set a variable to prove the environment is writable process state.
+    set environment "ROLANG_SYS_LAB" to "systems-programming";
+    environment "ROLANG_SYS_LAB" as mine;
+
+    prt_("\n================================");
+    prt_("       SYSTEM//ENV");
+    prt_("================================");
+    prt_("USER:        {}", user);
+    prt_("HOME:        {}", home);
+    prt_("SHELL:       {}", shell);
+    prt_("PATH bytes:  {}", byte_len(pathv));
+    prt_("PATH head:   {}", slice_head(pathv, 60));
+    prt_("ROLANG_SYS_LAB={}", mine);
+    prt_("--------------------------------");
+    prt_("lesson: env vars are process-local configuration,");
+    prt_("        inherited from the parent, mutable here.");
+  }
+
+// ==========================================
+// FILES, PATHS, BYTES
+// ==========================================
+// A file is named bytes. Systems programming is mostly: build the right
+// path, open the right file, move the right number of bytes, check errors.
+// We do the whole lifecycle in /tmp so nothing personal is touched.
+
+build-> lab_dir() -> string {
+    return "/tmp/opencode/rolang_system_lab";
+  }
+
+build-> show_files() {
+    let dir := lab_dir();
+    make_folder("/tmp/opencode");
+    make_folder(dir);
+
+    // Build a path the portable way instead of gluing strings by hand.
+    join path dir "notes.txt" as note_path;
+    join path dir "copy.txt" as copy_path;
+
+    // Write bytes to a file. close_file flushes and releases the handle.
+    create_file(note_path);
+    write_file("pid=");
+    process id as pid;
+    // sprint formats into a string (like printf, but returns the value).
+    let line := sprint("{}", pid);
+    write_file(line);
+    write_file_newline("");
+    write_file_newline("systems programming = honest bytes + clear errors");
+    close_file;
+
+    // Read it back. The content is exactly the bytes we wrote.
+    read_text(note_path) as content;
+    file_size(note_path) as sz;
+    file_exists(note_path) as exists;
+
+    // Metadata and path surgery.
+    file modified note_path as mtime;
+    folder of note_path as parent;
+    file name of note_path as base;
+    absolute path note_path as abs;
+
+    // Copy proves two names can point to the same bytes.
+    copy_file(note_path, copy_path);
+    file_size(copy_path) as copy_sz;
+
+    prt_("\n================================");
+    prt_("       SYSTEM//FILES");
+    prt_("================================");
+    prt_("dir:         {}", dir);
+    prt_("file:        {}", base);
+    prt_("parent:      {}", parent);
+    prt_("absolute:    {}", abs);
+    prt_("exists:      {}", exists);
+    prt_("size:        {} bytes", sz);
+    prt_("copy size:   {} bytes", copy_sz);
+    prt_("modified:    {} (unix seconds)", mtime);
+    prt_("content:");
+    prt_("{}", content);
+    prt_("--------------------------------");
+    prt_("lesson: a filename is a path to bytes; size and");
+    prt_("        mtime are metadata the filesystem tracks.");
+
+    // Clean up the copy; keep the notes for the walk demo.
+    delete_file(copy_path);
+  }
+
+// ==========================================
+// WALKING A DIRECTORY TREE
+// ==========================================
+// Real tools (find, ls -R, backup, build systems) walk trees. The OS gives
+// you names; you decide what to do with them.
+
+build-> show_walk() {
+    let dir := lab_dir();
+    make_folder("/tmp/opencode");
+    make_folder(dir);
+    join path dir "a.txt" as a;
+    join path dir "b.txt" as b;
+    create_file(a);
+    write_file_newline("alpha");
+    close_file;
+    create_file(b);
+    write_file_newline("bravo");
+    close_file;
+
+    walk folder dir as names;
+
+    prt_("\n================================");
+    prt_("       SYSTEM//WALK");
+    prt_("================================");
+    prt_("root: {}", dir);
+    prt_("entries ({}):", names.len);
+    for name in names {
+        file_size(name) as sz;
+        prt_("  {}  ({} bytes)", name, sz);
+      }
+    prt_("--------------------------------");
+    prt_("lesson: walking a tree is recursion over names;");
+    prt_("        metadata turns names into facts.");
+  }

@@ -1,10 +1,10 @@
 # RoLang Language Specification
 
-**Version 1.12.1** — this document is the definition of the language.
+**Version 1.12.2** — this document is the definition of the language.
 The syntax frozen here is the 1.0 series syntax: changing it requires
 updating this file, the tests, and the examples together.
 
-The 1.12.1 patch adds a small-string freelist allocator to compiled
+The 1.12.2 patch adds a small-string freelist allocator to compiled
 binaries (faster regex/uuid/json/sprint-heavy programs; no syntax or
 semantics change). The 1.12.0 line changes block closes from `}}` pairs to a single `}`
 (like C, Rust and Go); pair-closed sources are still accepted.

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Import/mod sweep: 100 checks per import and mod.
 
-For every RoLang import (27 of the 29; the rest have their own
-suites) and mod (7 of 8), generate 100 small
+For every RoLang import (all 29) and mod (all 8), generate 100 small
 deterministic programs exercising that unit's documented surface,
 run them interpreted, and compare stdout/stderr/exit code against
 the expected result. The first 10 checks of each unit also run
@@ -1589,6 +1588,231 @@ def unit_polyglot(u):
 
 
 
+def P1(body, imports="", mod=""):
+    """Like P() but single-brace close (current syntax)."""
+    head = ""
+    if mod:
+        head += f"rolang::mod::<{mod}>\n"
+    if imports:
+        head += "".join(f"rolang::import::<{i}>\n" for i in imports)
+    return head + "stack->main() {\n" + body + "\n}"
+
+
+def unit_data_file_system(u):
+    def rows_for(i, n):
+        return [(f"item{j % 4}", (j * 7 + i) % 20 + 1, (j * 37 + i * 3) % 500 + 1)
+                for j in range(n)]
+
+    def table_src(rows):
+        lines = ['    make table "t" with columns "item", "units", "revenue" as t;']
+        for it, un, rev in rows:
+            lines.append(f'    add row to t values "{it}", {un}, {rev};')
+        return "\n".join(lines) + "\n"
+
+    # 25: column statistics
+    for i in range(25):
+        n = 5 + (i % 9)
+        rows = rows_for(i, n)
+        revs = sorted(r[2] for r in rows)
+        tot = float(sum(revs))
+        avg = tot / n
+        med = float(revs[n // 2]) if n % 2 else (revs[n // 2 - 1] + revs[n // 2]) / 2
+        tail = ('    total of "revenue" in t as tot;\n'
+                '    average of "revenue" in t as avg;\n'
+                '    minimum of "revenue" in t as mn;\n'
+                '    maximum of "revenue" in t as mx;\n'
+                '    median of "revenue" in t as med;\n'
+                '    count of t as n;\n'
+                '    prt_("n={} tot={:.0} avg={:.2} mn={:.0} mx={:.0} med={:.1}", n, tot, avg, mn, mx, med);')
+        want = (f"n={n} tot={tot:.0f} avg={avg:.2f} mn={min(revs):.0f} "
+                f"mx={max(revs):.0f} med={med:.1f}\n")
+        check(u, f"stats{i}", P1(table_src(rows) + tail, ["quickprt", "data_file_system"]),
+              want, parity=(i < 3))
+    # 20: keep-filtered counts/totals
+    for i in range(20):
+        n = 8 + (i % 7)
+        rows = rows_for(i + 40, n)
+        revs = sorted(r[2] for r in rows)
+        k = revs[n // 2]
+        kept = [r for r in rows if r[2] > k]
+        tail = (f'    keep rows of t where revenue > {k} as kept;\n'
+                '    count of kept as nk;\n'
+                '    total of "revenue" in kept as tk;\n'
+                '    prt_("n={} tot={:.0}", nk, tk);')
+        want = f"n={len(kept)} tot={float(sum(r[2] for r in kept)):.0f}\n"
+        check(u, f"keep{i}", P1(table_src(rows) + tail, ["quickprt", "data_file_system"]), want)
+    # 15: sort descending + first rows
+    for i in range(15):
+        n = 6 + (i % 6)
+        rows = rows_for(i + 80, n)
+        srt = sorted(rows, key=lambda r: -r[2])[:3]
+        tail = ('    sort t by "revenue" descending as srt;\n'
+                '    first 3 rows of srt as top;\n'
+                '    column "item" of top as items;\n'
+                '    column "revenue" of top as revs;\n'
+                '    prt_("{} {}", items, revs);')
+        want = (f"[{', '.join(r[0] for r in srt)}] "
+                f"[{', '.join(str(r[2]) for r in srt)}]\n")
+        check(u, f"sort{i}", P1(table_src(rows) + tail, ["quickprt", "data_file_system"]), want)
+    # 15: summarize by group
+    for i in range(15):
+        n = 9 + (i % 6)
+        rows = [(f"g{j % 3}", (j * 5 + i) % 17 + 1, (j * 29 + i * 7) % 400 + 1)
+                for j in range(n)]
+        groups = []
+        for r in rows:
+            if r[0] not in groups:
+                groups.append(r[0])
+        parts = []
+        for g in groups:
+            grows = [r for r in rows if r[0] == g]
+            parts.append((g, sum(r[2] for r in grows),
+                          sum(r[1] for r in grows) / len(grows)))
+        tail = ('    summarize t by "item" with total "revenue", average "units" as by;\n'
+                '    column "item" of by as gs;\n'
+                '    column "revenue_total" of by as tots;\n'
+                '    column "units_average" of by as avgs;\n'
+                '    prt_("{} {} {}", gs, tots, avgs);')
+        want = (f"[{', '.join(p[0] for p in parts)}] "
+                f"[{', '.join(str(p[1]) for p in parts)}] "
+                f"[{', '.join('%.15g' % p[2] for p in parts)}]\n")
+        check(u, f"group{i}", P1(table_src(rows) + tail, ["quickprt", "data_file_system"]), want)
+    # 15: make/change/rename columns
+    for i in range(15):
+        n = 5 + (i % 5)
+        rows = rows_for(i + 120, n)
+        tail = ('    make column "double" in t from revenue * 2;\n'
+                '    change column "units" in t to units + 1;\n'
+                '    rename column "double" in t to "twice";\n'
+                '    total of "twice" in t as td;\n'
+                '    average of "units" in t as au;\n'
+                '    columns of t as cols;\n'
+                '    prt_("{} td={:.0} au={:.2}", cols, td, au);')
+        td = float(sum(r[2] * 2 for r in rows))
+        au = sum(r[1] + 1 for r in rows) / n
+        want = f"[item, units, revenue, twice] td={td:.0f} au={au:.2f}\n"
+        check(u, f"cols{i}", P1(table_src(rows) + tail, ["quickprt", "data_file_system"]), want)
+    # 10: exact linear fit
+    for i in range(10):
+        n = 5 + i
+        rows = [(f"item{j}", j + 1, 2 * (j + 1) + 3) for j in range(n)]
+        tail = ('    fit line to t with x "units" and y "revenue" as model;\n'
+                '    predict model with x 10 as yhat;\n'
+                '    prt_("slope={:.2} intercept={:.2} score={:.2} yhat={:.2}", '
+                'model.slope, model.intercept, model.score, yhat);')
+        want = "slope=2.00 intercept=3.00 score=1.00 yhat=23.00\n"
+        check(u, f"fit{i}", P1(table_src(rows) + tail, ["quickprt", "data_file_system"]),
+              want, parity=(i < 3))
+
+
+def unit_nmap(u):
+    flagsets = [["-p", "22"], ["-sV", "-p", "80"], ["-A"], ["--top-ports", "10"],
+                ["-sn"], ["-p", "1-100"], ["-oN", "/tmp/o.txt"], ["--script", "vuln"],
+                [], ["-sU", "-p", "53"]]
+    for i in range(60):
+        flags = flagsets[i % len(flagsets)]
+        argv = ["nmap"] + flags + ["127.0.0.1"]
+        elems = ", ".join(f'"{a}"' for a in argv)
+        if i % 3 == 1:
+            elems = elems[:elems.rfind('"127.0.0.1"')] + 'sprint("127.0.0.{}", 1)'
+        body = (f'    let cmd := map_string{{{elems}}};\n'
+                f'    prt_("len={{}} keys={{}} first={{}} last={{}}", map_len(cmd), '
+                f'map_keys(cmd), map_get_or(cmd, "0", "?"), '
+                f'map_get_or(cmd, "{len(argv) - 1}", "?"));')
+        keys = ", ".join(str(k) for k in range(len(argv)))
+        want = f"len={len(argv)} keys=[{keys}] first=nmap last=127.0.0.1\n"
+        check(u, f"build{i}", P1(body, ["quickprt", "nmap", "map"]), want, parity=(i < 3))
+    for i in range(15):
+        body = (f'    let cmd := map_string{{"definitely_missing_nmap_{i}", "127.0.0.1"}};\n'
+                '    prt_("{}", cmd.output);')
+        check(u, f"missing{i}", P1(body, ["quickprt", "nmap"]), "",
+              "error[state]: could not run", 10)
+    port = globals().get("HTTP_PORT") or 59998
+    for i in range(15):
+        if i % 5 == 4:
+            body = ('    let cmd := map_string{"nmap", "--top-ports", "5", "127.0.0.1"};\n'
+                    '    prt_("{}", cmd.output);')
+            pat = r"[\s\S]*Nmap scan report for[\s\S]*127\.0\.0\.1[\s\S]*"
+        elif i % 5 == 3:
+            body = (f'    let cmd := map_string{{"nmap", "-sV", "-p", "{port}", "127.0.0.1"}};\n'
+                    '    prt_("{}", cmd.output);')
+            pat = rf"[\s\S]*{port}/tcp open[\s\S]*"
+        else:
+            body = (f'    let cmd := map_string{{"nmap", "-p", "{port}", "127.0.0.1"}};\n'
+                    '    prt_("{}", cmd.output);')
+            pat = rf"[\s\S]*{port}/tcp open[\s\S]*"
+        check(u, f"scan{i}", P1(body, ["quickprt", "nmap"]), None, None, 0, expect_re=pat)
+    for i in range(10):
+        body = (f'    let cmd := map_string{{"nmap", "-p", "{port}", "127.0.0.1"}};\n'
+                '    let a := cmd.output;\n'
+                '    let b := cmd.output;\n'
+                f'    prt_("{{}} {{}}", a == b, a.contains("{port}/tcp open"));')
+        check(u, f"cache{i}", P1(body, ["quickprt", "nmap"]), "true true\n")
+
+
+def unit_ninja_crypt(u):
+    pool = ["attack at dawn", "", "x", "hello world", "secret codes 42",
+            "  padded  ", "line one", "NINJA1:fake", "ünïcödé",
+            "aaaaaaaaaa", "The quick brown fox", "0", "-1"]
+    for i in range(30):
+        s = pool[i % len(pool)]
+        lit = '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        body = (f'    go_ninja("sweep-pass-{i}");\n'
+                f'    let f := ninja_encrypt({lit});\n'
+                f'    prt_("{{}} {{}} {{}}", f.starts_with("NINJA1:"), '
+                f'ninja_decrypt(f) == {lit}, ninja_on());')
+        check(u, f"roundtrip{i}", P1(body, ["quickprt"], mod="ninja_crypt"),
+              "true true true\n", parity=(i < 3))
+    for i in range(20):
+        body = (f'    go_ninja("sweep-tamper-{i}");\n'
+                f'    let f := ninja_encrypt("integrity payload {i}");\n'
+                '    let bad := f + "QQ";\n'
+                '    prt_("{} {}", ninja_decrypt(bad).starts_with("NINJA1:"), '
+                'ninja_decrypt(bad) == bad);')
+        check(u, f"tamper{i}", P1(body, ["quickprt"], mod="ninja_crypt"),
+              "true true\n", "authentication failed")
+    for i in range(15):
+        body = (f'    go_ninja("right-{i}");\n'
+                f'    let f := ninja_encrypt("payload-{i}");\n'
+                '    no_ninja();\n'
+                f'    go_ninja("wrong-{i}");\n'
+                f'    prt_("{{}} {{}}", ninja_decrypt(f) == "payload-{i}", '
+                'ninja_decrypt(f).starts_with("NINJA1:"));')
+        check(u, f"wrongkey{i}", P1(body, ["quickprt"], mod="ninja_crypt"),
+              "false true\n", "authentication failed")
+    for i in range(15):
+        body = (f'    prt_("{{}} {{}}", ninja_on(), ninja_encrypt("plain{i}"));\n'
+                f'    go_ninja("pw-{i}");\n'
+                f'    go_ninja("ignored-{i}");\n'
+                f'    prt_("{{}} {{}}", ninja_on(), ninja_decrypt(ninja_encrypt("v{i}")) == "v{i}");\n'
+                '    no_ninja();\n'
+                '    no_ninja();\n'
+                f'    prt_("{{}} {{}}", ninja_on(), ninja_encrypt("plain{i}"));')
+        check(u, f"toggle{i}", P1(body, ["quickprt"], mod="ninja_crypt"),
+              f"false plain{i}\ntrue true\nfalse plain{i}\n")
+    for i in range(10):
+        path = f"{WORK}/ninja_sweep_{i}.txt"
+        body = (f'    go_ninja("file-pw-{i}");\n'
+                f'    let w := write_file("{path}", "secret codes {i}");\n'
+                f'    let r := read_file("{path}");\n'
+                '    no_ninja();\n'
+                f'    let raw := read_file("{path}");\n'
+                '    prt_("{} {} {}", w.ok && r.ok, r.value, raw.value.starts_with("NINJA1:"));')
+        check(u, f"file{i}", P1(body, ["quickprt", "io"], mod="ninja_crypt"),
+              f"true secret codes {i} true\n")
+    for i in range(10):
+        src = ("rolang::mod::<ninja_crypt>\n"
+               "rolang::import::<quickprt>\n"
+               "build-> f() {\n"
+               f'    go_ninja("x{i}");\n'
+               "}\n"
+               "stack->main() {\n"
+               "    f();\n"
+               "}\n")
+        check(u, f"badplace{i}", src, "",
+              "only allowed directly inside stack->main()", 1)
+
+
 UNITS = [
     ("quickprt", unit_quickprt), ("errors", unit_errors), ("io", unit_io),
     ("linux", unit_linux), ("CLI", unit_CLI), ("GUI", unit_GUI),
@@ -1604,6 +1828,8 @@ UNITS = [
     ("raspberrypi", unit_raspberrypi), ("code", unit_code),
     ("flipper", unit_flipper), ("colorgirl", unit_colorgirl),
     ("web_dev", unit_web_dev), ("polyglot", unit_polyglot),
+    ("nmap", unit_nmap), ("data_file_system", unit_data_file_system),
+    ("ninja_crypt", unit_ninja_crypt),
 ]
 
 

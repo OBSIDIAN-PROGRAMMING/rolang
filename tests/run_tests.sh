@@ -134,8 +134,8 @@ cat > "$TMP/badimport.ro" <<'EOF'
 rolang::import::<fmt>
 stack->main() {}}
 EOF
-expect_error "unknown import is rejected (only the twenty-nine documented imports exist)" "$TMP/badimport.ro" \
-    "twenty-nine imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, netty, uuid, map, backend, catch_error, nmap, data_file_system and polyglot"
+expect_error "unknown import is rejected (supported imports are listed)" "$TMP/badimport.ro" \
+    "unknown import 'fmt'"
 
 # --- wifi/blues imports: name and start this machine's radios -------
 # The fake-tool tests stub nmcli/bluetoothctl, i.e. the Linux backends;

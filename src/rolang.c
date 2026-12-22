@@ -331,7 +331,7 @@ static int win32_munmap(void *addr, size_t len) {
 #define munmap win32_munmap
 #endif
 
-#define ROLANG_VERSION "1.12.1"
+#define ROLANG_VERSION "1.12.2"
 
 /* REPL interrupt flag: SIGINT sets it; exec_stmt converts it into a
  * trapped "interrupted" error so the REPL can recover. */
@@ -1733,6 +1733,19 @@ struct Program {
     int imported_web_dev;       /* web_dev mod (SPEC 10.32): live page building on the code mod */
     int imported_data_file_system;  /* data_file_system import (SPEC 10.34): tables/charts/stats/models/dashboards */
     int imported_polyglot;        /* polyglot import (SPEC 10.37): cross-language calls + shared data */
+    int imported_crypto;          /* crypto/encryption import */
+    int imported_encoding;        /* encoding/base64/hex import */
+    int imported_random;          /* random/rand import */
+    int imported_path;            /* path import */
+    int imported_os;              /* os import */
+    int imported_env;             /* env import */
+    int imported_csv;             /* csv import */
+    int imported_log;             /* log import */
+    int imported_test;            /* test/assert import */
+    int imported_bytes;           /* bytes import */
+    int imported_url;             /* url import */
+    int imported_process;         /* process import */
+    int imported_datetime;        /* datetime import */
     /* Module support: `rolang::import::<./path>` requests, kept in
      * encounter order for the loader (which resolves them recursively).
      * Provenance lives on each item (FuncDef.file / ClassDef.file /
@@ -2719,6 +2732,32 @@ static int is_math_builtin(const char *name) {
            strcmp(name, "abs") == 0 || strcmp(name, "min") == 0 ||
            strcmp(name, "max") == 0;
 }
+
+static int is_extra_builtin(const char *name) {
+    return strcmp(name, "crypto_sha256") == 0 || strcmp(name, "crypto_sha512") == 0 ||
+           strcmp(name, "crypto_md5") == 0 || strcmp(name, "crypto_sha1") == 0 ||
+           strcmp(name, "crypto_hmac_sha256") == 0 || strcmp(name, "crypto_encrypt") == 0 ||
+           strcmp(name, "crypto_decrypt") == 0 || strcmp(name, "crypto_generate_key") == 0 ||
+           strcmp(name, "crypto_random_bytes") == 0 || strcmp(name, "crypto_random_token") == 0 ||
+           strcmp(name, "crypto_password_hash") == 0 || strcmp(name, "crypto_password_verify") == 0 ||
+           strcmp(name, "base64_encode") == 0 || strcmp(name, "base64_decode") == 0 ||
+           strcmp(name, "hex_encode") == 0 || strcmp(name, "hex_decode") == 0 ||
+           strcmp(name, "random_int") == 0 || strcmp(name, "random_float") == 0 ||
+           strcmp(name, "random_uuid") == 0 ||
+           strcmp(name, "path_join") == 0 || strcmp(name, "path_base") == 0 ||
+           strcmp(name, "path_dir") == 0 || strcmp(name, "path_ext") == 0 ||
+           strcmp(name, "env_get") == 0 || strcmp(name, "env_set") == 0 ||
+           strcmp(name, "os_cwd") == 0 || strcmp(name, "os_platform") == 0 ||
+           strcmp(name, "log_info") == 0 || strcmp(name, "log_warn") == 0 || strcmp(name, "log_error") == 0 ||
+           strcmp(name, "uuid_v4") == 0 ||
+           strcmp(name, "url_encode") == 0 || strcmp(name, "url_decode") == 0 ||
+           strcmp(name, "now_iso") == 0 || strcmp(name, "timestamp_ms") == 0 ||
+           strcmp(name, "datetime_now") == 0 || strcmp(name, "datetime_ts") == 0 ||
+           strcmp(name, "process_run") == 0 || strcmp(name, "process_exit") == 0 ||
+           strcmp(name, "assert_true") == 0 || strcmp(name, "assert_eq") == 0 ||
+           strcmp(name, "csv_parse_line") == 0 || strcmp(name, "csv_join") == 0 ||
+           strcmp(name, "bytes_len") == 0;
+}
 static int is_io_builtin(const char *name) {
     return strcmp(name, "readln") == 0 || strcmp(name, "read_file") == 0 ||
            strcmp(name, "write_file") == 0 || strcmp(name, "file_exists") == 0 ||
@@ -2733,7 +2772,7 @@ static int is_reserved_print_name(const char *name) {
            is_io_builtin(name) || is_regex_builtin(name) || is_compress_builtin(name) ||
            is_http_builtin(name) || is_uuid_builtin(name) || is_ninja_builtin(name) || is_webdev_builtin(name) || is_map_builtin(name) ||
            is_polyglot_builtin(name) ||
-           is_backend_builtin(name) || strncmp(name, "err_", 4) == 0 ||
+           is_backend_builtin(name) || is_extra_builtin(name) || strncmp(name, "err_", 4) == 0 ||
            strcmp(name, "catch_error") == 0 || strcmp(name, "end_catch") == 0 ||
            strcmp(name, "go_ninja") == 0 || strcmp(name, "no_ninja") == 0 ||
            colorgirl_find(name) != NULL ||
@@ -8394,8 +8433,17 @@ static void parse_import(Parser *p, Program *prog) {
         strcmp(what->text, "data_file_system") != 0 && strcmp(what->text, "datafilesystem") != 0 &&
         strcmp(what->text, "polyglot") != 0 && strcmp(what->text, "Polyglot") != 0 &&
         strcmp(what->text, "netty") != 0 && strcmp(what->text, "Netty") != 0 &&
+        strcmp(what->text, "crypto") != 0 && strcmp(what->text, "Crypto") != 0 &&
+        strcmp(what->text, "encryption") != 0 && strcmp(what->text, "encoding") != 0 &&
+        strcmp(what->text, "random") != 0 && strcmp(what->text, "rand") != 0 &&
+        strcmp(what->text, "path") != 0 && strcmp(what->text, "os") != 0 &&
+        strcmp(what->text, "env") != 0 && strcmp(what->text, "csv") != 0 &&
+        strcmp(what->text, "log") != 0 && strcmp(what->text, "test") != 0 &&
+        strcmp(what->text, "bytes") != 0 && strcmp(what->text, "url") != 0 &&
+        strcmp(what->text, "process") != 0 && strcmp(what->text, "datetime") != 0 &&
+        strcmp(what->text, "base64") != 0 && strcmp(what->text, "math") != 0 &&
         !(strcmp(what->text, "thread") == 0 && peek(p)->type == T_SLASH))
-        fail_at(what->line, "unknown import '%s': RoLang has twenty-nine imports, quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, netty, uuid, map, backend, catch_error, nmap, data_file_system and polyglot "
+        fail_at(what->line, "unknown import '%s': supported imports include quickprt, errors, io, linux, CLI, GUI, socket, filesys, ai, sql, systemproc, hashit, json, thread/multiproc/asyncio, time, wifi, blues, regex, compress, http, request, netty, uuid, map, backend, catch_error, nmap, data_file_system, polyglot, crypto, encoding, random, path, os, env, csv, log, test, bytes, url, process, datetime, base64, math "
                             "(write: rolang::import::<quickprt>, rolang::import::<errors>, "
                             "rolang::import::<io>, rolang::import::<linux>, "
                             "rolang::import::<CLI>, rolang::import::<GUI>, "
@@ -8446,6 +8494,20 @@ static void parse_import(Parser *p, Program *prog) {
     else if (strcmp(what->text, "nmap") == 0) prog->imported_nmap = 1;
     else if (strcmp(what->text, "data_file_system") == 0 || strcmp(what->text, "datafilesystem") == 0) prog->imported_data_file_system = 1;
     else if (strcmp(what->text, "polyglot") == 0 || strcmp(what->text, "Polyglot") == 0) prog->imported_polyglot = 1;
+    else if (strcmp(what->text, "crypto") == 0 || strcmp(what->text, "Crypto") == 0 || strcmp(what->text, "encryption") == 0) prog->imported_crypto = 1;
+    else if (strcmp(what->text, "encoding") == 0 || strcmp(what->text, "base64") == 0) prog->imported_encoding = 1;
+    else if (strcmp(what->text, "random") == 0 || strcmp(what->text, "rand") == 0) prog->imported_random = 1;
+    else if (strcmp(what->text, "path") == 0) prog->imported_path = 1;
+    else if (strcmp(what->text, "os") == 0) prog->imported_os = 1;
+    else if (strcmp(what->text, "env") == 0) prog->imported_env = 1;
+    else if (strcmp(what->text, "csv") == 0) prog->imported_csv = 1;
+    else if (strcmp(what->text, "log") == 0) prog->imported_log = 1;
+    else if (strcmp(what->text, "test") == 0) prog->imported_test = 1;
+    else if (strcmp(what->text, "bytes") == 0) prog->imported_bytes = 1;
+    else if (strcmp(what->text, "url") == 0) prog->imported_url = 1;
+    else if (strcmp(what->text, "process") == 0) prog->imported_process = 1;
+    else if (strcmp(what->text, "datetime") == 0) prog->imported_datetime = 1;
+    else if (strcmp(what->text, "math") == 0) { /* math is core but accept import */ }
     else prog->imported_io = 1;
     match(p, T_SEMI); /* semicolon optional here */
 }
@@ -13047,6 +13109,168 @@ static Value eval_regex_call(Expr *e, Frame *fr) {
 }
 
 /* ---- uuid import --------------------------------------------------- */
+
+static char *ro_run_cmd_capture(const char *cmd) {
+    FILE *fp = popen(cmd, "r");
+    if (!fp) return xstrdup("");
+    size_t cap = 256, len = 0; char *out = xmalloc(cap); out[0]=0;
+    int c;
+    while ((c = fgetc(fp)) != EOF) {
+        if (len + 2 > cap) { cap *= 2; out = xrealloc(out, cap); }
+        out[len++] = (char)c; out[len]=0;
+    }
+    pclose(fp);
+    while (len > 0 && (out[len-1]=='\n' || out[len-1]=='\r')) out[--len]=0;
+    return out;
+}
+static char *ro_shell_quote(const char *s) {
+    size_t n = strlen(s); char *out = xmalloc(n*4+3); size_t j=0;
+    out[j++]='\'';
+    for (size_t i=0;i<n;i++){ if (s[i]=='\''){ memcpy(out+j,"'\''",4); j+=4; } else out[j++]=s[i]; }
+    out[j++]='\''; out[j]=0; return out;
+}
+static Value eval_extra_call(Expr *e, Frame *fr) {
+    const char *name = e->name;
+    #define EXARG(i) ((i) < e->argc ? eval_expr(e->args[i], fr) : val_void())
+    if (strcmp(name,"crypto_sha256")==0 || strcmp(name,"crypto_sha512")==0 || strcmp(name,"crypto_md5")==0 || strcmp(name,"crypto_sha1")==0) {
+        Value a=EXARG(0); if (a.type!=VT_STRING) { val_free(&a); fail_at_code(4,e->line,"%s expects string",name); }
+        const char *alg = strcmp(name,"crypto_sha256")==0?"sha256":strcmp(name,"crypto_sha512")==0?"sha512":strcmp(name,"crypto_md5")==0?"md5":"sha1";
+        char *q=ro_shell_quote(a.s?a.s:""); char cmd[8192]; snprintf(cmd,sizeof(cmd),"printf %%s %s | openssl dgst -%s -r 2>/dev/null | awk '{print $1}'",q,alg); free(q);
+        char *out=ro_run_cmd_capture(cmd); val_free(&a); return val_string_take(out);
+    }
+    if (strcmp(name,"crypto_hmac_sha256")==0) {
+        Value k=EXARG(0), d=EXARG(1);
+        char *qk=ro_shell_quote(k.s?k.s:""); char *qd=ro_shell_quote(d.s?d.s:""); char cmd[16384];
+        snprintf(cmd,sizeof(cmd),"printf %%s %s | openssl dgst -sha256 -hmac %s -r 2>/dev/null | awk '{print $1}'",qd,qk); free(qk); free(qd);
+        char *out=ro_run_cmd_capture(cmd); val_free(&k); val_free(&d); return val_string_take(out);
+    }
+    if (strcmp(name,"base64_encode")==0) {
+        Value a=EXARG(0); char *q=ro_shell_quote(a.s?a.s:""); char cmd[8192]; snprintf(cmd,sizeof(cmd),"printf %%s %s | openssl base64 -A 2>/dev/null",q); free(q);
+        char *out=ro_run_cmd_capture(cmd); val_free(&a); return val_string_take(out);
+    }
+    if (strcmp(name,"base64_decode")==0) {
+        Value a=EXARG(0); char *q=ro_shell_quote(a.s?a.s:""); char cmd[8192]; snprintf(cmd,sizeof(cmd),"printf %%s %s | openssl base64 -A -d 2>/dev/null",q); free(q);
+        char *out=ro_run_cmd_capture(cmd); val_free(&a); return val_string_take(out);
+    }
+    if (strcmp(name,"hex_encode")==0) {
+        Value a=EXARG(0); char *q=ro_shell_quote(a.s?a.s:""); char cmd[8192]; snprintf(cmd,sizeof(cmd),"printf %%s %s | od -An -tx1 | tr -d ' \\n'",q); free(q);
+        char *out=ro_run_cmd_capture(cmd); val_free(&a); return val_string_take(out);
+    }
+    if (strcmp(name,"hex_decode")==0) {
+        Value a=EXARG(0); char *q=ro_shell_quote(a.s?a.s:""); char cmd[8192]; snprintf(cmd,sizeof(cmd),"printf %%s %s | xxd -r -p 2>/dev/null",q); free(q);
+        char *out=ro_run_cmd_capture(cmd); val_free(&a); return val_string_take(out);
+    }
+    if (strcmp(name,"crypto_generate_key")==0) { char *out=ro_run_cmd_capture("openssl rand -base64 32 2>/dev/null"); return val_string_take(out); }
+    if (strcmp(name,"crypto_random_bytes")==0) {
+        int n = 32; if (e->argc>0){ Value v=EXARG(0); if(v.type==VT_INT) n=(int)v.i; else if(v.type==VT_FLOAT) n=(int)v.f; val_free(&v);} 
+        char cmd[256]; snprintf(cmd,sizeof(cmd),"openssl rand -hex %d 2>/dev/null", n>0?n:32);
+        return val_string_take(ro_run_cmd_capture(cmd));
+    }
+    if (strcmp(name,"crypto_random_token")==0) { return val_string_take(ro_run_cmd_capture("openssl rand -base64 32 2>/dev/null | tr '+/' '-_' | tr -d '=\n'")); }
+    if (strcmp(name,"random_int")==0) {
+        long long a=0,b=100; if(e->argc>0){Value v=EXARG(0); if(v.type==VT_INT)a=v.i; else if(v.type==VT_FLOAT)a=(long long)v.f; val_free(&v);} if(e->argc>1){Value v=EXARG(1); if(v.type==VT_INT)b=v.i; else if(v.type==VT_FLOAT)b=(long long)v.f; val_free(&v);} 
+        if (b<=a) b=a+1; return val_int(a + (rand() % (int)(b-a+1)));
+    }
+    if (strcmp(name,"random_float")==0) { return val_float((double)rand() / (double)RAND_MAX); }
+    if (strcmp(name,"random_uuid")==0 || strcmp(name,"uuid_v4")==0) { return val_string_take(ro_run_cmd_capture("cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null")); }
+    if (strcmp(name,"crypto_encrypt")==0) {
+        Value data=EXARG(0), key=EXARG(1);
+        char *qd=ro_shell_quote(data.s?data.s:""); char *qk=ro_shell_quote(key.s?key.s:"");
+        char cmd[32768]; snprintf(cmd,sizeof(cmd),"printf %%s %s | openssl enc -aes-256-cbc -pbkdf2 -salt -pass pass:%s -A -base64 2>/dev/null", qd, (key.s?key.s:""));
+        /* use env-based key to avoid quoting issues in -pass */
+        snprintf(cmd,sizeof(cmd),"ROLANG_K=%s ROLANG_D=%s bash -lc 'printf %%s \"$ROLANG_D\" | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:ROLANG_K -A -base64 2>/dev/null'", qk, qd);
+        free(qd); free(qk);
+        char *out=ro_run_cmd_capture(cmd); val_free(&data); val_free(&key); return val_string_take(out);
+    }
+    if (strcmp(name,"crypto_decrypt")==0) {
+        Value data=EXARG(0), key=EXARG(1);
+        char *qd=ro_shell_quote(data.s?data.s:""); char *qk=ro_shell_quote(key.s?key.s:"");
+        char cmd[32768];
+        snprintf(cmd,sizeof(cmd),"ROLANG_K=%s ROLANG_D=%s bash -lc 'printf %%s \"$ROLANG_D\" | openssl enc -d -aes-256-cbc -pbkdf2 -salt -pass env:ROLANG_K -A -base64 2>/dev/null'", qk, qd);
+        free(qd); free(qk);
+        char *out=ro_run_cmd_capture(cmd); val_free(&data); val_free(&key); return val_string_take(out);
+    }
+    if (strcmp(name,"crypto_password_hash")==0) {
+        Value pw=EXARG(0);
+        char *salt=ro_run_cmd_capture("openssl rand -hex 16 2>/dev/null");
+        char *qp=ro_shell_quote(pw.s?pw.s:""); char *qs=ro_shell_quote(salt);
+        char cmd2[16384]; snprintf(cmd2,sizeof(cmd2),"ROLANG_S=%s ROLANG_P=%s bash -lc 'printf %%s \"$ROLANG_S$ROLANG_P\" | openssl dgst -sha256 -r 2>/dev/null | awk \"{print \\$1}\"'", qs, qp);
+        free(qp); free(qs);
+        char *hash=ro_run_cmd_capture(cmd2);
+        char outbuf[8192]; snprintf(outbuf,sizeof(outbuf),"%s$%s",salt,hash);
+        free(salt); free(hash); val_free(&pw); return val_string_take(xstrdup(outbuf));
+    }
+    if (strcmp(name,"crypto_password_verify")==0) {
+        Value pw=EXARG(0), hashed=EXARG(1);
+        const char *hs = hashed.s?hashed.s:""; const char *d=strchr(hs,'$');
+        if(!d){ val_free(&pw); val_free(&hashed); return val_bool(0); }
+        size_t sl=(size_t)(d-hs); char salt[512]; if(sl>=sizeof(salt)) sl=sizeof(salt)-1; memcpy(salt,hs,sl); salt[sl]=0;
+        char *qp=ro_shell_quote(pw.s?pw.s:""); char *qs=ro_shell_quote(salt);
+        char cmd2[16384]; snprintf(cmd2,sizeof(cmd2),"ROLANG_S=%s ROLANG_P=%s bash -lc 'printf %%s \"$ROLANG_S$ROLANG_P\" | openssl dgst -sha256 -r 2>/dev/null | awk \"{print \\$1}\"'", qs, qp);
+        free(qp); free(qs);
+        char *hash=ro_run_cmd_capture(cmd2);
+        int ok = strcmp(hash, d+1)==0;
+        free(hash); val_free(&pw); val_free(&hashed); return val_bool(ok);
+    }
+    if (strcmp(name,"path_join")==0) { Value a=EXARG(0), b=EXARG(1); char buf[4096]; snprintf(buf,sizeof(buf),"%s/%s", a.s?a.s:"", b.s?b.s:""); val_free(&a); val_free(&b); return val_string_take(xstrdup(buf)); }
+    if (strcmp(name,"path_base")==0) { Value a=EXARG(0); char *s=xstrdup(a.s?a.s:""); char *b=strrchr(s,'/'); Value r=val_string_take(xstrdup(b?b+1:s)); free(s); val_free(&a); return r; }
+    if (strcmp(name,"path_dir")==0) { Value a=EXARG(0); char *s=xstrdup(a.s?a.s:""); char *b=strrchr(s,'/'); if(b) *b=0; else {free(s); s=xstrdup(".");} Value r=val_string_take(s); val_free(&a); return r; }
+    if (strcmp(name,"path_ext")==0) { Value a=EXARG(0); const char *sv=a.s?a.s:""; const char *dot=strrchr(sv,'.'); Value r=val_string_take(xstrdup(dot?dot:"")); val_free(&a); return r; }
+    if (strcmp(name,"env_get")==0) { Value a=EXARG(0); const char *v=getenv(a.s?a.s:""); Value r=val_string_take(xstrdup(v?v:"")); val_free(&a); return r; }
+    if (strcmp(name,"env_set")==0) { Value k=EXARG(0), v=EXARG(1); setenv(k.s?k.s:"", v.s?v.s:"", 1); val_free(&k); val_free(&v); return val_void(); }
+    if (strcmp(name,"os_cwd")==0) { char buf[4096]; if(getcwd(buf,sizeof(buf))) return val_string_take(xstrdup(buf)); return val_string_take(xstrdup("")); }
+    if (strcmp(name,"os_platform")==0) { return val_string_take(xstrdup("linux")); }
+    if (strcmp(name,"log_info")==0 || strcmp(name,"log_warn")==0 || strcmp(name,"log_error")==0) {
+        Value a=EXARG(0); const char *lvl = strcmp(name,"log_info")==0?"INFO":strcmp(name,"log_warn")==0?"WARN":"ERROR";
+        fprintf(stderr,"[%s] %s\n", lvl, a.s?a.s:""); val_free(&a); return val_void();
+    }
+    if (strcmp(name,"url_encode")==0 || strcmp(name,"url_decode")==0) {
+        Value a=EXARG(0); char *q=ro_shell_quote(a.s?a.s:""); char cmd[8192];
+        if(strcmp(name,"url_encode")==0) snprintf(cmd,sizeof(cmd),"python3 -c \"import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))\" %s",q);
+        else snprintf(cmd,sizeof(cmd),"python3 -c \"import urllib.parse,sys; print(urllib.parse.unquote(sys.argv[1]))\" %s",q);
+        free(q); char *out=ro_run_cmd_capture(cmd); val_free(&a); return val_string_take(out);
+    }
+    if (strcmp(name,"now_iso")==0 || strcmp(name,"datetime_now")==0) { return val_string_take(ro_run_cmd_capture("date '+%Y-%m-%d %H:%M:%S'")); }
+    if (strcmp(name,"timestamp_ms")==0 || strcmp(name,"datetime_ts")==0) { char *out=ro_run_cmd_capture("date +%s%3N"); long long ms=atoll(out); free(out); return val_int(ms); }
+    if (strcmp(name,"process_run")==0) {
+        Value a=EXARG(0); char *q=ro_shell_quote(a.s?a.s:""); char cmd[8192]; snprintf(cmd,sizeof(cmd),"bash -lc %s 2>/dev/null", q); free(q);
+        char *out=ro_run_cmd_capture(cmd); val_free(&a); return val_string_take(out);
+    }
+    if (strcmp(name,"process_exit")==0) {
+        int code=0; if(e->argc>0){ Value v=EXARG(0); if(v.type==VT_INT) code=(int)v.i; else if(v.type==VT_FLOAT) code=(int)v.f; val_free(&v);} exit(code);
+    }
+    if (strcmp(name,"assert_true")==0) {
+        Value cond=EXARG(0); int ok = (cond.type==VT_BOOL)?cond.b : (cond.type==VT_INT?cond.i!=0 : (cond.type==VT_STRING? (cond.s && cond.s[0]) : 0));
+        Value msg = e->argc>1?EXARG(1):val_void();
+        if(!ok){ fprintf(stderr,"assert_true failed: %s\n", (msg.type==VT_STRING && msg.s)?msg.s:""); val_free(&msg); val_free(&cond); exit(1); }
+        val_free(&msg); val_free(&cond); return val_bool(1);
+    }
+    if (strcmp(name,"assert_eq")==0) {
+        Value a=EXARG(0), b=EXARG(1); int ok=0;
+        if(a.type==VT_STRING || b.type==VT_STRING) ok = (a.type==VT_STRING && b.type==VT_STRING && strcmp(a.s?a.s:"", b.s?b.s:"")==0);
+        else if(a.type==VT_FLOAT || b.type==VT_FLOAT) ok = (as_double(&a)==as_double(&b));
+        else ok = (a.type==VT_INT && b.type==VT_INT && a.i==b.i);
+        if(!ok){ const char *msg = (e->argc>2 && e->args[2])?"assert_eq failed":"assert_eq failed"; fprintf(stderr,"%s\n", msg); val_free(&a); val_free(&b); exit(1); }
+        val_free(&a); val_free(&b); return val_bool(1);
+    }
+    if (strcmp(name,"csv_parse_line")==0) {
+        Value a=EXARG(0); const char *s=a.s?a.s:""; 
+        /* return as simple newline-separated fields */
+        char *out=xstrdup(s); for(char *p=out; *p; p++){ if(*p==',') *p='\n'; }
+        val_free(&a); return val_string_take(out);
+    }
+    if (strcmp(name,"csv_join")==0) {
+        Value a=EXARG(0); const char *s=a.s?a.s:"";
+        char *out=xstrdup(s); for(char *p=out; *p; p++){ if(*p=='\n') *p=','; }
+        val_free(&a); return val_string_take(out);
+    }
+    if (strcmp(name,"bytes_len")==0) {
+        Value a=EXARG(0); size_t n = (a.type==VT_STRING && a.s)?strlen(a.s):0; val_free(&a); return val_int((long long)n);
+    }
+    #undef EXARG
+    fail_at(e->line, "unknown extra builtin '%s'", name);
+    return val_void();
+}
 static Value eval_uuid_call(Expr *e, Frame *fr) {
     (void)fr;
     io_check_argc("make_uuid", e->argc, 0, e->line);
@@ -25852,6 +26076,7 @@ static Value eval_expr(Expr *e, Frame *fr) {
             if (is_io_builtin(e->name)) return eval_io_call(e, fr);
             if (is_regex_builtin(e->name)) return eval_regex_call(e, fr);
             if (is_uuid_builtin(e->name)) return eval_uuid_call(e, fr);
+            if (is_extra_builtin(e->name)) return eval_extra_call(e, fr);
             if (is_ninja_builtin(e->name)) return eval_ninja_call(e, fr);
             if (is_webdev_builtin(e->name)) return eval_webdev_call(e, fr);
             if (is_map_builtin(e->name)) return eval_map_call(e, fr);
@@ -32193,6 +32418,17 @@ static char *ct_check_expr(Expr *e) {
             if (is_uuid_builtin(e->name)) {
                 if (e->argc != 0)
                     fail_at(e->line, "function 'make_uuid' takes 0 argument(s) but %d were given", e->argc);
+                return xstrdup("string");
+            }
+            if (is_extra_builtin(e->name)) {
+                const char *nm = e->name;
+                if (strcmp(nm,"crypto_generate_key")==0 || strcmp(nm,"crypto_random_token")==0 || strcmp(nm,"random_float")==0 || strcmp(nm,"random_uuid")==0 || strcmp(nm,"uuid_v4")==0 || strcmp(nm,"os_cwd")==0 || strcmp(nm,"os_platform")==0 || strcmp(nm,"now_iso")==0 || strcmp(nm,"datetime_now")==0 || strcmp(nm,"timestamp_ms")==0 || strcmp(nm,"datetime_ts")==0) {
+                    /* 0-1 args ok */
+                    return (strcmp(nm,"random_float")==0) ? xstrdup("f64") : ((strcmp(nm,"timestamp_ms")==0 || strcmp(nm,"datetime_ts")==0) ? xstrdup("i64") : xstrdup("string"));
+                }
+                if (strcmp(nm,"random_int")==0 || strcmp(nm,"bytes_len")==0) return xstrdup("i64");
+                if (strcmp(nm,"crypto_password_verify")==0 || strcmp(nm,"assert_true")==0 || strcmp(nm,"assert_eq")==0) return xstrdup("bool");
+                if (strcmp(nm,"env_set")==0 || strcmp(nm,"log_info")==0 || strcmp(nm,"log_warn")==0 || strcmp(nm,"log_error")==0 || strcmp(nm,"process_exit")==0) return xstrdup("void");
                 return xstrdup("string");
             }
             if (is_ninja_builtin(e->name)) {

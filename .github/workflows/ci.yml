@@ -26,7 +26,10 @@ jobs:
           make CFLAGS="-std=c11 -O1 -g -DEM_FORCE_TMPFILE" test
 
   macos:
-    runs-on: macos-latest
+    # Pinned: macos-latest runners were being cancelled at exactly
+    # 15m02s on six consecutive attempts (runner-pool eviction);
+    # macos-15 is a different pool.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Build and test (native tmpfile fallback)

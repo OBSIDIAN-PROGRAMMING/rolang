@@ -18,6 +18,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     container: archlinux:latest
+    # The bare Arch container has no TZ and no /etc/localtime; with
+    # LANG=C.UTF-8 that makes nmap 7.993 reject every --top-ports
+    # value ("should be an integer between 1 and 65535").
+    env:
+      TZ: UTC
     steps:
       - name: Install git for the checkout
         run: pacman -Syu --noconfirm --needed git

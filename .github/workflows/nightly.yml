@@ -1,10 +1,9 @@
 name: Nightly IDE sweeps
 
 # The 100-per-import/mod corpus (tests/import_sweep.py generators)
-# through both editors: RoStudio (tests/ide_sweep_100.py) and Neovim
-# (tests/nvim_sweep_100.py). Too slow for every push, so it runs
-# nightly (and on demand). Arch container because the RoStudio
-# release binary is built against Arch's Qt 6.12.
+# through Neovim (tests/nvim_sweep_100.py). Too slow for every push,
+# so it runs nightly (and on demand). (The RoStudio sweep was
+# removed when the rostudio repo was retired/deleted.)
 
 on:
   schedule:
@@ -33,25 +32,6 @@ jobs:
 
       - name: Build rolang
         run: make -j2
-
-      - name: Install RoStudio (release binary)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # Authenticated lookup: unauthenticated api.github.com calls
-          # rate-limit (403) from shared runner IPs, leaving ver empty.
-          ver=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" https://api.github.com/repos/Rolang-Programmimg/rostudio/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
-          test -n "${ver}"
-          curl -fsSL "https://github.com/Rolang-Programmimg/rostudio/releases/download/${ver}/rostudio-${ver#v}-linux-x86_64.tar.gz" -o /tmp/rostudio.tar.gz
-          tar -xzf /tmp/rostudio.tar.gz -C /tmp
-          install -d /usr/local/bin
-          install -m0755 "$(find /tmp -maxdepth 3 -path '*bin/rostudio' -type f | head -1)" /usr/local/bin/rostudio
-          rostudio --version
-
-      - name: RoStudio sweep (100 per import/mod)
-        run: |
-          QT_QPA_PLATFORM=offscreen \
-            python3 tests/ide_sweep_100.py --rolang ./rolang --workers 2
 
       - name: Neovim sweep (100 per import/mod)
         run: |

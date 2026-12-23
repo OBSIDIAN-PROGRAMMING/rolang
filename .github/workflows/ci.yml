@@ -26,10 +26,11 @@ jobs:
           make CFLAGS="-std=c11 -O1 -g -DEM_FORCE_TMPFILE" test
 
   macos:
-    # Pinned: macos-latest runners were being cancelled at exactly
-    # 15m02s on six consecutive attempts (runner-pool eviction);
-    # macos-15 is a different pool.
-    runs-on: macos-15
+    # Pinned to macos-15-intel: the arm64 pools (macos-latest ==
+    # macos-26, and macos-15) cancelled this job at exactly 15m02s
+    # on twelve consecutive attempts with no runner ever assigned
+    # (provisioning timeouts). Intel is a separate pool.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Build and test (native tmpfile fallback)

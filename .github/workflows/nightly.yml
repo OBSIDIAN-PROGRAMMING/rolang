@@ -27,7 +27,7 @@ jobs:
       - name: Install dependencies
         run: |
           pacman -S --noconfirm --needed \
-            base-devel python go neovim curl tar \
+            base-devel python go neovim curl tar nmap \
             qt6-base qt6-declarative qt6-svg qt6-webengine
 
       - name: Build rolang

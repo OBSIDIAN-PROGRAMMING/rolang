@@ -241,7 +241,6 @@ def main():
         if wanted and name not in wanted and name.lower() not in wanted:
             continue
         fn(name)
-    srv.shutdown()
 
     print(f"nvim sweep: {len(CASES)} cases, rolang={ROLANG}, "
           f"runtime={NVIM_RUNTIME}, workers={a.workers}", flush=True)
@@ -250,6 +249,9 @@ def main():
     with ThreadPoolExecutor(max_workers=a.workers) as ex:
         for res in ex.map(nvim_case, CASES):
             results.append(res)
+    # The HTTP server must stay up until every case has run: units
+    # like nmap/netty scan the recorded HTTP_PORT for real.
+    srv.shutdown()
 
     per_unit = {}
     failures = []
